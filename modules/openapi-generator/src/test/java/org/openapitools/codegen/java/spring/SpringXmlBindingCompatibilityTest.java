@@ -19,6 +19,7 @@ package org.openapitools.codegen.java.spring;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.exc.InvalidNullException;
+import com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException;
 import com.fasterxml.jackson.dataformat.xml.XmlMapper;
 import com.fasterxml.jackson.datatype.jdk8.Jdk8Module;
 import com.fasterxml.jackson.module.jaxb.JaxbAnnotationModule;
@@ -46,6 +47,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.lang.reflect.Modifier;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
@@ -86,7 +88,11 @@ public class SpringXmlBindingCompatibilityTest {
         JSON(new ObjectMapper()),
         JSON_JAXB(new ObjectMapper().registerModule(new JaxbAnnotationModule())),
         XML(new XmlMapper()),
-        XML_JAXB(new XmlMapper().registerModule(new JaxbAnnotationModule()));
+        XML_JAXB(new XmlMapper().registerModule(new JaxbAnnotationModule())),
+        JSON_JAXB_SECONDARY(new ObjectMapper().registerModule(
+                new JaxbAnnotationModule().setPriority(JaxbAnnotationModule.Priority.SECONDARY))),
+        XML_JAXB_SECONDARY(new XmlMapper().registerModule(
+                new JaxbAnnotationModule().setPriority(JaxbAnnotationModule.Priority.SECONDARY)));
 
         final ObjectMapper mapper;
 
@@ -99,6 +105,11 @@ public class SpringXmlBindingCompatibilityTest {
 
         boolean isJson() {
             return mapper != null && !(mapper instanceof XmlMapper);
+        }
+
+        String jsonName(String jsonName, String xmlName) {
+            // Only the primary JAXB introspector takes precedence over @JsonProperty.
+            return this == JSON_JAXB ? xmlName : jsonName;
         }
 
         String write(Object model) throws Exception {
@@ -129,7 +140,7 @@ public class SpringXmlBindingCompatibilityTest {
                     "3_0/spring/petstore-with-fake-endpoints-models-for-testing.yaml",
                     "AdditionalPropertiesInteger,AdditionalPropertiesAnyType",
                     POLICIES, "OptionalNonNullable,SetterNullsManualFail,SetterNullsManualSkip",
-                    ISSUE, "UpperCase,Aliased,Product"), Map.of()));
+                    ISSUE, "UpperCase,Aliased,Product,RenamedPolicy,RenamedIdentity,DescribedAttribute"), Map.of()));
         }
         return models.get(accessors).loadClass(MODEL_PACKAGE + name);
     }
@@ -209,12 +220,18 @@ public class SpringXmlBindingCompatibilityTest {
 
     @DataProvider
     public Object[][] xml() {
-        return combinations(Binding.JAXB, Binding.XML, Binding.XML_JAXB);
+        return combinations(Binding.JAXB, Binding.XML, Binding.XML_JAXB, Binding.XML_JAXB_SECONDARY);
+    }
+
+    @DataProvider
+    public Object[][] json() {
+        return combinations(Binding.JSON, Binding.JSON_JAXB, Binding.JSON_JAXB_SECONDARY);
     }
 
     @DataProvider
     public Object[][] jackson() {
-        return combinations(Binding.JSON, Binding.JSON_JAXB, Binding.XML, Binding.XML_JAXB);
+        return combinations(Binding.JSON, Binding.JSON_JAXB, Binding.XML, Binding.XML_JAXB,
+                Binding.JSON_JAXB_SECONDARY, Binding.XML_JAXB_SECONDARY);
     }
 
     @DataProvider
@@ -297,6 +314,95 @@ public class SpringXmlBindingCompatibilityTest {
         assertProperties(Binding.JSON, Binding.JSON.write(model), Map.of("PRIVATE_CODE", "abc"));
     }
 
+    @DataProvider
+    public Object[] restrictedGetterAccess() {
+        return new String[]{"PROTECTED", "NONE"};
+    }
+
+    @Test(dataProvider = "restrictedGetterAccess")
+    public void respectClassLevelLombokGetterAccess(String access) throws Exception {
+        String annotation = "@lombok.Getter(lombok.AccessLevel." + access + ")";
+        Class<?> type = compile(Accessors.GETTER, Map.of(ISSUE, "UpperCase"),
+                Map.of(AbstractJavaCodegen.ADDITIONAL_MODEL_TYPE_ANNOTATIONS, annotation))
+                .loadClass(MODEL_PACKAGE + "UpperCase");
+        String getter = "getUPPER_CASE_PROPERTY_SNAKE";
+        if ("NONE".equals(access)) {
+            assertThatThrownBy(() -> type.getDeclaredMethod(getter)).isInstanceOf(NoSuchMethodException.class);
+        } else {
+            assertThat(Modifier.isProtected(type.getDeclaredMethod(getter).getModifiers())).as(getter).isTrue();
+        }
+        Object model = Binding.JSON.read("{\"UPPER_CASE_PROPERTY_SNAKE\":\"example\"}", type);
+        assertProperties(Binding.JSON, Binding.JSON.write(model), Map.of("UPPER_CASE_PROPERTY_SNAKE", "example"));
+    }
+
+    @Test(dataProvider = "json")
+    public void renamedCollectionsOccurOnce(Accessors accessors, Binding binding) throws Exception {
+        Class<?> type = model(accessors, "Pet");
+        Object pet = type.getConstructor().newInstance();
+        set(pet, "Name", "Fido");
+        set(pet, "PhotoUrls", List.of("photo"));
+        set(pet, "Friends", List.of("Rex"));
+        set(pet, "Activities", List.of("run"));
+        String data = binding.write(pet);
+        var json = binding.mapper.readTree(data);
+        String friends = binding.jsonName("friends", "friend-pet");
+        String activities = binding.jsonName("activities", "item");
+        assertThat(json.has("friends") && json.has("friend-pet")).as(data).isFalse();
+        assertThat(json.has("activities") && json.has("item")).as(data).isFalse();
+        assertThat(json.get(friends)).as(data).isEqualTo(binding.mapper.valueToTree(List.of("Rex")));
+        assertThat(json.get(activities)).as(data).isEqualTo(binding.mapper.valueToTree(List.of("run")));
+        Object copy = binding.read(data, type);
+        assertThat(get(copy, "Friends")).isEqualTo(List.of("Rex"));
+        assertThat(get(copy, "Activities")).isEqualTo(List.of("run"));
+    }
+
+    private static void assertProductIdRoundTrip(Class<?> type, Binding binding) throws Exception {
+        Object model = type.getConstructor().newInstance();
+        set(model, "Id", "p1");
+        String data = binding.write(model);
+        if (binding.isJson()) {
+            assertProperties(binding, data, Map.of(binding.jsonName("id", "productID"), "p1"));
+        } else {
+            Element root = root(data);
+            assertThat(root.getAttribute("productID")).as(data).isEqualTo("p1");
+            assertThat(children(root)).as(data).isEmpty();
+        }
+        assertThat(get(binding.read(data, type), "Id")).isEqualTo("p1");
+    }
+
+    @Test(dataProvider = "allBindings")
+    public void renamedPropertyOccursOnce(Accessors accessors, Binding binding) throws Exception {
+        assertProductIdRoundTrip(model(accessors, "RenamedPolicy"), binding);
+    }
+
+    @Test(dataProvider = "json")
+    public void renamedPropertyOmitsNull(Accessors accessors, Binding binding) throws Exception {
+        Object model = model(accessors, "RenamedPolicy").getConstructor().newInstance();
+        assertProperties(binding, binding.write(model), Map.of());
+    }
+
+    @Test(dataProvider = "json")
+    public void renamedPropertyRejectsNull(Accessors accessors, Binding binding) throws Exception {
+        Class<?> type = model(accessors, "RenamedPolicy");
+        String key = binding.jsonName("id", "productID");
+        assertThatThrownBy(() -> binding.read("{\"" + key + "\":null}", type)).isInstanceOf(InvalidNullException.class);
+        // An unintended second property must not bypass the null policy.
+        if (!"id".equals(key)) {
+            assertThatThrownBy(() -> binding.read("{\"id\":null}", type))
+                    .isInstanceOfAny(UnrecognizedPropertyException.class, InvalidNullException.class);
+        }
+    }
+
+    @Test(dataProvider = "allBindings")
+    public void renamedXmlIdRoundTrips(Accessors accessors, Binding binding) throws Exception {
+        assertProductIdRoundTrip(model(accessors, "RenamedIdentity"), binding);
+    }
+
+    @Test(dataProvider = "accessors")
+    public void quotedAnnotationNameDoesNotOverrideMapping(Accessors accessors) throws Exception {
+        assertProductIdRoundTrip(model(accessors, "DescribedAttribute"), Binding.JAXB);
+    }
+
     @Test(dataProvider = "xml")
     public void xmlNamesAndCollections(Accessors accessors, Binding binding) throws Exception {
         Class<?> type = model(accessors, "Pet");
@@ -368,14 +474,7 @@ public class SpringXmlBindingCompatibilityTest {
 
     @Test(dataProvider = "accessors")
     public void xmlIdPreservesAttribute(Accessors accessors) throws Exception {
-        Class<?> type = model(accessors, "Product");
-        Object product = type.getConstructor().newInstance();
-        set(product, "Id", "p1");
-        String xml = Binding.JAXB.write(product);
-        Element root = root(xml);
-        assertThat(root.getAttribute("productID")).as(xml).isEqualTo("p1");
-        assertThat(children(root)).isEmpty();
-        assertThat(get(Binding.JAXB.read(xml, type), "Id")).isEqualTo("p1");
+        assertProductIdRoundTrip(model(accessors, "Product"), Binding.JAXB);
     }
 
     @Test(dataProvider = "accessors")

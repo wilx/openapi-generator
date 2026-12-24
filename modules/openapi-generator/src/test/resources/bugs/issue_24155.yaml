@@ -22,6 +22,28 @@ components:
         name:
           type: string
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonAlias("alias")'
+    RenamedPolicy:
+      type: object
+      properties:
+        id:
+          type: string
+          xml: {name: productID, attribute: true}
+          x-jackson-json-include-policy: NON_NULL
+          x-jackson-json-setter-nulls: FAIL
+    RenamedIdentity:
+      type: object
+      properties:
+        id:
+          type: string
+          xml: {name: productID, attribute: true}
+          x-field-extra-annotation: '@XmlID'
+    DescribedAttribute:
+      type: object
+      properties:
+        id:
+          type: string
+          xml: {name: productID, attribute: true}
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonPropertyDescription("Uses @XmlAttribute for its XML mapping")'
     Product:
       type: object
       properties:
