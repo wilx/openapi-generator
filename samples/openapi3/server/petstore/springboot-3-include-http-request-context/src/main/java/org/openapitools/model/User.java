@@ -28,27 +28,35 @@ import org.springframework.lang.Nullable;
 @Generated(value = "org.openapitools.codegen.languages.SpringCodegen", comments = "Generator version: 7.30.0-SNAPSHOT")
 public class User {
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private @Nullable Long id;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private @Nullable String username;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private @Nullable String firstName;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private @Nullable String lastName;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private @Nullable String email;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private @Nullable String password;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private @Nullable String phone;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private @Nullable Integer userStatus;
 

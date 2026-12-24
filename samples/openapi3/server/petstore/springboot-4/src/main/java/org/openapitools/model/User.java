@@ -30,34 +30,42 @@ import tools.jackson.dataformat.xml.annotation.JacksonXmlRootElement;
 @Generated(value = "org.openapitools.codegen.languages.SpringCodegen", comments = "Generator version: 7.30.0-SNAPSHOT")
 public class User {
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @JsonSetter(nulls = Nulls.SKIP)
   private @Nullable Long id;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @JsonSetter(nulls = Nulls.SKIP)
   private @Nullable String username;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @JsonSetter(nulls = Nulls.SKIP)
   private @Nullable String firstName;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @JsonSetter(nulls = Nulls.SKIP)
   private @Nullable String lastName;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @JsonSetter(nulls = Nulls.SKIP)
   private @Nullable String email;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @JsonSetter(nulls = Nulls.SKIP)
   private @Nullable String password;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @JsonSetter(nulls = Nulls.SKIP)
   private @Nullable String phone;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @JsonSetter(nulls = Nulls.SKIP)
   private @Nullable Integer userStatus;

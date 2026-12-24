@@ -58,6 +58,14 @@ public {{>sealed}}class {{classname}}{{#parent}} extends {{{parent}}}{{/parent}}
   @SerializedName("{{baseName}}")
   {{/gson}}
 {{>lombokAnnotation}}
+  {{#withXml}}
+  {{^lombok.Getter}}
+  {{^vendorExtensions.x-has-jaxb-field-annotation}}
+  {{! XmlAccessType.FIELD would otherwise bind both the field and the annotated getter. }}
+  @XmlTransient
+  {{/vendorExtensions.x-has-jaxb-field-annotation}}
+  {{/lombok.Getter}}
+  {{/withXml}}
   {{#vendorExtensions.x-field-extra-annotation}}
   {{{.}}}
   {{/vendorExtensions.x-field-extra-annotation}}

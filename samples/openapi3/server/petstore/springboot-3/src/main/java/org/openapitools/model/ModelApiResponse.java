@@ -30,12 +30,15 @@ import org.springframework.lang.Nullable;
 @Generated(value = "org.openapitools.codegen.languages.SpringCodegen", comments = "Generator version: 7.30.0-SNAPSHOT")
 public class ModelApiResponse {
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private @Nullable Integer code;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private @Nullable String type;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private @Nullable String message;
 

@@ -30,18 +30,23 @@ import tools.jackson.dataformat.xml.annotation.JacksonXmlRootElement;
 @Generated(value = "org.openapitools.codegen.languages.SpringCodegen", comments = "Generator version: 7.30.0-SNAPSHOT")
 public class RequiredAndNullable {
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.ALWAYS)
   private @Nullable String str = null;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.ALWAYS)
   private org.springframework.core.io.@Nullable Resource file = null;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.ALWAYS)
   private @Nullable String color = null;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private String onlyRequired;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.ALWAYS)
   private @Nullable List<String> _list;
 

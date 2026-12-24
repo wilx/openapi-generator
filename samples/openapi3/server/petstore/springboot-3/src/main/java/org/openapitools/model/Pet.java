@@ -34,18 +34,23 @@ import org.springframework.lang.Nullable;
 @Generated(value = "org.openapitools.codegen.languages.SpringCodegen", comments = "Generator version: 7.30.0-SNAPSHOT")
 public class Pet {
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private @Nullable Long id;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private @Nullable Category category;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private String name;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private List<String> photoUrls = new ArrayList<>();
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private List<@Valid Tag> tags = new ArrayList<>();
 
@@ -88,6 +93,7 @@ public class Pet {
     }
   }
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @Deprecated
   private @Nullable StatusEnum status;

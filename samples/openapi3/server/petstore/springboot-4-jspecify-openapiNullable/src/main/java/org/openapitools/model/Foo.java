@@ -33,33 +33,46 @@ import tools.jackson.dataformat.xml.annotation.JacksonXmlRootElement;
 @Generated(value = "org.openapitools.codegen.languages.SpringCodegen", comments = "Generator version: 7.30.0-SNAPSHOT")
 public class Foo {
 
+  @XmlTransient
   @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
   private java.time.@Nullable Instant dt;
 
+  @XmlTransient
   @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
   private JsonNullable<java.time.Instant> nullableDt = JsonNullable.<java.time.Instant>undefined();
 
+  @XmlTransient
   private org.springframework.core.io.@Nullable Resource binary;
 
+  @XmlTransient
   private JsonNullable<org.springframework.core.io.Resource> nullableBinary = JsonNullable.<org.springframework.core.io.Resource>undefined();
 
+  @XmlTransient
   private @Nullable List<java.time.Instant> listOfDt = new ArrayList<>();
 
+  @XmlTransient
   private @Nullable List<java.time.Instant> listMinIntems = new ArrayList<>();
 
+  @XmlTransient
   private JsonNullable<List<java.time.Instant>> nullableListMinIntems = JsonNullable.<List<java.time.Instant>>undefined();
 
+  @XmlTransient
   @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
   private java.time.Instant requiredDt;
 
+  @XmlTransient
   private java.math.@Nullable BigDecimal number;
 
+  @XmlTransient
   private JsonNullable<java.math.BigDecimal> nullableNumber = JsonNullable.<java.math.BigDecimal>undefined();
 
+  @XmlTransient
   private @Nullable String color = "red";
 
+  @XmlTransient
   private String requiredColor = "red";
 
+  @XmlTransient
   private JsonNullable<String> nullableColor = JsonNullable.<String>undefined();
 
   public Foo() {

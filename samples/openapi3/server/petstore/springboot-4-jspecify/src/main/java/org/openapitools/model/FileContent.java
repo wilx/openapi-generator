@@ -30,9 +30,11 @@ import tools.jackson.dataformat.xml.annotation.JacksonXmlRootElement;
 @Generated(value = "org.openapitools.codegen.languages.SpringCodegen", comments = "Generator version: 7.30.0-SNAPSHOT")
 public class FileContent {
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private String name;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @JsonSetter(nulls = Nulls.SKIP)
   private @Nullable Integer size;
@@ -72,6 +74,7 @@ public class FileContent {
     }
   }
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @JsonSetter(nulls = Nulls.SKIP)
   private @Nullable VirusScanEnum virusScan;

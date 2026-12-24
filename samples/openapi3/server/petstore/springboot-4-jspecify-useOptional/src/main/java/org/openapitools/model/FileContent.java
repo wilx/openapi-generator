@@ -27,8 +27,10 @@ import tools.jackson.dataformat.xml.annotation.JacksonXmlRootElement;
 @Generated(value = "org.openapitools.codegen.languages.SpringCodegen", comments = "Generator version: 7.30.0-SNAPSHOT")
 public class FileContent {
 
+  @XmlTransient
   private String name;
 
+  @XmlTransient
   private Optional<Integer> size = Optional.empty();
 
   /**
@@ -66,6 +68,7 @@ public class FileContent {
     }
   }
 
+  @XmlTransient
   private Optional<VirusScanEnum> virusScan = Optional.empty();
 
   public FileContent() {

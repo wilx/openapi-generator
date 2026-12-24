@@ -63,6 +63,7 @@ import java.io.File;
 import java.net.URL;
 import java.util.*;
 import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static org.apache.commons.lang3.StringUtils.isNotEmpty;
@@ -1775,14 +1776,39 @@ public class SpringCodegen extends AbstractJavaCodegen
         private final List<String> delegateArgs = new ArrayList<>();
     }
 
+    private static final Pattern JAXB_FIELD_ANNOTATION = Pattern.compile(
+            "(?:^|\\s)@(?:(?:javax|jakarta)\\.xml\\.bind\\.annotation\\.(?:adapters\\.)?)?"
+                    + "(Xml(?:Transient|Attribute|Element|Elements|ElementRefs?|ElementWrapper|Value|AnyAttribute|AnyElement|"
+                    + "ID|IDREF|List|Mixed|SchemaType|JavaTypeAdapter|MimeType|AttachmentRef|InlineBinaryData))\\b");
+
+    private void processXmlFieldAnnotations(CodegenProperty property) {
+        Object extraAnnotations = VendorExtension.X_FIELD_EXTRA_ANNOTATION.getValue(property.vendorExtensions);
+        for (String annotation : getObjectAsStringList(extraAnnotations)) {
+            Matcher matcher = JAXB_FIELD_ANNOTATION.matcher(annotation);
+            if (matcher.find()) {
+                property.vendorExtensions.put("x-has-jaxb-field-annotation", true);
+                // Only an explicit @XmlTransient leaves the generated getter responsible for binding.
+                boolean lombokGetter = lombokAnnotations != null && lombokAnnotations.containsKey("Getter");
+                if (lombokGetter || !"XmlTransient".equals(matcher.group(1))) {
+                    property.vendorExtensions.put("x-skip-jaxb-annotation", true);
+                }
+                return;
+            }
+        }
+    }
+
     @Override
     public Map<String, ModelsMap> postProcessAllModels(Map<String, ModelsMap> objs) {
         objs = super.postProcessAllModels(objs);
 
         Map<String, CodegenModel> allModels = getAllModels(objs);
 
-        // conditionally force the generation of no args constructor
         for (CodegenModel cm : allModels.values()) {
+            if (withXml && isSpringCodegen()) {
+                cm.vars.forEach(this::processXmlFieldAnnotations);
+            }
+
+            // conditionally force the generation of no args constructor
             boolean hasLombokNoArgsConstructor = lombokAnnotations != null && lombokAnnotations.containsKey("NoArgsConstructor");
             if (!hasLombokNoArgsConstructor
                     && (cm.hasRequired || cm.vendorExtensions.containsKey("x-java-all-args-constructor"))) {

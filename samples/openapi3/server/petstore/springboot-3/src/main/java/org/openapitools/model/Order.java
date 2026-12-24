@@ -30,15 +30,19 @@ import org.springframework.lang.Nullable;
 @Generated(value = "org.openapitools.codegen.languages.SpringCodegen", comments = "Generator version: 7.30.0-SNAPSHOT")
 public class Order {
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private @Nullable Long id;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private @Nullable Long petId;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private @Nullable Integer quantity;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
   private @Nullable OffsetDateTime shipDate;
@@ -80,9 +84,11 @@ public class Order {
     }
   }
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private @Nullable StatusEnum status;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private Boolean complete = false;
 

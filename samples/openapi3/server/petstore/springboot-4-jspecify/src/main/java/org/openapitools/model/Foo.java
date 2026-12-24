@@ -34,47 +34,60 @@ import tools.jackson.dataformat.xml.annotation.JacksonXmlRootElement;
 @Generated(value = "org.openapitools.codegen.languages.SpringCodegen", comments = "Generator version: 7.30.0-SNAPSHOT")
 public class Foo {
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @JsonSetter(nulls = Nulls.SKIP)
   @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
   private java.time.@Nullable Instant dt;
 
+  @XmlTransient
   @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
   private java.time.@Nullable Instant nullableDt = null;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @JsonSetter(nulls = Nulls.SKIP)
   private org.springframework.core.io.@Nullable Resource binary;
 
+  @XmlTransient
   private org.springframework.core.io.@Nullable Resource nullableBinary = null;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @JsonSetter(nulls = Nulls.SKIP)
   private @Nullable List<java.time.Instant> listOfDt = new ArrayList<>();
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @JsonSetter(nulls = Nulls.SKIP)
   private @Nullable List<java.time.Instant> listMinIntems = new ArrayList<>();
 
+  @XmlTransient
   private @Nullable List<java.time.Instant> nullableListMinIntems;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
   private java.time.Instant requiredDt;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @JsonSetter(nulls = Nulls.SKIP)
   private java.math.@Nullable BigDecimal number;
 
+  @XmlTransient
   private java.math.@Nullable BigDecimal nullableNumber = null;
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @JsonSetter(nulls = Nulls.SKIP)
   private @Nullable String color = "red";
 
+  @XmlTransient
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private String requiredColor = "red";
 
+  @XmlTransient
   private @Nullable String nullableColor = null;
 
   public Foo() {

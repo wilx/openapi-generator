@@ -6924,6 +6924,57 @@ public class SpringCodegenTest {
         }
     }
 
+    @DataProvider
+    public Object[][] xmlModelAnnotations() {
+        return new Object[][]{
+                {"", false},
+                {"@lombok.Setter", false},
+                {"@lombok.Getter", true},
+                {"@lombok.Data", true}
+        };
+    }
+
+    @Test(dataProvider = "xmlModelAnnotations")
+    public void shouldBindXmlPropertiesOnlyOnce_issue24155(String annotations, boolean lombokGetter) throws IOException {
+        Map<String, File> files = generateFromContract(
+                "src/test/resources/3_0/spring/petstore-with-fake-endpoints-models-for-testing.yaml",
+                SPRING_BOOT, Map.of(CodegenConstants.WITH_XML, true,
+                        AbstractJavaCodegen.ADDITIONAL_MODEL_TYPE_ANNOTATIONS, annotations),
+                config -> config.addGlobalProperty(MODELS, "AdditionalPropertiesInteger"));
+
+        var model = JavaFileAssert.assertThat(files.get("AdditionalPropertiesInteger.java"));
+        model.assertProperty("additionalProperties").doesNotHaveAnnotation("XmlTransient");
+        if (lombokGetter) {
+            model.assertProperty("name").hasAnnotation("XmlElement").doesNotContainWithName("XmlTransient");
+        } else {
+            model.assertProperty("name").hasAnnotation("XmlTransient").doesNotContainWithName("XmlElement");
+            model.assertMethod("getName").hasAnnotation("XmlElement");
+        }
+    }
+
+    @Test
+    public void shouldRespectCustomJaxbFieldAnnotations_issue24155() throws IOException {
+        ClientOptInput input = new CodegenConfigurator()
+                .setGeneratorName("spring")
+                .setInputSpec("src/test/resources/3_0/java/xml-annotations-test.yaml")
+                .setOutputDir(newTempFolder().toString())
+                .addAdditionalProperty(CodegenConstants.WITH_XML, true)
+                .addGlobalProperty(MODELS, "Tag")
+                .toClientOptInput();
+        Schema<?> tag = input.getOpenAPI().getComponents().getSchemas().get("Tag");
+        tag.getProperties().get("id").addExtension("x-field-extra-annotation", "@XmlAttribute");
+        tag.getProperties().get("name").addExtension("x-field-extra-annotation",
+                List.of("@Deprecated", "@jakarta.xml.bind.annotation.XmlTransient"));
+
+        File file = new DefaultGenerator().opts(input).generate().get(0);
+        assertThat(Files.readString(file.toPath())).containsOnlyOnce("XmlTransient");
+        var model = JavaFileAssert.assertThat(file);
+        model.assertProperty("id").hasAnnotation("XmlAttribute").doesNotContainWithName("XmlTransient");
+        model.assertProperty("name").hasAnnotation("jakarta.xml.bind.annotation.XmlTransient");
+        model.assertMethod("getId").doesNotHaveAnnotation("XmlElement").hasAnnotation("JacksonXmlProperty");
+        model.assertMethod("getName").hasAnnotation("XmlElement");
+    }
+
     /**
      * General XML annotations test (both JAXB and Jackson)
      * <br>
