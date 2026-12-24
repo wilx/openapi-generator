@@ -1,0 +1,8 @@
+{{^vendorExtensions.x-skip-jackson-xml-property}}
+  @JacksonXmlProperty(localName = "{{items.xmlName}}{{^items.xmlName}}{{xmlName}}{{^xmlName}}{{baseName}}{{/xmlName}}{{/items.xmlName}}"{{#isXmlAttribute}}, isAttribute = true{{/isXmlAttribute}}{{#xmlNamespace}}, namespace = "{{.}}"{{/xmlNamespace}})
+{{/vendorExtensions.x-skip-jackson-xml-property}}
+  {{#isContainer}}
+  {{^vendorExtensions.x-skip-jackson-xml-wrapper}}
+  @JacksonXmlElementWrapper({{#isXmlWrapped}}localName = "{{xmlName}}{{^xmlName}}{{baseName}}{{/xmlName}}", {{#xmlNamespace}}namespace = "{{.}}", {{/xmlNamespace}}{{/isXmlWrapped}}useWrapping = {{isXmlWrapped}})
+  {{/vendorExtensions.x-skip-jackson-xml-wrapper}}
+  {{/isContainer}}

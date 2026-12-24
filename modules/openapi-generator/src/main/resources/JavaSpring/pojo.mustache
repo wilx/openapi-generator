@@ -58,6 +58,11 @@ public {{>sealed}}class {{classname}}{{#parent}} extends {{{parent}}}{{/parent}}
   @SerializedName("{{baseName}}")
   {{/gson}}
 {{>lombokAnnotation}}
+  {{#vendorExtensions.x-jackson-field-name}}
+  {{^lombok.Getter}}
+{{>jackson_annotations}}
+  {{/lombok.Getter}}
+  {{/vendorExtensions.x-jackson-field-name}}
   {{#withXml}}
   {{^vendorExtensions.x-jaxb-transient-field}}
 {{>xmlAccessorAnnotation}}
@@ -261,7 +266,7 @@ public {{>sealed}}class {{classname}}{{#parent}} extends {{{parent}}}{{/parent}}
   {{#deprecated}}
   @Deprecated
   {{/deprecated}}
-{{#jackson}}{{>jackson_annotations}}{{/jackson}}{{#vendorExtensions.x-jaxb-transient-field}}{{>xmlAccessorAnnotation}}{{/vendorExtensions.x-jaxb-transient-field}}  public {{>nullableAnnotation}}{{>nullableDataTypeBeanValidation}} {{getter}}() {
+{{#jackson}}{{>jackson_accessor_annotations}}{{/jackson}}{{#vendorExtensions.x-jaxb-transient-field}}{{>xmlAccessorAnnotation}}{{/vendorExtensions.x-jaxb-transient-field}}  public {{>nullableAnnotation}}{{>nullableDataTypeBeanValidation}} {{getter}}() {
     return {{name}};
   }
   {{/lombok.Getter}}
@@ -278,7 +283,7 @@ public {{>sealed}}class {{classname}}{{#parent}} extends {{{parent}}}{{/parent}}
   {{#deprecated}}
   @Deprecated
   {{/deprecated}}
-{{#jackson}}{{^vendorExtensions.x-is-jackson-optional-nullable}}{{>jackson_annotations}}{{/vendorExtensions.x-is-jackson-optional-nullable}}{{/jackson}}  public void {{setter}}({{>nullableAnnotation}}{{>nullableDataType}} {{name}}) {
+{{#jackson}}{{^vendorExtensions.x-is-jackson-optional-nullable}}{{>jackson_accessor_annotations}}{{/vendorExtensions.x-is-jackson-optional-nullable}}{{/jackson}}  public void {{setter}}({{>nullableAnnotation}}{{>nullableDataType}} {{name}}) {
     this.{{name}} = {{name}};
   }
   {{/lombok.Setter}}

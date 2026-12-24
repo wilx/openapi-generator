@@ -38,6 +38,8 @@ public class Pet {
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private @Nullable Long id;
 
+  @JsonProperty("category")
+  @JacksonXmlProperty(localName = "Category")
   @XmlElement(name = "Category")
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private @Nullable Category category;
@@ -46,11 +48,17 @@ public class Pet {
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private String name;
 
+  @JsonProperty("photoUrls")
+  @JacksonXmlProperty(localName = "photoUrl")
+  @JacksonXmlElementWrapper(localName = "photoUrl", useWrapping = true)
   @XmlElement(name = "photoUrl")
   @XmlElementWrapper(name = "photoUrl")
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private List<String> photoUrls = new ArrayList<>();
 
+  @JsonProperty("tags")
+  @JacksonXmlProperty(localName = "Tag")
+  @JacksonXmlElementWrapper(localName = "tag", useWrapping = true)
   @XmlElement(name = "Tag")
   @XmlElementWrapper(name = "tag")
   @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -158,13 +166,11 @@ public class Pet {
    */
   @Valid 
   @Schema(name = "category", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
-  @JsonProperty("category")
   @JacksonXmlProperty(localName = "Category")
   public @Nullable Category getCategory() {
     return category;
   }
 
-  @JsonProperty("category")
   @JacksonXmlProperty(localName = "Category")
   public void setCategory(@Nullable Category category) {
     this.category = category;
@@ -212,14 +218,12 @@ public class Pet {
    */
   @NotNull 
   @Schema(name = "photoUrls", requiredMode = Schema.RequiredMode.REQUIRED)
-  @JsonProperty("photoUrls")
   @JacksonXmlProperty(localName = "photoUrl")
   @JacksonXmlElementWrapper(localName = "photoUrl", useWrapping = true)
   public List<String> getPhotoUrls() {
     return photoUrls;
   }
 
-  @JsonProperty("photoUrls")
   @JacksonXmlProperty(localName = "photoUrl")
   @JacksonXmlElementWrapper(localName = "photoUrl", useWrapping = true)
   public void setPhotoUrls(List<String> photoUrls) {
@@ -245,14 +249,12 @@ public class Pet {
    */
   
   @Schema(name = "tags", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
-  @JsonProperty("tags")
   @JacksonXmlProperty(localName = "Tag")
   @JacksonXmlElementWrapper(localName = "tag", useWrapping = true)
   public List<@Valid Tag> getTags() {
     return tags;
   }
 
-  @JsonProperty("tags")
   @JacksonXmlProperty(localName = "Tag")
   @JacksonXmlElementWrapper(localName = "tag", useWrapping = true)
   public void setTags(List<@Valid Tag> tags) {

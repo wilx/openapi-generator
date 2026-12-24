@@ -1,0 +1,11 @@
+{{^vendorExtensions.x-jackson-field-name}}
+{{>jackson_annotations}}
+{{/vendorExtensions.x-jackson-field-name}}
+{{#vendorExtensions.x-jackson-field-name}}
+{{#vendorExtensions.x-ignore-implicit-accessors}}
+  @com.fasterxml.jackson.annotation.JsonIgnore
+{{/vendorExtensions.x-ignore-implicit-accessors}}
+{{^vendorExtensions.x-ignore-implicit-accessors}}
+{{>jackson_xml_annotations}}
+{{/vendorExtensions.x-ignore-implicit-accessors}}
+{{/vendorExtensions.x-jackson-field-name}}

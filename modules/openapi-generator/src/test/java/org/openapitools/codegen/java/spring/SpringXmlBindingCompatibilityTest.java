@@ -140,7 +140,8 @@ public class SpringXmlBindingCompatibilityTest {
                     "3_0/spring/petstore-with-fake-endpoints-models-for-testing.yaml",
                     "AdditionalPropertiesInteger,AdditionalPropertiesAnyType",
                     POLICIES, "OptionalNonNullable,SetterNullsManualFail,SetterNullsManualSkip",
-                    ISSUE, "UpperCase,Aliased,Product,RenamedPolicy,RenamedIdentity,DescribedAttribute"), Map.of()));
+                    ISSUE, "UpperCase,RenamedUpperCase,Aliased,Product,RenamedPolicy,RenamedNullable,RenamedIdentity,DescribedAttribute"),
+                    Map.of()));
         }
         return models.get(accessors).loadClass(MODEL_PACKAGE + name);
     }
@@ -305,6 +306,17 @@ public class SpringXmlBindingCompatibilityTest {
         assertProperties(binding, binding.write(model), Map.of("UPPER_CASE_PROPERTY_SNAKE", "example"));
     }
 
+    @Test(dataProvider = "allBindings")
+    public void renamedUppercasePropertiesOccurOnce_issue5705(Accessors accessors, Binding binding) throws Exception {
+        Class<?> type = model(accessors, "RenamedUpperCase");
+        Map<String, String> expected = binding.isJson()
+                ? Map.of(binding.jsonName("UPPER_CASE", "external-code"), "abc", binding.jsonName("URL", "website"), "example.com")
+                : Map.of("external-code", "abc", "website", "example.com");
+        String input = binding.isJson() ? binding.mapper.writeValueAsString(expected)
+                : "<RenamedUpperCase><external-code>abc</external-code><website>example.com</website></RenamedUpperCase>";
+        assertProperties(binding, binding.write(binding.read(input, type)), expected);
+    }
+
     @Test
     public void respectFieldLevelLombokGetterOverride() throws Exception {
         Class<?> type = compile(Accessors.GETTER, Map.of(ISSUE, "DisabledGetter"), Map.of())
@@ -315,11 +327,11 @@ public class SpringXmlBindingCompatibilityTest {
     }
 
     @DataProvider
-    public Object[] restrictedGetterAccess() {
-        return new String[]{"PROTECTED", "NONE"};
+    public Object[] classGetterAccess() {
+        return new String[]{"PROTECTED", "NONE", "PUBLIC"};
     }
 
-    @Test(dataProvider = "restrictedGetterAccess")
+    @Test(dataProvider = "classGetterAccess")
     public void respectClassLevelLombokGetterAccess(String access) throws Exception {
         String annotation = "@lombok.Getter(lombok.AccessLevel." + access + ")";
         Class<?> type = compile(Accessors.GETTER, Map.of(ISSUE, "UpperCase"),
@@ -328,6 +340,8 @@ public class SpringXmlBindingCompatibilityTest {
         String getter = "getUPPER_CASE_PROPERTY_SNAKE";
         if ("NONE".equals(access)) {
             assertThatThrownBy(() -> type.getDeclaredMethod(getter)).isInstanceOf(NoSuchMethodException.class);
+        } else if ("PUBLIC".equals(access)) {
+            assertThat(Modifier.isPublic(type.getDeclaredMethod(getter).getModifiers())).as(getter).isTrue();
         } else {
             assertThat(Modifier.isProtected(type.getDeclaredMethod(getter).getModifiers())).as(getter).isTrue();
         }
@@ -376,6 +390,16 @@ public class SpringXmlBindingCompatibilityTest {
     }
 
     @Test(dataProvider = "json")
+    public void renamedNullableUsesJsonPropertyName(Accessors accessors, Binding binding) throws Exception {
+        Class<?> type = model(accessors, "RenamedNullable");
+        ObjectMapper mapper = binding.mapper.copy().registerModule(new JsonNullableModule());
+        Map<String, String> expected = Map.of(binding.jsonName("user_id", "identifier"), "p1");
+        Object model = mapper.readValue(mapper.writeValueAsString(expected), type);
+        assertThat(get(model, "UserId")).isEqualTo(JsonNullable.of("p1"));
+        assertProperties(binding, mapper.writeValueAsString(model), expected);
+    }
+
+    @Test(dataProvider = "json")
     public void renamedPropertyOmitsNull(Accessors accessors, Binding binding) throws Exception {
         Object model = model(accessors, "RenamedPolicy").getConstructor().newInstance();
         assertProperties(binding, binding.write(model), Map.of());
@@ -401,6 +425,18 @@ public class SpringXmlBindingCompatibilityTest {
     @Test(dataProvider = "accessors")
     public void quotedAnnotationNameDoesNotOverrideMapping(Accessors accessors) throws Exception {
         assertProductIdRoundTrip(model(accessors, "DescribedAttribute"), Binding.JAXB);
+    }
+
+    @Test
+    public void preserveCustomJacksonAnnotationsOnRenamedProperties() throws Exception {
+        Class<?> type = compile(Accessors.POJO, Map.of(ISSUE, "CustomJackson"), Map.of())
+                .loadClass(MODEL_PACKAGE + "CustomJackson");
+        Object model = Binding.JSON.read("{\"id\":\"p1\",\"tags\":[\"red\"]}", type);
+        set(model, "URL", "example.com");
+        assertProperties(Binding.JSON, Binding.JSON.write(model), Map.of("id", "p1", "tags", List.of("red")));
+        Element xml = root(Binding.XML.write(model));
+        assertThat(xml.getAttribute("productID")).isEqualTo("p1");
+        assertThat(child(child(xml, "labels"), "label").getTextContent()).isEqualTo("red");
     }
 
     @Test(dataProvider = "xml")

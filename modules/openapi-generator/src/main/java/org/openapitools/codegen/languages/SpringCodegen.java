@@ -17,6 +17,7 @@
 
 package org.openapitools.codegen.languages;
 
+import com.github.javaparser.JavaParser;
 import com.github.javaparser.StaticJavaParser;
 import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.body.MethodDeclaration;
@@ -63,7 +64,6 @@ import java.io.File;
 import java.net.URL;
 import java.util.*;
 import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static org.apache.commons.lang3.StringUtils.isNotEmpty;
@@ -1776,13 +1776,42 @@ public class SpringCodegen extends AbstractJavaCodegen
         private final List<String> delegateArgs = new ArrayList<>();
     }
 
-    // @XmlID, @XmlJavaTypeAdapter and other supplementary annotations keep the schema's XML mapping.
-    private static final Pattern JAXB_FIELD_MAPPING = Pattern.compile(
-            "(?:^|\\s)@(?:(?:javax|jakarta)\\.xml\\.bind\\.annotation\\.)?"
-                    + "(Xml(?:Transient|Attribute|Elements?|ElementRefs?|ElementWrapper|Value|AnyAttribute|AnyElement))\\b");
-    private static final Pattern LOMBOK_GETTER = Pattern.compile("(?:^|\\s)@(?:lombok\\.)?Getter\\b");
+    private static List<AnnotationExpr> topLevelAnnotations(List<String> annotations) {
+        if (annotations.isEmpty()) {
+            return Collections.emptyList();
+        }
+        // Only annotations on the declaration count, not strings, comments or nested annotation arguments.
+        return new JavaParser().parseBodyDeclaration(String.join("\n", annotations) + "\nObject field;")
+                .getResult().stream().flatMap(declaration -> declaration.getAnnotations().stream())
+                .collect(Collectors.toList());
+    }
 
-    private void processXmlFieldAnnotations(CodegenProperty property) {
+    private static boolean isAnnotation(AnnotationExpr annotation, String qualifiedName) {
+        String name = annotation.getNameAsString();
+        return name.equals(qualifiedName) || name.equals(StringUtils.substringAfterLast(qualifiedName, "."));
+    }
+
+    private static boolean hasJsonIgnore(Object annotations) {
+        return topLevelAnnotations(getObjectAsStringList(annotations)).stream()
+                .anyMatch(a -> isAnnotation(a, "com.fasterxml.jackson.annotation.JsonIgnore"));
+    }
+
+    private static boolean isDefaultLombokGetter(AnnotationExpr annotation) {
+        if (!isAnnotation(annotation, "lombok.Getter")) {
+            return false;
+        }
+        // A field-level @Getter would override the access level or other options on the class.
+        if (annotation.isMarkerAnnotationExpr()) {
+            return true;
+        }
+        if (annotation.isSingleMemberAnnotationExpr()) {
+            return annotation.asSingleMemberAnnotationExpr().getMemberValue().toString().endsWith(".PUBLIC");
+        }
+        return annotation.asNormalAnnotationExpr().getPairs().stream()
+                .allMatch(p -> "value".equals(p.getNameAsString()) && p.getValue().toString().endsWith(".PUBLIC"));
+    }
+
+    private void processXmlFieldAnnotations(CodegenProperty property, boolean defaultLombokGetter) {
         Map<String, Object> extensions = property.vendorExtensions;
         boolean lombokGetter = lombokAnnotations != null && lombokAnnotations.containsKey("Getter");
         boolean lombokSetter = lombokAnnotations != null && lombokAnnotations.containsKey("Setter");
@@ -1797,35 +1826,77 @@ public class SpringCodegen extends AbstractJavaCodegen
             annotations.addAll(getObjectAsStringList(VendorExtension.X_SETTER_EXTRA_ANNOTATION.getValue(extensions)));
         }
 
-        // Lombok keeps underscores in getUPPER_CASE, while Spring generates setUPPERCASE.
-        // Jackson already has the explicit field and setter mapping for this property.
-        if (lombokGetter && !lombokSetter && !("set" + StringUtils.capitalize(property.name)).equals(property.setter)
-                && annotations.stream().noneMatch(LOMBOK_GETTER.asPredicate())) {
-            extensions.put("x-ignore-implicit-getter", true);
+        List<AnnotationExpr> fieldAnnotations = topLevelAnnotations(annotations);
+        for (AnnotationExpr annotation : fieldAnnotations) {
+            String name = annotation.getNameAsString();
+            if (!name.contains(".") || name.startsWith("javax.xml.bind.annotation.")
+                    || name.startsWith("jakarta.xml.bind.annotation.")) {
+                processJaxbMapping(extensions, annotation.getName().getIdentifier());
+            }
         }
 
-        for (String annotation : annotations) {
-            Matcher matcher = JAXB_FIELD_MAPPING.matcher(annotation);
-            while (matcher.find()) {
-                switch (matcher.group(1)) {
-                    case "XmlTransient":
-                        // Preserve the existing workaround that explicitly binds the generated getter.
-                        extensions.put("x-jaxb-transient-field", true);
-                        break;
-                    case "XmlElementWrapper":
-                        extensions.put("x-skip-jaxb-wrapper", true);
-                        break;
-                    case "XmlAttribute":
-                    case "XmlAnyAttribute":
-                    case "XmlValue":
-                        // Attributes and text cannot have an element wrapper.
-                        extensions.put("x-skip-jaxb-wrapper", true);
-                        extensions.put("x-skip-jaxb-annotation", true);
-                        break;
-                    default:
-                        extensions.put("x-skip-jaxb-annotation", true);
+        // Separate explicit names on a field and a method split one Jackson property into two.
+        // Put both names on the field so the mapper can choose according to annotation priority.
+        String xmlName = property.items != null && isNotEmpty(property.items.xmlName)
+                ? property.items.xmlName : property.xmlName;
+        boolean renamed = (isNotEmpty(xmlName) && !xmlName.equals(property.baseName)) || isNotEmpty(property.xmlNamespace);
+        // An explicit @JsonProperty on the field would expose properties ignored on the accessors.
+        boolean fieldBinding = jackson && renamed && !extensions.containsKey("x-jaxb-transient-field")
+                && (lombokGetter || !hasJsonIgnore(extensions.get("x-extra-annotation")))
+                && (lombokSetter || !hasJsonIgnore(VendorExtension.X_SETTER_EXTRA_ANNOTATION.getValue(extensions)));
+        if (fieldBinding) {
+            extensions.put("x-jackson-field-name", true);
+            String xmlPackage = (useJackson3 ? JACKSON3_PACKAGE : JACKSON2_PACKAGE) + ".dataformat.xml.annotation.";
+            for (AnnotationExpr annotation : fieldAnnotations) {
+                if (isAnnotation(annotation, "com.fasterxml.jackson.annotation.JsonProperty")) {
+                    extensions.put("x-skip-json-property", true);
+                } else if (isAnnotation(annotation, xmlPackage + "JacksonXmlProperty")) {
+                    extensions.put("x-skip-jackson-xml-property", true);
+                } else if (isAnnotation(annotation, xmlPackage + "JacksonXmlElementWrapper")) {
+                    extensions.put("x-skip-jackson-xml-wrapper", true);
                 }
             }
+        }
+
+        // Jackson infers "url" from getURL and "uppercase" from getUPPERCASE (#5705).
+        // Lombok keeps underscores in getUPPER_CASE, while Spring generates setUPPERCASE.
+        boolean differentSetter = !("set" + StringUtils.capitalize(property.name)).equals(property.setter);
+        boolean ignoreAccessors = fieldBinding && (differentSetter || Character.isUpperCase(property.name.charAt(0)));
+        if (ignoreAccessors) {
+            extensions.put("x-ignore-implicit-accessors", true);
+        }
+        if (lombokGetter && !lombokSetter && defaultLombokGetter && (differentSetter || ignoreAccessors)
+                && fieldAnnotations.stream().noneMatch(a -> isAnnotation(a, "lombok.Getter"))) {
+            extensions.put("x-ignore-implicit-getter", true);
+        }
+    }
+
+    // @XmlID, @XmlJavaTypeAdapter and other supplementary annotations keep the schema's XML mapping.
+    private static void processJaxbMapping(Map<String, Object> extensions, String name) {
+        switch (name) {
+            case "XmlTransient":
+                // Preserve the existing workaround that explicitly binds the generated getter.
+                extensions.put("x-jaxb-transient-field", true);
+                break;
+            case "XmlElementWrapper":
+                extensions.put("x-skip-jaxb-wrapper", true);
+                break;
+            case "XmlAttribute":
+            case "XmlAnyAttribute":
+            case "XmlValue":
+                // Attributes and text cannot have an element wrapper.
+                extensions.put("x-skip-jaxb-wrapper", true);
+                extensions.put("x-skip-jaxb-annotation", true);
+                break;
+            case "XmlElement":
+            case "XmlElements":
+            case "XmlElementRef":
+            case "XmlElementRefs":
+            case "XmlAnyElement":
+                extensions.put("x-skip-jaxb-annotation", true);
+                break;
+            default:
+                break;
         }
     }
 
@@ -1835,13 +1906,16 @@ public class SpringCodegen extends AbstractJavaCodegen
 
         Map<String, CodegenModel> allModels = getAllModels(objs);
 
+        boolean springXml = withXml && isSpringCodegen();
+        boolean defaultLombokGetter = springXml && lombokAnnotations != null
+                && topLevelAnnotations(additionalModelTypeAnnotations).stream().anyMatch(SpringCodegen::isDefaultLombokGetter);
         for (CodegenModel cm : allModels.values()) {
-            if (withXml && isSpringCodegen()) {
+            if (springXml) {
                 if (cm.additionalPropertiesType != null) {
                     // FIELD exposes the map to Jackson's JAXB module as well as the any-getter.
                     cm.vendorExtensions.put("x-ignore-jackson-map-field", true);
                 }
-                cm.vars.forEach(this::processXmlFieldAnnotations);
+                cm.vars.forEach(property -> processXmlFieldAnnotations(property, defaultLombokGetter));
             }
 
             // conditionally force the generation of no args constructor

@@ -10,6 +10,17 @@ components:
       properties:
         UPPER_CASE_PROPERTY_SNAKE:
           type: string
+    RenamedUpperCase:
+      type: object
+      properties:
+        UPPER_CASE:
+          type: string
+          xml: {name: external-code}
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonPropertyDescription("Uses @lombok.Getter")'
+        URL:
+          type: string
+          xml: {name: website}
+          x-field-extra-annotation: '@Deprecated /* @XmlTransient */'
     DisabledGetter:
       type: object
       properties:
@@ -30,6 +41,34 @@ components:
           xml: {name: productID, attribute: true}
           x-jackson-json-include-policy: NON_NULL
           x-jackson-json-setter-nulls: FAIL
+    RenamedNullable:
+      type: object
+      properties:
+        user_id:
+          type: string
+          nullable: true
+          xml: {name: identifier}
+    CustomJackson:
+      type: object
+      properties:
+        id:
+          type: string
+          xml: {name: productID, attribute: true}
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonProperty("id")'
+        tags:
+          type: array
+          xml: {name: labels, wrapped: true}
+          items:
+            type: string
+            xml: {name: label}
+          x-field-extra-annotation:
+            - '@JacksonXmlProperty(localName = "label")'
+            - '@JacksonXmlElementWrapper(localName = "labels")'
+        URL:
+          type: string
+          xml: {name: website}
+          x-extra-annotation: '@com.fasterxml.jackson.annotation.JsonIgnore'
+          x-setter-extra-annotation: '@com.fasterxml.jackson.annotation.JsonIgnore'
     RenamedIdentity:
       type: object
       properties:
