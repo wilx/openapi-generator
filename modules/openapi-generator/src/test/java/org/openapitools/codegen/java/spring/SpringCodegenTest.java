@@ -57,9 +57,16 @@ import org.testng.annotations.DataProvider;
 import org.testng.annotations.Ignore;
 import org.testng.annotations.Test;
 
+import javax.tools.ToolProvider;
+import javax.xml.bind.JAXBContext;
+import javax.xml.parsers.DocumentBuilderFactory;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -6886,6 +6893,35 @@ public class SpringCodegenTest {
 
         JavaFileAssert.assertThat(files.get("Color.java"))
                 .assertMethod("fromValue").bodyContainsLines("throw new IllegalArgumentException(\"Unexpected value '\" + value + \"'\");");
+    }
+
+    @Test
+    public void shouldMarshalXmlResponseWithJaxb_issue24155() throws Exception {
+        // Spring Boot 2 uses the javax.xml.bind API already on the generator's classpath.
+        Map<String, File> models = generateFromContract("src/test/resources/3_0/java/xml-annotations-test.yaml",
+                SPRING_BOOT, Map.of(CodegenConstants.WITH_XML, true, USE_SPRING_BOOT3, false, USE_JSPECIFY, true),
+                config -> config.addGlobalProperty(MODELS, ""));
+
+        Path classes = newTempFolder();
+        ByteArrayOutputStream diagnostics = new ByteArrayOutputStream();
+        var compiler = ToolProvider.getSystemJavaCompiler();
+        assertNotNull(compiler, "Compiling generated models requires a JDK");
+        int result = compiler.run(null, diagnostics, diagnostics, "--release", "8", "-proc:none",
+                "-classpath", System.getProperty("java.class.path"), "-d", classes.toString(),
+                models.get("Pet.java").getAbsolutePath(), models.get("Category.java").getAbsolutePath(),
+                models.get("Tag.java").getAbsolutePath());
+        assertEquals(result, 0, diagnostics.toString(StandardCharsets.UTF_8));
+
+        try (URLClassLoader loader = new URLClassLoader(new URL[]{classes.toUri().toURL()}, getClass().getClassLoader())) {
+            Class<?> petClass = loader.loadClass("org.openapitools.model.Pet");
+            JAXBContext context = JAXBContext.newInstance(petClass);
+            Object pet = petClass.getConstructor().newInstance();
+            petClass.getMethod("setName", String.class).invoke(pet, "Fido");
+
+            var document = DocumentBuilderFactory.newInstance().newDocumentBuilder().newDocument();
+            context.createMarshaller().marshal(pet, document);
+            assertEquals(document.getDocumentElement().getAttribute("name"), "Fido");
+        }
     }
 
     /**
