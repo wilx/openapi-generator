@@ -1,0 +1,49 @@
+openapi: 3.0.3
+info:
+  title: Spring XML binding compatibility
+  version: 1.0.0
+paths: {}
+components:
+  schemas:
+    UpperCase:
+      type: object
+      properties:
+        UPPER_CASE_PROPERTY_SNAKE:
+          type: string
+    Aliased:
+      type: object
+      properties:
+        name:
+          type: string
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonAlias("alias")'
+    Product:
+      type: object
+      properties:
+        id:
+          type: string
+          xml:
+            name: productID
+            attribute: true
+          x-field-extra-annotation: '@XmlID'
+        code:
+          type: string
+          xml:
+            name: product-code
+          x-field-extra-annotation: '@javax.xml.bind.annotation.adapters.XmlJavaTypeAdapter(javax.xml.bind.annotation.adapters.CollapsedStringAdapter.class)'
+    FieldWorkaround:
+      type: object
+      properties:
+        name:
+          type: string
+          x-field-extra-annotation: '@XmlTransient'
+    SetterWorkaround:
+      type: object
+      properties:
+        name:
+          type: string
+          x-setter-extra-annotation: '@XmlTransient'
+    XmlTransient:
+      type: object
+      properties:
+        name:
+          type: string
