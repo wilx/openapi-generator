@@ -35,23 +35,25 @@ import org.springframework.lang.Nullable;
 @Generated(value = "org.openapitools.codegen.languages.SpringCodegen", comments = "Generator version: 7.30.0-SNAPSHOT")
 public class Pet {
 
-  @XmlTransient
+  @XmlElement(name = "id")
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private @Nullable Long id;
 
-  @XmlTransient
+  @XmlElement(name = "Category")
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private @Nullable Category category;
 
-  @XmlTransient
+  @XmlElement(name = "name")
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private String name;
 
-  @XmlTransient
+  @XmlElement(name = "photoUrl")
+  @XmlElementWrapper(name = "photoUrl")
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private List<String> photoUrls = new ArrayList<>();
 
-  @XmlTransient
+  @XmlElement(name = "Tag")
+  @XmlElementWrapper(name = "tag")
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private List<@Valid Tag> tags = new ArrayList<>();
 
@@ -94,7 +96,7 @@ public class Pet {
     }
   }
 
-  @XmlTransient
+  @XmlElement(name = "status")
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @Deprecated
   private @Nullable StatusEnum status;
@@ -136,7 +138,6 @@ public class Pet {
   @Schema(name = "id", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
   @JsonProperty("id")
   @JacksonXmlProperty(localName = "id")
-  @XmlElement(name = "id")
   public @Nullable Long getId() {
     return id;
   }
@@ -160,7 +161,6 @@ public class Pet {
   @Schema(name = "category", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
   @JsonProperty("category")
   @JacksonXmlProperty(localName = "Category")
-  @XmlElement(name = "Category")
   public @Nullable Category getCategory() {
     return category;
   }
@@ -184,7 +184,6 @@ public class Pet {
   @Schema(name = "name", example = "doggie", requiredMode = Schema.RequiredMode.REQUIRED)
   @JsonProperty("name")
   @JacksonXmlProperty(localName = "name")
-  @XmlElement(name = "name")
   public String getName() {
     return name;
   }
@@ -217,8 +216,6 @@ public class Pet {
   @JsonProperty("photoUrls")
   @JacksonXmlProperty(localName = "photoUrl")
   @JacksonXmlElementWrapper(localName = "photoUrl", useWrapping = true)
-  @XmlElement(name = "photoUrl")
-  @XmlElementWrapper(name = "photoUrl")
   public List<String> getPhotoUrls() {
     return photoUrls;
   }
@@ -252,8 +249,6 @@ public class Pet {
   @JsonProperty("tags")
   @JacksonXmlProperty(localName = "Tag")
   @JacksonXmlElementWrapper(localName = "tag", useWrapping = true)
-  @XmlElement(name = "Tag")
-  @XmlElementWrapper(name = "tag")
   public List<@Valid Tag> getTags() {
     return tags;
   }
@@ -284,7 +279,6 @@ public class Pet {
   @Deprecated
   @JsonProperty("status")
   @JacksonXmlProperty(localName = "status")
-  @XmlElement(name = "status")
   public @Nullable StatusEnum getStatus() {
     return status;
   }

@@ -7,6 +7,9 @@
     {{#lombok.Setter}}
     @lombok.Setter(lombok.AccessLevel.NONE)
     {{/lombok.Setter}}
+    {{#vendorExtensions.x-ignore-jackson-map-field}}
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    {{/vendorExtensions.x-ignore-jackson-map-field}}
     private Map<String, {{{.}}}> additionalProperties;
 
     /**

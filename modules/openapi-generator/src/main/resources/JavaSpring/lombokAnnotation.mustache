@@ -11,6 +11,9 @@
   {{/isPassword}}
 {{/lombok.ToString}}
 {{#lombok.Getter}}
+  {{#vendorExtensions.x-ignore-implicit-getter}}
+  @lombok.Getter(onMethod_ = @com.fasterxml.jackson.annotation.JsonIgnore)
+  {{/vendorExtensions.x-ignore-implicit-getter}}
   {{#vendorExtensions.x-extra-annotation}}
   {{{vendorExtensions.x-extra-annotation}}}
   {{/vendorExtensions.x-extra-annotation}}
@@ -26,9 +29,6 @@
   {{#jackson}}
 {{>jackson_annotations}}
   {{/jackson}}
-  {{#withXml}}
-{{>xmlAccessorAnnotation}}
-  {{/withXml}}
 {{/lombok.Getter}}
 {{#lombok.Setter}}
   {{#vendorExtensions.x-setter-extra-annotation}}

@@ -32,17 +32,17 @@ import tools.jackson.dataformat.xml.annotation.JacksonXmlRootElement;
 @Generated(value = "org.openapitools.codegen.languages.SpringCodegen", comments = "Generator version: 7.30.0-SNAPSHOT")
 public class ModelApiResponse {
 
-  @XmlTransient
+  @XmlElement(name = "code")
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @JsonSetter(nulls = Nulls.SKIP)
   private @Nullable Integer code;
 
-  @XmlTransient
+  @XmlElement(name = "type")
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @JsonSetter(nulls = Nulls.SKIP)
   private @Nullable String type;
 
-  @XmlTransient
+  @XmlElement(name = "message")
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @JsonSetter(nulls = Nulls.SKIP)
   private @Nullable String message;
@@ -73,7 +73,6 @@ public class ModelApiResponse {
   @Schema(name = "code", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
   @JsonProperty("code")
   @JacksonXmlProperty(localName = "code")
-  @XmlElement(name = "code")
   public @Nullable Integer getCode() {
     return code;
   }
@@ -97,7 +96,6 @@ public class ModelApiResponse {
   @Schema(name = "type", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
   @JsonProperty("type")
   @JacksonXmlProperty(localName = "type")
-  @XmlElement(name = "type")
   public @Nullable String getType() {
     return type;
   }
@@ -121,7 +119,6 @@ public class ModelApiResponse {
   @Schema(name = "message", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
   @JsonProperty("message")
   @JacksonXmlProperty(localName = "message")
-  @XmlElement(name = "message")
   public @Nullable String getMessage() {
     return message;
   }

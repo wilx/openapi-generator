@@ -30,23 +30,23 @@ import tools.jackson.dataformat.xml.annotation.JacksonXmlRootElement;
 @Generated(value = "org.openapitools.codegen.languages.SpringCodegen", comments = "Generator version: 7.30.0-SNAPSHOT")
 public class RequiredAndNullable {
 
-  @XmlTransient
+  @XmlElement(name = "str")
   @JsonInclude(JsonInclude.Include.ALWAYS)
   private @Nullable String str = null;
 
-  @XmlTransient
+  @XmlElement(name = "file")
   @JsonInclude(JsonInclude.Include.ALWAYS)
   private org.springframework.core.io.@Nullable Resource file = null;
 
-  @XmlTransient
+  @XmlElement(name = "color")
   @JsonInclude(JsonInclude.Include.ALWAYS)
   private @Nullable String color = null;
 
-  @XmlTransient
+  @XmlElement(name = "onlyRequired")
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private String onlyRequired;
 
-  @XmlTransient
+  @XmlElement(name = "list")
   @JsonInclude(JsonInclude.Include.ALWAYS)
   private @Nullable List<String> _list;
 
@@ -78,7 +78,6 @@ public class RequiredAndNullable {
   @Schema(name = "str", requiredMode = Schema.RequiredMode.REQUIRED, nullable = true)
   @JsonProperty("str")
   @JacksonXmlProperty(localName = "str")
-  @XmlElement(name = "str")
   public @Nullable String getStr() {
     return str;
   }
@@ -102,7 +101,6 @@ public class RequiredAndNullable {
   @Schema(name = "file", requiredMode = Schema.RequiredMode.REQUIRED, nullable = true)
   @JsonProperty("file")
   @JacksonXmlProperty(localName = "file")
-  @XmlElement(name = "file")
   public org.springframework.core.io.@Nullable Resource getFile() {
     return file;
   }
@@ -126,7 +124,6 @@ public class RequiredAndNullable {
   @Schema(name = "color", requiredMode = Schema.RequiredMode.REQUIRED, nullable = true)
   @JsonProperty("color")
   @JacksonXmlProperty(localName = "color")
-  @XmlElement(name = "color")
   public @Nullable String getColor() {
     return color;
   }
@@ -150,7 +147,6 @@ public class RequiredAndNullable {
   @Schema(name = "onlyRequired", requiredMode = Schema.RequiredMode.REQUIRED)
   @JsonProperty("onlyRequired")
   @JacksonXmlProperty(localName = "onlyRequired")
-  @XmlElement(name = "onlyRequired")
   public String getOnlyRequired() {
     return onlyRequired;
   }
@@ -183,7 +179,6 @@ public class RequiredAndNullable {
   @JsonProperty("list")
   @JacksonXmlProperty(localName = "list")
   @JacksonXmlElementWrapper(useWrapping = false)
-  @XmlElement(name = "list")
   public @Nullable List<String> getList() {
     return _list;
   }

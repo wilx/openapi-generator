@@ -30,42 +30,42 @@ import tools.jackson.dataformat.xml.annotation.JacksonXmlRootElement;
 @Generated(value = "org.openapitools.codegen.languages.SpringCodegen", comments = "Generator version: 7.30.0-SNAPSHOT")
 public class User {
 
-  @XmlTransient
+  @XmlElement(name = "id")
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @JsonSetter(nulls = Nulls.SKIP)
   private @Nullable Long id;
 
-  @XmlTransient
+  @XmlElement(name = "username")
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @JsonSetter(nulls = Nulls.SKIP)
   private @Nullable String username;
 
-  @XmlTransient
+  @XmlElement(name = "firstName")
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @JsonSetter(nulls = Nulls.SKIP)
   private @Nullable String firstName;
 
-  @XmlTransient
+  @XmlElement(name = "lastName")
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @JsonSetter(nulls = Nulls.SKIP)
   private @Nullable String lastName;
 
-  @XmlTransient
+  @XmlElement(name = "email")
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @JsonSetter(nulls = Nulls.SKIP)
   private @Nullable String email;
 
-  @XmlTransient
+  @XmlElement(name = "password")
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @JsonSetter(nulls = Nulls.SKIP)
   private @Nullable String password;
 
-  @XmlTransient
+  @XmlElement(name = "phone")
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @JsonSetter(nulls = Nulls.SKIP)
   private @Nullable String phone;
 
-  @XmlTransient
+  @XmlElement(name = "userStatus")
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @JsonSetter(nulls = Nulls.SKIP)
   private @Nullable Integer userStatus;
@@ -101,7 +101,6 @@ public class User {
   @Schema(name = "id", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
   @JsonProperty("id")
   @JacksonXmlProperty(localName = "id")
-  @XmlElement(name = "id")
   public @Nullable Long getId() {
     return id;
   }
@@ -125,7 +124,6 @@ public class User {
   @Schema(name = "username", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
   @JsonProperty("username")
   @JacksonXmlProperty(localName = "username")
-  @XmlElement(name = "username")
   public @Nullable String getUsername() {
     return username;
   }
@@ -149,7 +147,6 @@ public class User {
   @Schema(name = "firstName", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
   @JsonProperty("firstName")
   @JacksonXmlProperty(localName = "firstName")
-  @XmlElement(name = "firstName")
   public @Nullable String getFirstName() {
     return firstName;
   }
@@ -173,7 +170,6 @@ public class User {
   @Schema(name = "lastName", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
   @JsonProperty("lastName")
   @JacksonXmlProperty(localName = "lastName")
-  @XmlElement(name = "lastName")
   public @Nullable String getLastName() {
     return lastName;
   }
@@ -197,7 +193,6 @@ public class User {
   @Schema(name = "email", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
   @JsonProperty("email")
   @JacksonXmlProperty(localName = "email")
-  @XmlElement(name = "email")
   public @Nullable String getEmail() {
     return email;
   }
@@ -221,7 +216,6 @@ public class User {
   @Schema(name = "password", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
   @JsonProperty("password")
   @JacksonXmlProperty(localName = "password")
-  @XmlElement(name = "password")
   public @Nullable String getPassword() {
     return password;
   }
@@ -245,7 +239,6 @@ public class User {
   @Schema(name = "phone", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
   @JsonProperty("phone")
   @JacksonXmlProperty(localName = "phone")
-  @XmlElement(name = "phone")
   public @Nullable String getPhone() {
     return phone;
   }
@@ -269,7 +262,6 @@ public class User {
   @Schema(name = "userStatus", description = "User Status", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
   @JsonProperty("userStatus")
   @JacksonXmlProperty(localName = "userStatus")
-  @XmlElement(name = "userStatus")
   public @Nullable Integer getUserStatus() {
     return userStatus;
   }

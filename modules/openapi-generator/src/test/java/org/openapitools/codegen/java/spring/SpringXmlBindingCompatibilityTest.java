@@ -288,6 +288,15 @@ public class SpringXmlBindingCompatibilityTest {
         assertProperties(binding, binding.write(model), Map.of("UPPER_CASE_PROPERTY_SNAKE", "example"));
     }
 
+    @Test
+    public void respectFieldLevelLombokGetterOverride() throws Exception {
+        Class<?> type = compile(Accessors.GETTER, Map.of(ISSUE, "DisabledGetter"), Map.of())
+                .loadClass(MODEL_PACKAGE + "DisabledGetter");
+        assertThatThrownBy(() -> type.getMethod("getPRIVATE_CODE")).isInstanceOf(NoSuchMethodException.class);
+        Object model = Binding.JSON.read("{\"PRIVATE_CODE\":\"abc\"}", type);
+        assertProperties(Binding.JSON, Binding.JSON.write(model), Map.of("PRIVATE_CODE", "abc"));
+    }
+
     @Test(dataProvider = "xml")
     public void xmlNamesAndCollections(Accessors accessors, Binding binding) throws Exception {
         Class<?> type = model(accessors, "Pet");
@@ -377,6 +386,30 @@ public class SpringXmlBindingCompatibilityTest {
         String xml = Binding.JAXB.write(product);
         assertProperties(Binding.JAXB, xml, Map.of("product-code", "A   B"));
         assertThat(get(Binding.JAXB.read(xml, type), "Code")).isEqualTo("A B");
+    }
+
+    @Test(dataProvider = "accessors")
+    public void customItemAndWrapperMappingsAreIndependent(Accessors accessors) throws Exception {
+        Class<?> type = compile(accessors, Map.of(ISSUE, "CustomCollections"), Map.of())
+                .loadClass(MODEL_PACKAGE + "CustomCollections");
+        Object model = type.getConstructor().newInstance();
+        set(model, "Labels", List.of("red"));
+        set(model, "Codes", List.of("A"));
+        set(model, "Sizes", List.of("large"));
+        set(model, "Aliases", List.of("first", "second"));
+
+        String xml = Binding.JAXB.write(model);
+        Element root = root(xml);
+        assertThat(root.getAttribute("names")).isEqualTo("first second");
+        assertThat(children(root)).extracting(Element::getLocalName)
+                .containsExactlyInAnyOrder("custom-labels", "product-codes", "custom-sizes");
+        assertThat(child(child(root, "custom-labels"), "label").getTextContent()).isEqualTo("red");
+        assertThat(child(child(root, "product-codes"), "custom-code").getTextContent()).isEqualTo("A");
+        assertThat(child(child(root, "custom-sizes"), "custom-size").getTextContent()).isEqualTo("large");
+        Object copy = Binding.JAXB.read(xml, type);
+        for (String property : List.of("Labels", "Codes", "Sizes", "Aliases")) {
+            assertThat(get(copy, property)).as(property).isEqualTo(get(model, property));
+        }
     }
 
     @Test(dataProvider = "allBindings")

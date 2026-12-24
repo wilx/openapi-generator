@@ -30,11 +30,11 @@ import tools.jackson.dataformat.xml.annotation.JacksonXmlRootElement;
 @Generated(value = "org.openapitools.codegen.languages.SpringCodegen", comments = "Generator version: 7.30.0-SNAPSHOT")
 public class FileContent {
 
-  @XmlTransient
+  @XmlElement(name = "name")
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private String name;
 
-  @XmlTransient
+  @XmlElement(name = "size")
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @JsonSetter(nulls = Nulls.SKIP)
   private @Nullable Integer size;
@@ -74,7 +74,7 @@ public class FileContent {
     }
   }
 
-  @XmlTransient
+  @XmlElement(name = "virusScan")
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @JsonSetter(nulls = Nulls.SKIP)
   private @Nullable VirusScanEnum virusScan;
@@ -112,7 +112,6 @@ public class FileContent {
   @Schema(name = "name", accessMode = Schema.AccessMode.READ_ONLY, requiredMode = Schema.RequiredMode.REQUIRED)
   @JsonProperty("name")
   @JacksonXmlProperty(localName = "name")
-  @XmlElement(name = "name")
   public String getName() {
     return name;
   }
@@ -136,7 +135,6 @@ public class FileContent {
   @Schema(name = "size", accessMode = Schema.AccessMode.READ_ONLY, requiredMode = Schema.RequiredMode.NOT_REQUIRED)
   @JsonProperty("size")
   @JacksonXmlProperty(localName = "size")
-  @XmlElement(name = "size")
   public @Nullable Integer getSize() {
     return size;
   }
@@ -160,7 +158,6 @@ public class FileContent {
   @Schema(name = "virusScan", accessMode = Schema.AccessMode.READ_ONLY, requiredMode = Schema.RequiredMode.NOT_REQUIRED)
   @JsonProperty("virusScan")
   @JacksonXmlProperty(localName = "virusScan")
-  @XmlElement(name = "virusScan")
   public @Nullable VirusScanEnum getVirusScan() {
     return virusScan;
   }

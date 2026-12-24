@@ -33,46 +33,46 @@ import tools.jackson.dataformat.xml.annotation.JacksonXmlRootElement;
 @Generated(value = "org.openapitools.codegen.languages.SpringCodegen", comments = "Generator version: 7.30.0-SNAPSHOT")
 public class Foo {
 
-  @XmlTransient
+  @XmlElement(name = "dt")
   @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
   private java.time.@Nullable Instant dt;
 
-  @XmlTransient
+  @XmlElement(name = "nullableDt")
   @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
   private JsonNullable<java.time.Instant> nullableDt = JsonNullable.<java.time.Instant>undefined();
 
-  @XmlTransient
+  @XmlElement(name = "binary")
   private org.springframework.core.io.@Nullable Resource binary;
 
-  @XmlTransient
+  @XmlElement(name = "nullableBinary")
   private JsonNullable<org.springframework.core.io.Resource> nullableBinary = JsonNullable.<org.springframework.core.io.Resource>undefined();
 
-  @XmlTransient
+  @XmlElement(name = "listOfDt")
   private @Nullable List<java.time.Instant> listOfDt = new ArrayList<>();
 
-  @XmlTransient
+  @XmlElement(name = "listMinIntems")
   private @Nullable List<java.time.Instant> listMinIntems = new ArrayList<>();
 
-  @XmlTransient
+  @XmlElement(name = "nullableListMinIntems")
   private JsonNullable<List<java.time.Instant>> nullableListMinIntems = JsonNullable.<List<java.time.Instant>>undefined();
 
-  @XmlTransient
+  @XmlElement(name = "requiredDt")
   @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
   private java.time.Instant requiredDt;
 
-  @XmlTransient
+  @XmlElement(name = "number")
   private java.math.@Nullable BigDecimal number;
 
-  @XmlTransient
+  @XmlElement(name = "nullableNumber")
   private JsonNullable<java.math.BigDecimal> nullableNumber = JsonNullable.<java.math.BigDecimal>undefined();
 
-  @XmlTransient
+  @XmlElement(name = "color")
   private @Nullable String color = "red";
 
-  @XmlTransient
+  @XmlElement(name = "requiredColor")
   private String requiredColor = "red";
 
-  @XmlTransient
+  @XmlElement(name = "nullableColor")
   private JsonNullable<String> nullableColor = JsonNullable.<String>undefined();
 
   public Foo() {
@@ -119,7 +119,6 @@ public class Foo {
   @Schema(name = "dt", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
   @JsonProperty("dt")
   @JacksonXmlProperty(localName = "dt")
-  @XmlElement(name = "dt")
   public java.time.@Nullable Instant getDt() {
     return dt;
   }
@@ -143,7 +142,6 @@ public class Foo {
   @Schema(name = "nullableDt", requiredMode = Schema.RequiredMode.NOT_REQUIRED, nullable = true)
   @JsonProperty("nullableDt")
   @JacksonXmlProperty(localName = "nullableDt")
-  @XmlElement(name = "nullableDt")
   public JsonNullable<java.time.Instant> getNullableDt() {
     return nullableDt;
   }
@@ -165,7 +163,6 @@ public class Foo {
   @Schema(name = "binary", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
   @JsonProperty("binary")
   @JacksonXmlProperty(localName = "binary")
-  @XmlElement(name = "binary")
   public org.springframework.core.io.@Nullable Resource getBinary() {
     return binary;
   }
@@ -189,7 +186,6 @@ public class Foo {
   @Schema(name = "nullableBinary", requiredMode = Schema.RequiredMode.NOT_REQUIRED, nullable = true)
   @JsonProperty("nullableBinary")
   @JacksonXmlProperty(localName = "nullableBinary")
-  @XmlElement(name = "nullableBinary")
   public JsonNullable<org.springframework.core.io.Resource> getNullableBinary() {
     return nullableBinary;
   }
@@ -220,7 +216,6 @@ public class Foo {
   @JsonProperty("listOfDt")
   @JacksonXmlProperty(localName = "listOfDt")
   @JacksonXmlElementWrapper(useWrapping = false)
-  @XmlElement(name = "listOfDt")
   public @Nullable List<java.time.Instant> getListOfDt() {
     return listOfDt;
   }
@@ -254,7 +249,6 @@ public class Foo {
   @JsonProperty("listMinIntems")
   @JacksonXmlProperty(localName = "listMinIntems")
   @JacksonXmlElementWrapper(useWrapping = false)
-  @XmlElement(name = "listMinIntems")
   public @Nullable List<java.time.Instant> getListMinIntems() {
     return listMinIntems;
   }
@@ -288,7 +282,6 @@ public class Foo {
   @JsonProperty("nullableListMinIntems")
   @JacksonXmlProperty(localName = "nullableListMinIntems")
   @JacksonXmlElementWrapper(useWrapping = false)
-  @XmlElement(name = "nullableListMinIntems")
   public JsonNullable<List<java.time.Instant>> getNullableListMinIntems() {
     return nullableListMinIntems;
   }
@@ -310,7 +303,6 @@ public class Foo {
   @Schema(name = "requiredDt", requiredMode = Schema.RequiredMode.REQUIRED)
   @JsonProperty("requiredDt")
   @JacksonXmlProperty(localName = "requiredDt")
-  @XmlElement(name = "requiredDt")
   public java.time.Instant getRequiredDt() {
     return requiredDt;
   }
@@ -334,7 +326,6 @@ public class Foo {
   @Schema(name = "number", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
   @JsonProperty("number")
   @JacksonXmlProperty(localName = "number")
-  @XmlElement(name = "number")
   public java.math.@Nullable BigDecimal getNumber() {
     return number;
   }
@@ -358,7 +349,6 @@ public class Foo {
   @Schema(name = "nullableNumber", requiredMode = Schema.RequiredMode.NOT_REQUIRED, nullable = true)
   @JsonProperty("nullableNumber")
   @JacksonXmlProperty(localName = "nullableNumber")
-  @XmlElement(name = "nullableNumber")
   public JsonNullable<java.math.BigDecimal> getNullableNumber() {
     return nullableNumber;
   }
@@ -380,7 +370,6 @@ public class Foo {
   @Schema(name = "color", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
   @JsonProperty("color")
   @JacksonXmlProperty(localName = "color")
-  @XmlElement(name = "color")
   public @Nullable String getColor() {
     return color;
   }
@@ -404,7 +393,6 @@ public class Foo {
   @Schema(name = "requiredColor", requiredMode = Schema.RequiredMode.REQUIRED)
   @JsonProperty("requiredColor")
   @JacksonXmlProperty(localName = "requiredColor")
-  @XmlElement(name = "requiredColor")
   public String getRequiredColor() {
     return requiredColor;
   }
@@ -428,7 +416,6 @@ public class Foo {
   @Schema(name = "nullableColor", requiredMode = Schema.RequiredMode.NOT_REQUIRED, nullable = true)
   @JsonProperty("nullableColor")
   @JacksonXmlProperty(localName = "nullableColor")
-  @XmlElement(name = "nullableColor")
   public JsonNullable<String> getNullableColor() {
     return nullableColor;
   }

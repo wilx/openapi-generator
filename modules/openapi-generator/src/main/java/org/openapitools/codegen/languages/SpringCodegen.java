@@ -1776,23 +1776,55 @@ public class SpringCodegen extends AbstractJavaCodegen
         private final List<String> delegateArgs = new ArrayList<>();
     }
 
-    private static final Pattern JAXB_FIELD_ANNOTATION = Pattern.compile(
-            "(?:^|\\s)@(?:(?:javax|jakarta)\\.xml\\.bind\\.annotation\\.(?:adapters\\.)?)?"
-                    + "(Xml(?:Transient|Attribute|Element|Elements|ElementRefs?|ElementWrapper|Value|AnyAttribute|AnyElement|"
-                    + "ID|IDREF|List|Mixed|SchemaType|JavaTypeAdapter|MimeType|AttachmentRef|InlineBinaryData))\\b");
+    // @XmlID, @XmlJavaTypeAdapter and other supplementary annotations keep the schema's XML mapping.
+    private static final Pattern JAXB_FIELD_MAPPING = Pattern.compile(
+            "(?:^|\\s)@(?:(?:javax|jakarta)\\.xml\\.bind\\.annotation\\.)?"
+                    + "(Xml(?:Transient|Attribute|Elements?|ElementRefs?|ElementWrapper|Value|AnyAttribute|AnyElement))\\b");
+    private static final Pattern LOMBOK_GETTER = Pattern.compile("(?:^|\\s)@(?:lombok\\.)?Getter\\b");
 
     private void processXmlFieldAnnotations(CodegenProperty property) {
-        Object extraAnnotations = VendorExtension.X_FIELD_EXTRA_ANNOTATION.getValue(property.vendorExtensions);
-        for (String annotation : getObjectAsStringList(extraAnnotations)) {
-            Matcher matcher = JAXB_FIELD_ANNOTATION.matcher(annotation);
-            if (matcher.find()) {
-                property.vendorExtensions.put("x-has-jaxb-field-annotation", true);
-                // Only an explicit @XmlTransient leaves the generated getter responsible for binding.
-                boolean lombokGetter = lombokAnnotations != null && lombokAnnotations.containsKey("Getter");
-                if (lombokGetter || !"XmlTransient".equals(matcher.group(1))) {
-                    property.vendorExtensions.put("x-skip-jaxb-annotation", true);
+        Map<String, Object> extensions = property.vendorExtensions;
+        boolean lombokGetter = lombokAnnotations != null && lombokAnnotations.containsKey("Getter");
+        boolean lombokSetter = lombokAnnotations != null && lombokAnnotations.containsKey("Setter");
+
+        // lombokAnnotation.mustache renders accessor annotations on the field for Lombok accessors.
+        List<String> annotations = new ArrayList<>(getObjectAsStringList(
+                VendorExtension.X_FIELD_EXTRA_ANNOTATION.getValue(extensions)));
+        if (lombokGetter) {
+            annotations.addAll(getObjectAsStringList(extensions.get("x-extra-annotation")));
+        }
+        if (lombokSetter) {
+            annotations.addAll(getObjectAsStringList(VendorExtension.X_SETTER_EXTRA_ANNOTATION.getValue(extensions)));
+        }
+
+        // Lombok keeps underscores in getUPPER_CASE, while Spring generates setUPPERCASE.
+        // Jackson already has the explicit field and setter mapping for this property.
+        if (lombokGetter && !lombokSetter && !("set" + StringUtils.capitalize(property.name)).equals(property.setter)
+                && annotations.stream().noneMatch(LOMBOK_GETTER.asPredicate())) {
+            extensions.put("x-ignore-implicit-getter", true);
+        }
+
+        for (String annotation : annotations) {
+            Matcher matcher = JAXB_FIELD_MAPPING.matcher(annotation);
+            while (matcher.find()) {
+                switch (matcher.group(1)) {
+                    case "XmlTransient":
+                        // Preserve the existing workaround that explicitly binds the generated getter.
+                        extensions.put("x-jaxb-transient-field", true);
+                        break;
+                    case "XmlElementWrapper":
+                        extensions.put("x-skip-jaxb-wrapper", true);
+                        break;
+                    case "XmlAttribute":
+                    case "XmlAnyAttribute":
+                    case "XmlValue":
+                        // Attributes and text cannot have an element wrapper.
+                        extensions.put("x-skip-jaxb-wrapper", true);
+                        extensions.put("x-skip-jaxb-annotation", true);
+                        break;
+                    default:
+                        extensions.put("x-skip-jaxb-annotation", true);
                 }
-                return;
             }
         }
     }
@@ -1805,6 +1837,10 @@ public class SpringCodegen extends AbstractJavaCodegen
 
         for (CodegenModel cm : allModels.values()) {
             if (withXml && isSpringCodegen()) {
+                if (cm.additionalPropertiesType != null) {
+                    // FIELD exposes the map to Jackson's JAXB module as well as the any-getter.
+                    cm.vendorExtensions.put("x-ignore-jackson-map-field", true);
+                }
                 cm.vars.forEach(this::processXmlFieldAnnotations);
             }
 

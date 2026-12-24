@@ -28,11 +28,11 @@ import org.springframework.lang.Nullable;
 @Generated(value = "org.openapitools.codegen.languages.SpringCodegen", comments = "Generator version: 7.30.0-SNAPSHOT")
 public class Category {
 
-  @XmlTransient
+  @XmlElement(name = "id")
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private @Nullable Long id;
 
-  @XmlTransient
+  @XmlElement(name = "name")
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private @Nullable String name;
 
@@ -61,7 +61,6 @@ public class Category {
   @Schema(name = "id", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
   @JsonProperty("id")
   @JacksonXmlProperty(localName = "id")
-  @XmlElement(name = "id")
   public @Nullable Long getId() {
     return id;
   }
@@ -85,7 +84,6 @@ public class Category {
   @Schema(name = "name", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
   @JsonProperty("name")
   @JacksonXmlProperty(localName = "name")
-  @XmlElement(name = "name")
   public @Nullable String getName() {
     return name;
   }

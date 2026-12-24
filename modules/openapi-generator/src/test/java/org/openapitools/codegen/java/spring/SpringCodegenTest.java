@@ -6930,6 +6930,7 @@ public class SpringCodegenTest {
                 {"", false},
                 {"@lombok.Setter", false},
                 {"@lombok.Getter", true},
+                {"@lombok.Getter;@lombok.Setter", true},
                 {"@lombok.Data", true}
         };
     }
@@ -6943,12 +6944,11 @@ public class SpringCodegenTest {
                 config -> config.addGlobalProperty(MODELS, "AdditionalPropertiesInteger"));
 
         var model = JavaFileAssert.assertThat(files.get("AdditionalPropertiesInteger.java"));
-        model.assertProperty("additionalProperties").doesNotHaveAnnotation("XmlTransient");
-        if (lombokGetter) {
-            model.assertProperty("name").hasAnnotation("XmlElement").doesNotContainWithName("XmlTransient");
-        } else {
-            model.assertProperty("name").hasAnnotation("XmlTransient").doesNotContainWithName("XmlElement");
-            model.assertMethod("getName").hasAnnotation("XmlElement");
+        model.assertProperty("additionalProperties").hasAnnotation("com.fasterxml.jackson.annotation.JsonIgnore")
+                .doesNotContainWithName("XmlTransient");
+        model.assertProperty("name").hasAnnotation("XmlElement").doesNotContainWithName("XmlTransient");
+        if (!lombokGetter) {
+            model.assertMethod("getName").doesNotHaveAnnotation("XmlElement").hasAnnotation("JacksonXmlProperty");
         }
     }
 
@@ -7004,83 +7004,119 @@ public class SpringCodegenTest {
                 .toType()
 
                 // ↓ test custom-name on wrapper element (https://swagger.io/docs/specification/data-models/representing-xml/#:~:text=Use%20xml/name%20to%20give%20different%20names)
+                .assertProperty("tags").assertPropertyAnnotations()
+                .doesNotContainWithName("XmlAttribute")
+                .containsWithNameAndAttributes("XmlElement", Map.of("name", "\"Tag\""))
+                .containsWithNameAndAttributes("XmlElementWrapper", Map.of("name", "\"TagList\""))
+                .toProperty().toType()
                 .assertMethod("getTags")
-                .doesNotHaveAnnotation("XmlAttribute")
-                .hasAnnotation("XmlElement", Map.of("name", "\"Tag\""))
-                .hasAnnotation("XmlElementWrapper", Map.of("name", "\"TagList\""))
+                .doesNotHaveAnnotation("XmlElement").doesNotHaveAnnotation("XmlAttribute")
+                .doesNotHaveAnnotation("XmlElementWrapper")
                 .hasAnnotation("JacksonXmlProperty", Map.of("localName", "\"Tag\""))
                 .hasAnnotation("JacksonXmlElementWrapper", Map.of("localName", "\"TagList\"", "useWrapping", "true"))
                 .toFileAssert()
 
                 // ↓ custom internal xml-array element name, non-wrapped (1st example in https://spec.openapis.org/oas/v3.0.0#xml-arrays)
+                .assertProperty("friends").assertPropertyAnnotations()
+                .doesNotContainWithName("XmlAttribute")
+                .doesNotContainWithName("XmlElementWrapper")
+                .containsWithNameAndAttributes("XmlElement", Map.of("name", "\"friend-pet\""))
+                .toProperty().toType()
                 .assertMethod("getFriends")
-                .doesNotHaveAnnotation("XmlAttribute")
+                .doesNotHaveAnnotation("XmlElement").doesNotHaveAnnotation("XmlAttribute")
                 .doesNotHaveAnnotation("XmlElementWrapper")
-                .hasAnnotation("XmlElement", Map.of("name", "\"friend-pet\""))
                 .hasAnnotation("JacksonXmlProperty", Map.of("localName", "\"friend-pet\""))
                 .hasAnnotation("JacksonXmlElementWrapper", Map.of("useWrapping", "false"))
                 .toFileAssert()
 
                 // ↓ test custom element name (https://swagger.io/docs/specification/data-models/representing-xml/#:~:text=Change%20Element%20Names)
+                .assertProperty("status").assertPropertyAnnotations()
+                .doesNotContainWithName("XmlAttribute")
+                .doesNotContainWithName("XmlElementWrapper")
+                .containsWithNameAndAttributes("XmlElement", Map.of("name", "\"PetStatus\""))
+                .toProperty().toType()
                 .assertMethod("getStatus")
-                .doesNotHaveAnnotation("XmlAttribute")
+                .doesNotHaveAnnotation("XmlElement").doesNotHaveAnnotation("XmlAttribute")
                 .doesNotHaveAnnotation("XmlElementWrapper")
-                .hasAnnotation("XmlElement", Map.of("name", "\"PetStatus\""))
                 .doesNotHaveAnnotation("JacksonXmlElementWrapper")
                 .hasAnnotation("JacksonXmlProperty", Map.of("localName", "\"PetStatus\""))
                 .toFileAssert()
 
                 // ↓ test same-name wrapping element (https://swagger.io/docs/specification/data-models/representing-xml/#:~:text=Wrapping%20Arrays)
                 //   maps to 3rd example in https://spec.openapis.org/oas/v3.0.0#xml-arrays
+                .assertProperty("photoUrls").assertPropertyAnnotations()
+                .doesNotContainWithName("XmlAttribute")
+                .containsWithNameAndAttributes("XmlElement", Map.of("name", "\"photoUrls\""))
+                .containsWithNameAndAttributes("XmlElementWrapper", Map.of("name", "\"photoUrls\""))
+                .toProperty().toType()
                 .assertMethod("getPhotoUrls")
-                .doesNotHaveAnnotation("XmlAttribute")
-                .hasAnnotation("XmlElement", Map.of("name", "\"photoUrls\""))
-                .hasAnnotation("XmlElementWrapper", Map.of("name", "\"photoUrls\""))
+                .doesNotHaveAnnotation("XmlElement").doesNotHaveAnnotation("XmlAttribute")
+                .doesNotHaveAnnotation("XmlElementWrapper")
                 .hasAnnotation("JacksonXmlProperty", Map.of("localName", "\"photoUrls\""))
                 .hasAnnotation("JacksonXmlElementWrapper", Map.of("localName", "\"photoUrls\"", "useWrapping", "true"))
                 .toFileAssert()
 
                 // ↓ test attribute generation (https://swagger.io/docs/specification/data-models/representing-xml/#:~:text=Convert%20Property%20to%20an%20Attribute)
+                .assertProperty("name").assertPropertyAnnotations()
+                .doesNotContainWithName("XmlElement")
+                .doesNotContainWithName("XmlElementWrapper")
+                .containsWithNameAndAttributes("XmlAttribute", Map.of("name", "\"name\""))
+                .toProperty().toType()
                 .assertMethod("getName")
-                .doesNotHaveAnnotation("XmlElement")
+                .doesNotHaveAnnotation("XmlElement").doesNotHaveAnnotation("XmlAttribute")
                 .doesNotHaveAnnotation("XmlElementWrapper")
-                .hasAnnotation("XmlAttribute", Map.of("name", "\"name\""))
                 .doesNotHaveAnnotation("JacksonXmlElementWrapper")
                 .hasAnnotation("JacksonXmlProperty", Map.of("isAttribute", "true", "localName", "\"name\""))
                 .toFileAssert()
 
                 // ↓ test XML namespace and prefix (https://swagger.io/docs/specification/data-models/representing-xml/#:~:text=Prefixes%20and%20Namespaces)
+                .assertProperty("id").assertPropertyAnnotations()
+                .doesNotContainWithName("XmlAttribute")
+                .doesNotContainWithName("XmlElementWrapper")
+                .containsWithNameAndAttributes("XmlElement", Map.of("name", "\"id\"", "namespace", "\"http://example.com/schema\""))
+                .toProperty().toType()
                 .assertMethod("getId")
-                .doesNotHaveAnnotation("XmlAttribute")
+                .doesNotHaveAnnotation("XmlElement").doesNotHaveAnnotation("XmlAttribute")
                 .doesNotHaveAnnotation("XmlElementWrapper")
-                .hasAnnotation("XmlElement", Map.of("name", "\"id\"", "namespace", "\"http://example.com/schema\""))
                 .doesNotHaveAnnotation("JacksonXmlElementWrapper")
                 .hasAnnotation("JacksonXmlProperty", Map.of("localName", "\"id\"", "namespace", "\"http://example.com/schema\""))
                 .toFileAssert()
 
                 // ↓ external xml-array element name only (last example in https://spec.openapis.org/oas/v3.0.0#xml-arrays)
+                .assertProperty("foods").assertPropertyAnnotations()
+                .doesNotContainWithName("XmlAttribute")
+                .containsWithNameAndAttributes("XmlElement", Map.of("name", "\"yummy-yummy\""))
+                .containsWithNameAndAttributes("XmlElementWrapper", Map.of("name", "\"yummy-yummy\""))
+                .toProperty().toType()
                 .assertMethod("getFoods")
-                .doesNotHaveAnnotation("XmlAttribute")
-                .hasAnnotation("XmlElement", Map.of("name", "\"yummy-yummy\""))
-                .hasAnnotation("XmlElementWrapper", Map.of("name", "\"yummy-yummy\""))
+                .doesNotHaveAnnotation("XmlElement").doesNotHaveAnnotation("XmlAttribute")
+                .doesNotHaveAnnotation("XmlElementWrapper")
                 .hasAnnotation("JacksonXmlProperty", Map.of("localName", "\"yummy-yummy\""))
                 .hasAnnotation("JacksonXmlElementWrapper", Map.of("localName", "\"yummy-yummy\""))
                 .toFileAssert()
 
                 // ↓ internal xml-array element name (4th example in https://spec.openapis.org/oas/v3.0.0#xml-arrays)
+                .assertProperty("colors").assertPropertyAnnotations()
+                .doesNotContainWithName("XmlAttribute")
+                .containsWithNameAndAttributes("XmlElement", Map.of("name", "\"color\""))
+                .containsWithNameAndAttributes("XmlElementWrapper", Map.of("name", "\"colors\""))
+                .toProperty().toType()
                 .assertMethod("getColors")
-                .doesNotHaveAnnotation("XmlAttribute")
-                .hasAnnotation("XmlElement", Map.of("name", "\"color\""))
-                .hasAnnotation("XmlElementWrapper", Map.of("name", "\"colors\""))
+                .doesNotHaveAnnotation("XmlElement").doesNotHaveAnnotation("XmlAttribute")
+                .doesNotHaveAnnotation("XmlElementWrapper")
                 .hasAnnotation("JacksonXmlProperty", Map.of("localName", "\"color\""))
                 .hasAnnotation("JacksonXmlElementWrapper", Map.of("localName", "\"colors\""))
                 .toFileAssert()
 
                 // ↓ ignored external xml-array element name, non-wrapped (2nd example in https://spec.openapis.org/oas/v3.0.0#xml-arrays)
+                .assertProperty("categories").assertPropertyAnnotations()
+                .doesNotContainWithName("XmlAttribute")
+                .doesNotContainWithName("XmlElementWrapper")
+                .containsWithNameAndAttributes("XmlElement", Map.of("name", "\"Category\""))
+                .toProperty().toType()
                 .assertMethod("getCategories")
-                .doesNotHaveAnnotation("XmlAttribute")
+                .doesNotHaveAnnotation("XmlElement").doesNotHaveAnnotation("XmlAttribute")
                 .doesNotHaveAnnotation("XmlElementWrapper")
-                .hasAnnotation("XmlElement", Map.of("name", "\"Category\""))
                 .hasAnnotation("JacksonXmlProperty", Map.of("localName", "\"Category\""))
                 // ↓ specific regression test for #2417: (useWrapping=false) needs to be present
                 .hasAnnotation("JacksonXmlElementWrapper", Map.of("useWrapping", "false"))
@@ -7088,10 +7124,14 @@ public class SpringCodegenTest {
 
                 // ↓ test custom-name on wrapper AND children (https://swagger.io/docs/specification/data-models/representing-xml/#:~:text=Use%20xml/name%20to%20give%20different%20names)
                 //   maps to 5th example in https://spec.openapis.org/oas/v3.0.0#xml-arrays
+                .assertProperty("activities").assertPropertyAnnotations()
+                .doesNotContainWithName("XmlAttribute")
+                .containsWithNameAndAttributes("XmlElement", Map.of("name", "\"item\""))
+                .containsWithNameAndAttributes("XmlElementWrapper", Map.of("name", "\"activities-array\""))
+                .toProperty().toType()
                 .assertMethod("getActivities")
-                .doesNotHaveAnnotation("XmlAttribute")
-                .hasAnnotation("XmlElement", Map.of("name", "\"item\""))
-                .hasAnnotation("XmlElementWrapper", Map.of("name", "\"activities-array\""))
+                .doesNotHaveAnnotation("XmlElement").doesNotHaveAnnotation("XmlAttribute")
+                .doesNotHaveAnnotation("XmlElementWrapper")
                 .hasAnnotation("JacksonXmlProperty", Map.of("localName", "\"item\""))
                 .hasAnnotation("JacksonXmlElementWrapper", Map.of("localName", "\"activities-array\""));
     }

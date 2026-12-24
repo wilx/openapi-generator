@@ -59,12 +59,9 @@ public {{>sealed}}class {{classname}}{{#parent}} extends {{{parent}}}{{/parent}}
   {{/gson}}
 {{>lombokAnnotation}}
   {{#withXml}}
-  {{^lombok.Getter}}
-  {{^vendorExtensions.x-has-jaxb-field-annotation}}
-  {{! XmlAccessType.FIELD would otherwise bind both the field and the annotated getter. }}
-  @XmlTransient
-  {{/vendorExtensions.x-has-jaxb-field-annotation}}
-  {{/lombok.Getter}}
+  {{^vendorExtensions.x-jaxb-transient-field}}
+{{>xmlAccessorAnnotation}}
+  {{/vendorExtensions.x-jaxb-transient-field}}
   {{/withXml}}
   {{#vendorExtensions.x-field-extra-annotation}}
   {{{.}}}
@@ -264,7 +261,7 @@ public {{>sealed}}class {{classname}}{{#parent}} extends {{{parent}}}{{/parent}}
   {{#deprecated}}
   @Deprecated
   {{/deprecated}}
-{{#jackson}}{{>jackson_annotations}}{{/jackson}}{{#withXml}}{{>xmlAccessorAnnotation}}{{/withXml}}  public {{>nullableAnnotation}}{{>nullableDataTypeBeanValidation}} {{getter}}() {
+{{#jackson}}{{>jackson_annotations}}{{/jackson}}{{#vendorExtensions.x-jaxb-transient-field}}{{>xmlAccessorAnnotation}}{{/vendorExtensions.x-jaxb-transient-field}}  public {{>nullableAnnotation}}{{>nullableDataTypeBeanValidation}} {{getter}}() {
     return {{name}};
   }
   {{/lombok.Getter}}

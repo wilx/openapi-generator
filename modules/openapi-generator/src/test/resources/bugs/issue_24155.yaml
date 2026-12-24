@@ -10,6 +10,12 @@ components:
       properties:
         UPPER_CASE_PROPERTY_SNAKE:
           type: string
+    DisabledGetter:
+      type: object
+      properties:
+        PRIVATE_CODE:
+          type: string
+          x-field-extra-annotation: '@lombok.Getter(lombok.AccessLevel.NONE)'
     Aliased:
       type: object
       properties:
@@ -42,6 +48,36 @@ components:
         name:
           type: string
           x-setter-extra-annotation: '@XmlTransient'
+    CustomCollections:
+      type: object
+      properties:
+        labels:
+          type: array
+          xml: {wrapped: true, name: labels}
+          items:
+            type: string
+            xml: {name: label}
+          x-field-extra-annotation: '@XmlElementWrapper(name = "custom-labels")'
+        codes:
+          type: array
+          xml: {wrapped: true, name: product-codes}
+          items:
+            type: string
+          x-field-extra-annotation:
+            - '@Deprecated'
+            - '@XmlElement(name = "custom-code")'
+        sizes:
+          type: array
+          xml: {wrapped: true}
+          items:
+            type: string
+          x-field-extra-annotation: '@XmlElementWrapper(name = "custom-sizes") @XmlElement(name = "custom-size")'
+        aliases:
+          type: array
+          xml: {wrapped: true}
+          items:
+            type: string
+          x-field-extra-annotation: '@XmlAttribute(name = "names")'
     XmlTransient:
       type: object
       properties:
