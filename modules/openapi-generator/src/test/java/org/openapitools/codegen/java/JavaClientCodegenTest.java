@@ -4314,6 +4314,32 @@ public class JavaClientCodegenTest {
                 () -> child.hasNoMethod("targetMember"));
     }
 
+    @Test(dataProvider = "inheritedReadOnlyLibraries")
+    public void testMultilevelReadOnlyConstructor(String library) {
+        Map<String, File> files = generateFromContract("src/test/resources/3_0/java/issue_19537_multilevel.yaml", library,
+                Map.of(JavaClientCodegen.USE_JAKARTA_EE, NATIVE.equals(library)),
+                configurator -> configurator.addGlobalProperty(MODELS, ""));
+
+        var change = JavaFileAssert.assertThat(files.get("Change.java"))
+                .assertConstructor("Integer", "String", "String", "Long")
+                .bodyContainsLines("super(kind, target, timestamp);", "this.sequence = sequence;");
+        // FieldChange redeclares target as writable. Its other parameters must still reach
+        // Change in constructor order, including the nullable timestamp declared by Event.
+        JavaFileAssert fieldChange = JavaFileAssert.assertThat(files.get("FieldChange.java"))
+                .hasNoMethod("timestamp")
+                .hasNoMethod("sequence")
+                .fileDoesNotContain("this.timestamp =", "this.sequence =", "this.kind =");
+        var constructor = fieldChange.assertConstructor("String", "String", "Long", "Integer")
+                .bodyContainsLines("super(sequence, kind, null, timestamp);");
+        if (NATIVE.equals(library)) {
+            fieldChange.assertMethod("actor", "String");
+            constructor.bodyContainsLines("this.detail = detail == null ? JsonNullable.<String>undefined() : JsonNullable.of(detail);");
+        } else {
+            change.bodyContainsLines("this.category = this.getClass().getSimpleName();");
+            constructor.bodyContainsLines("this.detail = detail;");
+        }
+    }
+
     @Test
     public void generateAllArgsConstructor() {
         Map<String, File> files = generateFromContract("src/test/resources/3_0/java/all_args_constructor.yaml", JavaClientCodegen.RESTTEMPLATE,

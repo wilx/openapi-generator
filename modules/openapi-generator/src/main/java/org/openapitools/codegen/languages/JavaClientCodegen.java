@@ -1621,6 +1621,11 @@ public class JavaClientCodegen extends AbstractJavaCodegen
     @Override
     public Map<String, ModelsMap> postProcessAllModels(Map<String, ModelsMap> objs) {
         objs = super.postProcessAllModels(objs);
+        if (isLibrary(OKHTTP_GSON) || isLibrary(NATIVE)) {
+            for (CodegenModel model : getAllModels(objs).values()) {
+                configureReadOnlyConstructor(model);
+            }
+        }
         taggedOneOfVariants.clear();
         if ((isLibrary(FEIGN) || isLibrary(RESTTEMPLATE)) && jackson && !useOneOfInterfaces) {
             configureJacksonTaggedOneOf(objs);
@@ -1694,6 +1699,34 @@ public class JavaClientCodegen extends AbstractJavaCodegen
             markRecordModels(allModels);
         }
         return objs;
+    }
+
+    private static void configureReadOnlyConstructor(CodegenModel model) {
+        CodegenModel parent = model.getParentModel();
+        if (parent == null || model.readOnlyVars.isEmpty() || parent.readOnlyVars.isEmpty()
+                || !rendersAsPojo(parent) || !rendersAsPojo(model)) {
+            return;
+        }
+
+        // The child's read-only parameters start with its own properties. Forward arguments in
+        // the immediate parent's constructor order, including properties from earlier ancestors.
+        Map<String, String> parameters = new HashMap<>();
+        for (CodegenProperty property : model.readOnlyVars) {
+            parameters.put(property.baseName, property.name);
+        }
+        StringJoiner arguments = new StringJoiner(", ");
+        for (CodegenProperty property : parent.readOnlyVars) {
+            // A property redeclared as writable has no parameter in the child constructor.
+            arguments.add(parameters.getOrDefault(property.baseName, "null"));
+        }
+        model.vendorExtensions.put("x-java-readonly-super-args", arguments.toString());
+
+        // super(...) bypasses the child's no-arg constructor. A local discriminator or an
+        // enum mapping can have a child-specific default, unless supplied as a parameter.
+        if (model.discriminator != null && !parameters.containsKey(model.discriminator.getPropertyBaseName())
+                && (model.discriminator.getIsEnum() || model.vars.stream().anyMatch(p -> p.isDiscriminator))) {
+            model.vendorExtensions.put("x-java-init-discriminator", true);
+        }
     }
 
     /**

@@ -96,10 +96,17 @@ public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtens
     @JsonProperty(JSON_PROPERTY_{{nameInSnakeCase}}) {{{datatypeWithEnum}}} {{name}}{{^-last}}, {{/-last}}
   {{/readOnlyVars}}
   ) {
+  {{#vendorExtensions.x-java-readonly-super-args}}
+    super({{{.}}});
+  {{/vendorExtensions.x-java-readonly-super-args}}
+  {{^vendorExtensions.x-java-readonly-super-args}}
   this();
-  {{#readOnlyVars}}
+  {{/vendorExtensions.x-java-readonly-super-args}}
+  {{#vars}}
+  {{#isReadOnly}}
     this.{{name}} = {{#vendorExtensions.x-is-jackson-optional-nullable}}{{name}} == null ? JsonNullable.<{{{datatypeWithEnum}}}>undefined() : JsonNullable.of({{name}}){{/vendorExtensions.x-is-jackson-optional-nullable}}{{^vendorExtensions.x-is-jackson-optional-nullable}}{{name}}{{/vendorExtensions.x-is-jackson-optional-nullable}};
-  {{/readOnlyVars}}
+  {{/isReadOnly}}
+  {{/vars}}
   }{{/withXml}}{{/vendorExtensions.x-has-readonly-properties}}
   {{#vars}}
 
@@ -270,6 +277,7 @@ public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtens
   {{#parent}}
   {{#allVars}}
   {{#isOverridden}}
+  {{^isReadOnly}}
   {{#deprecated}}
   @Deprecated
   {{/deprecated}}
@@ -284,6 +292,7 @@ public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtens
     return this;
   }
 
+  {{/isReadOnly}}
   {{/isOverridden}}
   {{/allVars}}
   {{/parent}}
