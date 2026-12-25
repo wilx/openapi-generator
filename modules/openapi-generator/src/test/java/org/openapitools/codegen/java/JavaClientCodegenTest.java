@@ -17,6 +17,7 @@
 
 package org.openapitools.codegen.java;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -43,6 +44,8 @@ import io.swagger.v3.oas.models.parameters.RequestBody;
 import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.parser.core.models.ParseOptions;
 import io.swagger.v3.parser.util.SchemaTypeUtil;
+import jakarta.json.bind.Jsonb;
+import jakarta.json.bind.JsonbBuilder;
 import lombok.Getter;
 import lombok.SneakyThrows;
 import org.assertj.core.api.SoftAssertions;
@@ -52,6 +55,7 @@ import org.openapitools.codegen.config.CodegenConfigurator;
 import org.openapitools.codegen.java.assertions.JavaFileAssert;
 import org.openapitools.codegen.languages.AbstractJavaCodegen;
 import org.openapitools.codegen.languages.JavaClientCodegen;
+import org.openapitools.codegen.languages.JavaMicronautAbstractCodegen;
 import org.openapitools.codegen.languages.features.BeanValidationFeatures;
 import org.openapitools.codegen.languages.features.CXFServerFeatures;
 import org.openapitools.codegen.meta.features.SecurityFeature;
@@ -4296,21 +4300,183 @@ public class JavaClientCodegenTest {
     }
 
     @DataProvider
-    public Object[] allOfClientLibraries() {
-        return new Object[]{OKHTTP_GSON, NATIVE};
+    public Iterator<AllOfClient> allOfClientLibraries() {
+        List<AllOfClient> clients = new ArrayList<>();
+        for (Library library : Library.values()) {
+            clients.add(new AllOfClient(JAVA_GENERATOR, library.value, library.defaultSerializer));
+        }
+        clients.add(new AllOfClient(JAVA_GENERATOR, FEIGN_HC5, Serializer.JACKSON));
+        clients.add(new AllOfClient("android", "volley", Serializer.GSON));
+        clients.add(new AllOfClient("android", "httpclient", Serializer.GSON));
+        clients.add(new AllOfClient("java-helidon-client", "mp", Serializer.JACKSON));
+        clients.add(new AllOfClient("java-helidon-client", "se", Serializer.JACKSON));
+        clients.add(new AllOfClient("java-micronaut-client", null, Serializer.JACKSON));
+        clients.add(new AllOfClient("jaxrs-cxf-client", null, Serializer.JACKSON));
+        return clients.iterator();
+    }
+
+    private static final class AllOfClient {
+        final String generator;
+        final String library;
+        final Serializer serializer;
+
+        AllOfClient(String generator, String library, Serializer serializer) {
+            this.generator = generator;
+            this.library = library;
+            this.serializer = serializer;
+        }
+
+        @Override
+        public String toString() {
+            return library == null ? generator : generator + "/" + library;
+        }
+
+        boolean hasReadOnlyConstructor() {
+            return JAVA_GENERATOR.equals(generator);
+        }
+
+        boolean isAndroid() {
+            return "android".equals(generator);
+        }
+
+        boolean usesDiscriminator() {
+            return serializer != Serializer.GSON && (JAVA_GENERATOR.equals(generator) || isMicronaut());
+        }
+
+        boolean usesConstructorDelegation() {
+            return OKHTTP_GSON.equals(library) || NATIVE.equals(library);
+        }
+
+        boolean hasFluentMethods() {
+            return !isAndroid();
+        }
+
+        boolean hasValueEquality() {
+            return !"java-helidon-client".equals(generator);
+        }
+
+        boolean hasGeneratedGsonMethods() {
+            return OKHTTP_GSON.equals(library) || OKHTTP.equals(library);
+        }
+
+        boolean isMicronaut() {
+            return "java-micronaut-client".equals(generator);
+        }
+
+        Map<String, File> models(String fixture) {
+            return generate(fixture, config -> {
+                if (isMicronaut()) {
+                    // Plain Jackson cannot use Micronaut's introspected required-argument constructor.
+                    config.addAdditionalProperty(JavaMicronautAbstractCodegen.OPT_REQUIRED_PROPERTIES_IN_CONSTRUCTOR, false);
+                }
+            });
+        }
+
+        Map<String, File> constructorModels(String fixture) {
+            return generate(fixture, config -> {
+                if (NATIVE.equals(library)) {
+                    config.addAdditionalProperty(JavaClientCodegen.USE_JAKARTA_EE, true);
+                }
+            });
+        }
+
+        Map<String, File> generate(String fixture, Consumer<CodegenConfigurator> customize) {
+            CodegenConfigurator config = new CodegenConfigurator()
+                    .setGeneratorName(generator)
+                    .setInputSpec("src/test/resources/3_0/java/" + fixture + ".yaml")
+                    .setOutputDir(newTempFolder().toString())
+                    .setModelPackage("org.openapitools.client.model")
+                    .addGlobalProperty(MODELS, "")
+                    .addGlobalProperty(MODEL_TESTS, "false")
+                    .addGlobalProperty(MODEL_DOCS, "false")
+                    .addAdditionalProperty(SUPPORT_URL_QUERY, false)
+                    .addAdditionalProperty(JavaClientCodegen.OPENAPI_NULLABLE, false)
+                    .addAdditionalProperty(BeanValidationFeatures.USE_BEANVALIDATION, false);
+            if (library != null) {
+                config.setLibrary(library);
+            }
+            if (MICROPROFILE.equals(library)) {
+                // Use the Jakarta JSON-B version available on the test classpath.
+                config.addAdditionalProperty(MICROPROFILE_REST_CLIENT_VERSION, "3.0");
+            }
+            customize.accept(config);
+            return new DefaultGenerator().opts(config.toClientOptInput()).generate().stream()
+                    // Vert.x also generates an RxJava wrapper with the same API file name.
+                    .filter(file -> !"rxjava".equals(file.getParentFile().getName()))
+                    .collect(Collectors.toMap(JavaClientCodegenTest::getUniqueName, Function.identity()));
+        }
+
+        Object read(String json, Class<?> type) throws Exception {
+            if (hasGeneratedGsonMethods()) {
+                return type.getMethod("fromJson", String.class).invoke(null, json);
+            }
+            if (serializer == Serializer.GSON) {
+                return new Gson().fromJson(json, type);
+            }
+            if (serializer == Serializer.JSONB) {
+                try (Jsonb binding = JsonbBuilder.create()) {
+                    return binding.fromJson(json, type);
+                }
+            }
+            ObjectMapper mapper = new ObjectMapper();
+            if (!hasReadOnlyConstructor() && "EnumBundle".equals(type.getSimpleName())) {
+                // These clients expose the read-only $type through get$Type() without a
+                // Jackson mutator. The round-trip assertion checks the inherited id.
+                mapper.disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+            }
+            return mapper.readValue(json, type);
+        }
+
+        Object readSubtype(String json, Class<?> parent, Class<?> child) throws Exception {
+            // Some clients bind concrete models without discriminator dispatch.
+            return read(json, usesDiscriminator() ? parent : child);
+        }
+
+        String write(Object model) throws Exception {
+            if (hasGeneratedGsonMethods()) {
+                return (String) model.getClass().getMethod("toJson").invoke(model);
+            }
+            if (serializer == Serializer.GSON) {
+                return new Gson().toJson(model);
+            }
+            if (serializer == Serializer.JSONB) {
+                try (Jsonb binding = JsonbBuilder.create()) {
+                    return binding.toJson(model);
+                }
+            }
+            return new ObjectMapper().writeValueAsString(model);
+        }
     }
 
     @Test(dataProvider = "allOfClientLibraries")
-    public void testInheritedReadOnlyProperty(String library) {
-        Map<String, File> files = generateFromContract("src/test/resources/3_0/java/issue_19537.yaml", library,
-                Map.of(JavaClientCodegen.USE_JAKARTA_EE, NATIVE.equals(library)),
-                configurator -> configurator.addGlobalProperty(MODELS, ""));
-
+    public void testInheritedReadOnlyProperty(AllOfClient client) throws Exception {
+        Map<String, File> files = client.constructorModels("issue_19537");
+        // Protected fields can also be initialized directly. Check the resulting value.
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            Class<?> type = loader.loadClass("org.openapitools.client.model.CustomFieldActivityItem");
+            assertThat(type.getSuperclass().getSimpleName()).isEqualTo("ActivityItem");
+            Object child;
+            if (client.hasReadOnlyConstructor()) {
+                child = type.getConstructor(String.class).newInstance("member");
+            } else if (client.isAndroid()) {
+                child = type.getConstructor().newInstance();
+                type.getMethod("setTargetMember", String.class).invoke(child, "member");
+            } else {
+                child = client.isMicronaut() ? type.getConstructor(String.class).newInstance("CustomFieldActivityItem")
+                        : type.getConstructor().newInstance();
+                new ObjectMapper().readerForUpdating(child).readValue("{\"targetMember\":\"member\"}");
+            }
+            assertThat(type.getMethod("getTargetMember").invoke(child)).isEqualTo("member");
+        }
+        assertOnlyRootDeclares(client, files, "targetMember", "ActivityItem", "CustomFieldActivityItem");
+        if (!client.usesConstructorDelegation()) {
+            return;
+        }
         JavaFileAssert.assertThat(files.get("ActivityItem.java"))
                 .assertConstructor("String").hasParameter("targetMember");
         JavaFileAssert child = JavaFileAssert.assertThat(files.get("CustomFieldActivityItem.java"))
                 .extendsClass("ActivityItem");
-        Assertions.assertAll(library,
+        Assertions.assertAll(client.toString(),
                 () -> child.assertConstructor("String")
                         .bodyContainsLines("super(targetMember);")
                         .toFileAssert().fileDoesNotContain("this.targetMember ="),
@@ -4318,11 +4484,45 @@ public class JavaClientCodegenTest {
     }
 
     @Test(dataProvider = "allOfClientLibraries")
-    public void testMultilevelReadOnlyConstructor(String library) {
-        Map<String, File> files = generateFromContract("src/test/resources/3_0/java/issue_19537_multilevel.yaml", library,
-                Map.of(JavaClientCodegen.USE_JAKARTA_EE, NATIVE.equals(library)),
-                configurator -> configurator.addGlobalProperty(MODELS, ""));
-
+    public void testMultilevelReadOnlyConstructor(AllOfClient client) throws Exception {
+        Map<String, File> files = client.constructorModels("issue_19537_multilevel");
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            Class<?> type = loader.loadClass("org.openapitools.client.model.FieldChange");
+            assertThat(type.getSuperclass().getSuperclass().getSimpleName()).isEqualTo("Event");
+            Object child;
+            if (client.hasReadOnlyConstructor()) {
+                child = type.getConstructor(String.class, String.class, Long.class, Integer.class)
+                        .newInstance("edited", "Change", 123L, 7);
+            } else if (client.isAndroid()) {
+                child = type.getConstructor().newInstance();
+                type.getMethod("setDetail", String.class).invoke(child, "edited");
+                type.getMethod("setTimestamp", Long.class).invoke(child, 123L);
+                type.getMethod("setSequence", Integer.class).invoke(child, 7);
+            } else {
+                if (client.isMicronaut()) {
+                    child = type.getConstructor(String.class, String.class).newInstance("Change", "FieldChange");
+                    assertThat(type.getMethod("getKind").invoke(child)).isEqualTo("Change");
+                    assertThat(type.getMethod("getCategory").invoke(child)).isEqualTo("FieldChange");
+                } else {
+                    child = type.getConstructor().newInstance();
+                }
+                new ObjectMapper().readerForUpdating(child).readValue("{\"detail\":\"edited\",\"timestamp\":123,\"sequence\":7}");
+            }
+            assertThat(type.getMethod("getTimestamp").invoke(child)).isEqualTo(123L);
+            assertThat(type.getMethod("getSequence").invoke(child)).isEqualTo(7);
+            assertThat(type.getMethod("getDetail").invoke(child)).isEqualTo("edited");
+        }
+        assertOnlyRootDeclares(client, files, "timestamp", "Event", "Change", "FieldChange");
+        assertOnlyRootDeclares(client, files, "sequence", "Change", "FieldChange");
+        if (!client.usesConstructorDelegation()) {
+            return;
+        }
+        if (NATIVE.equals(client.library)) {
+            // Also check nullable wrapping without adding JsonNullable to the compiler classpath.
+            files = client.generate("issue_19537_multilevel", config -> config
+                    .addAdditionalProperty(JavaClientCodegen.USE_JAKARTA_EE, true)
+                    .addAdditionalProperty(JavaClientCodegen.OPENAPI_NULLABLE, true));
+        }
         var change = JavaFileAssert.assertThat(files.get("Change.java"))
                 .assertConstructor("Integer", "String", "String", "Long")
                 .bodyContainsLines("super(kind, target, timestamp);", "this.sequence = sequence;");
@@ -4334,7 +4534,7 @@ public class JavaClientCodegenTest {
                 .fileDoesNotContain("this.timestamp =", "this.sequence =", "this.kind =");
         var constructor = fieldChange.assertConstructor("String", "String", "Long", "Integer")
                 .bodyContainsLines("super(sequence, kind, null, timestamp);");
-        if (NATIVE.equals(library)) {
+        if (NATIVE.equals(client.library)) {
             fieldChange.assertMethod("actor", "String");
             constructor.bodyContainsLines("this.detail = detail == null ? JsonNullable.<String>undefined() : JsonNullable.of(detail);");
         } else {
@@ -4344,68 +4544,85 @@ public class JavaClientCodegenTest {
     }
 
     @Test(dataProvider = "allOfClientLibraries")
-    public void testInheritedIdDeclaredOnce(String library) throws IOException {
-        Map<String, File> files = generateInheritedIdModels(library);
+    public void testInheritedIdDeclaredOnce(AllOfClient client) throws IOException {
+        Map<String, File> files = client.models("allof-inherited-id");
         JavaFileAssert.assertThat(files.get("BaseBundle.java")).extendsClass("Bundle");
         JavaFileAssert.assertThat(files.get("EnumBundle.java")).extendsClass("BaseBundle");
 
-        assertOnlyRootDeclares(files, "id", "Bundle", "BaseBundle", "EnumBundle");
+        assertOnlyRootDeclares(client, files, "id", "Bundle", "BaseBundle", "EnumBundle");
     }
 
     // Jackson can round-trip a property even when each class has a separate backing field.
-    private static void assertOnlyRootDeclares(Map<String, File> files, String field, String... hierarchy) throws IOException {
+    private static void assertOnlyRootDeclares(AllOfClient client, Map<String, File> files, String field,
+                                               String... hierarchy) throws IOException {
         List<String> owners = new ArrayList<>();
         for (String name : hierarchy) {
             if (StaticJavaParser.parse(files.get(name + ".java")).getType(0).getFieldByName(field).isPresent()) {
                 owners.add(name);
             }
         }
-        assertThat(owners).as("classes declaring %s", field).containsExactly(hierarchy[0]);
+        assertThat(owners).as("%s classes declaring %s", client, field).containsExactly(hierarchy[0]);
     }
 
     @Test(dataProvider = "allOfClientLibraries")
-    public void testInheritedIdJsonRoundTrip(String library) throws Exception {
-        Path output = compileAllOfModels(generateInheritedIdModels(library), library, null);
-        try (URLClassLoader loader = new URLClassLoader(new URL[]{output.toUri().toURL()}, getClass().getClassLoader())) {
+    public void testInheritedIdJsonRoundTrip(AllOfClient client) throws Exception {
+        Path output = compileAllOfModels(client.models("allof-inherited-id"), client, null);
+        try (URLClassLoader loader = modelLoader(output)) {
             Class<?> type = loader.loadClass("org.openapitools.client.model.EnumBundle");
-            Object original = type.getConstructor(String.class, Boolean.class, String.class).newInstance("B-1", true, "EnumBundle");
+            Object original = client.hasReadOnlyConstructor()
+                    ? type.getConstructor(String.class, Boolean.class, String.class).newInstance("B-1", true, "EnumBundle")
+                    : client.read("{\"id\":\"B-1\",\"isUpdateable\":true,\"$type\":\"EnumBundle\"}", type);
             type.getMethod("setLabel", String.class).invoke(original, "Priority");
             type.getMethod("setTag", String.class).invoke(original, "urgent");
 
-            assertAllOfRoundTrip(library, original, "B-1");
+            Object restored = assertAllOfRoundTrip(client, original, "B-1");
+            assertThat(type.getMethod("getLabel").invoke(restored)).isEqualTo("Priority");
+            assertThat(type.getMethod("getTag").invoke(restored)).isEqualTo("urgent");
         }
     }
 
     @Test(dataProvider = "allOfClientLibraries")
-    public void testPropertiesIntroducedByIntermediateParent(String library) throws Exception {
-        Map<String, File> files = generateInheritedPropertyModels(library);
+    public void testPropertiesIntroducedByIntermediateParent(AllOfClient client) throws Exception {
+        Map<String, File> files = client.models("allof-inherited-properties");
 
+        // Android renders RankedFolder's unrelated string default as an unquoted identifier.
+        if (client.isAndroid()) {
+            files.remove("RankedFolder.java");
+        }
         // SharedFolder repeats Entity.id across a gap, plus Folder's read-only and writable properties.
         // Each fluent method must still return SharedFolder, even when Folder owns the field.
-        Path output = compileAllOfModels(files, library, "import org.openapitools.client.model.*;\n"
+        String update = client.hasFluentMethods()
+                ? "    return folder.label(\"Priority\").tags(new ArrayList<>()).addTagsItem(\"urgent\")\n"
+                + "        .attributes(new HashMap<>()).putAttributesItem(\"color\", \"red\");\n"
+                : "    folder.setLabel(\"Priority\"); folder.setTags(List.of(\"urgent\"));\n"
+                + "    folder.setAttributes(Map.of(\"color\", \"red\")); return folder;\n";
+        Path output = compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
                 + "import java.util.*;\n"
                 + "public class ModelUsage {\n"
-                + "  public static SharedFolder create() {\n"
-                + "    SharedFolder folder = new FolderAlias(\"F-1\", \"FolderAlias\", 7);\n"
-                + "    return folder.label(\"Priority\").tags(new ArrayList<>()).addTagsItem(\"urgent\")\n"
-                + "        .attributes(new HashMap<>()).putAttributesItem(\"color\", \"red\");\n"
+                + "  public static SharedFolder update(SharedFolder folder) {\n" + update
                 + "  }\n"
                 + "}\n");
-        try (URLClassLoader loader = new URLClassLoader(new URL[]{output.toUri().toURL()}, getClass().getClassLoader())) {
-            Object original = loader.loadClass("ModelUsage").getMethod("create").invoke(null);
+        try (URLClassLoader loader = modelLoader(output)) {
+            Class<?> folder = loader.loadClass("org.openapitools.client.model.SharedFolder");
+            Class<?> alias = loader.loadClass("org.openapitools.client.model.FolderAlias");
+            Object initial = client.hasReadOnlyConstructor()
+                    ? alias.getConstructor(String.class, String.class, Integer.class).newInstance("F-1", "FolderAlias", 7)
+                    : client.read("{\"id\":\"F-1\",\"kind\":\"FolderAlias\",\"rank\":7}", alias);
+            Object original = loader.loadClass("ModelUsage").getMethod("update", folder).invoke(null, initial);
             Class<?> type = original.getClass();
             for (Class<?> child : List.of(type, type.getSuperclass())) {
-                assertThat(child.getDeclaredFields()).extracting(field -> field.getName())
+                assertThat(child.getDeclaredFields()).as("%s fields declared by %s", client, child.getSimpleName())
+                        .extracting(field -> field.getName())
                         .doesNotContain("id", "rank", "label", "tags", "attributes");
             }
             assertThat(type.getMethod("getRank").getDeclaringClass().getSimpleName()).isEqualTo("Folder");
             assertThat(original.toString()).containsOnlyOnce("id: ").containsOnlyOnce("rank: ");
-            if (OKHTTP_GSON.equals(library)) {
+            if (OKHTTP_GSON.equals(client.library)) {
                 // FolderAlias has no local properties, but its validator must accept every inherited key.
                 assertThat(type.getField("openapiFields").get(null))
                         .isEqualTo(Set.of("id", "kind", "rank", "label", "tags", "attributes"));
             }
-            Object restored = assertAllOfRoundTrip(library, original, "F-1");
+            Object restored = assertAllOfRoundTrip(client, original, "F-1");
             assertThat(type.getMethod("getRank").invoke(restored)).isEqualTo(7);
             assertThat(type.getMethod("getLabel").invoke(restored)).isEqualTo("Priority");
             assertThat(type.getMethod("getTags").invoke(restored)).isEqualTo(List.of("urgent"));
@@ -4414,52 +4631,45 @@ public class JavaClientCodegenTest {
     }
 
     @Test(dataProvider = "allOfClientLibraries")
-    public void testRedeclaredPropertiesWithDifferentContracts(String library) {
-        Map<String, File> files = generateInheritedPropertyModels(library);
-        JavaFileAssert.assertThat(files.get("RankedFolder.java"))
-                .fileContains("String label = \"Inbox\";")
-                .assertMethod("getRank").hasAnnotation("javax.annotation.Nonnull");
-    }
-
-    private static Map<String, File> generateInheritedPropertyModels(String library) {
-        return generateFromContract("src/test/resources/3_0/java/allof-inherited-properties.yaml",
-                library, Map.of(SUPPORT_URL_QUERY, false), configurator -> configurator.addGlobalProperty(MODELS, ""));
-    }
-
-    private static Object assertAllOfRoundTrip(String library, Object original, String expectedId) throws Exception {
-        Class<?> type = original.getClass();
-        String json;
-        Object restored;
-        if (OKHTTP_GSON.equals(library)) {
-            json = (String) type.getMethod("toJson").invoke(original);
-            restored = type.getMethod("fromJson", String.class).invoke(null, json);
+    public void testRedeclaredPropertiesWithDifferentContracts(AllOfClient client) {
+        Map<String, File> files = client.models("allof-inherited-properties");
+        JavaFileAssert ranked = JavaFileAssert.assertThat(files.get("RankedFolder.java"));
+        // Android does not quote string defaults. A different contract must still be retained.
+        if (!client.isAndroid()) {
+            ranked.fileContains("String label = \"Inbox\";");
         } else {
-            ObjectMapper mapper = new ObjectMapper();
-            json = mapper.writeValueAsString(original);
-            restored = mapper.readValue(json, type);
+            ranked.assertMethod("getLabel");
         }
+        ranked.assertMethod("getRank");
+        if (JAVA_GENERATOR.equals(client.generator) && client.serializer != Serializer.JSONB) {
+            String annotations = JERSEY3.equals(client.library) || RESTCLIENT.equals(client.library) ? "jakarta" : "javax";
+            ranked.assertMethod("getRank").hasAnnotation(annotations + ".annotation.Nonnull");
+        }
+    }
+
+    private static Object assertAllOfRoundTrip(AllOfClient client, Object original, String expectedId) throws Exception {
+        Class<?> type = original.getClass();
+        String json = client.write(original);
+        Object restored = client.read(json, type);
         assertThat(json).containsOnlyOnce("\"id\"");
         assertThat(type.getMethod("getId").invoke(restored)).isEqualTo(expectedId);
-        assertThat(restored).isEqualTo(original).hasSameHashCodeAs(original);
+        if (client.hasValueEquality()) {
+            assertThat(restored).isEqualTo(original).hasSameHashCodeAs(original);
+        }
         return restored;
     }
 
-    private static Map<String, File> generateInheritedIdModels(String library) {
-        return generateFromContract("src/test/resources/3_0/java/allof-inherited-id.yaml",
-                library, Map.of(SUPPORT_URL_QUERY, false), configurator -> configurator.addGlobalProperty(MODELS, ""));
-    }
-
     @Test(dataProvider = "allOfClientLibraries")
-    public void testNarrowedServerDeclaredOnce(String library) throws IOException {
-        assertOnlyRootDeclares(generateNarrowedServerModels(library), "server",
+    public void testNarrowedServerDeclaredOnce(AllOfClient client) throws IOException {
+        assertOnlyRootDeclares(client, client.models("allof-narrowed-server"), "server",
                 "ChangesProcessor", "VcsHostingChangesProcessor", "GitHubChangesProcessor");
     }
 
     @Test(dataProvider = "allOfClientLibraries")
-    public void testNarrowedServerThroughParent(String library) throws Exception {
+    public void testNarrowedServerThroughParent(AllOfClient client) throws Exception {
         // The static type of the receiver selects the setter overload. Both writes
         // must be visible through the GitHub-specific getter without a cast.
-        Path output = compileAllOfModels(generateNarrowedServerModels(library), library,
+        Path output = compileAllOfModels(client.models("allof-narrowed-server"), client,
                 "import org.openapitools.client.model.*;\n"
                 + "public class ModelUsage {\n"
                 + "  public static GitHubServer throughParent(GitHubServer server) {\n"
@@ -4475,11 +4685,11 @@ public class JavaClientCodegenTest {
                 + "    return child.getServer();\n"
                 + "  }\n"
                 + "}\n");
-        try (URLClassLoader loader = new URLClassLoader(new URL[]{output.toUri().toURL()}, getClass().getClassLoader())) {
+        try (URLClassLoader loader = modelLoader(output)) {
             Class<?> usage = loader.loadClass("ModelUsage");
             Class<?> type = loader.loadClass("org.openapitools.client.model.GitHubServer");
             Object server = type.getConstructor().newInstance();
-            Assertions.assertAll(library,
+            Assertions.assertAll(client.toString(),
                     () -> assertThat(usage.getMethod("throughParent", type).invoke(null, server))
                             .as("ChangesProcessor.setServer").isSameAs(server),
                     () -> assertThat(usage.getMethod("throughHosting", type).invoke(null, server))
@@ -4488,21 +4698,28 @@ public class JavaClientCodegenTest {
     }
 
     @Test(dataProvider = "allOfClientLibraries")
-    public void testNarrowedServerTypeSafety(String library) throws IOException {
-        Path output = compileAllOfModels(generateNarrowedServerModels(library), library,
+    public void testNarrowedServerTypeSafety(AllOfClient client) throws IOException {
+        String writes = client.hasFluentMethods()
+                ? "    child = child.server(github); hosting = hosting.server(github);\n"
+                + "    sibling = sibling.server(jenkins);\n"
+                + "    registry.primary(parent).hosting(child).addProcessorsItem(child).addProcessorsItem(sibling);\n"
+                : "    child.setServer(github); hosting.setServer(github); sibling.setServer(jenkins);\n"
+                + "    registry.setPrimary(parent); registry.setHosting(child);\n"
+                + "    registry.setProcessors(java.util.Arrays.asList(child, sibling));\n";
+        Path output = compileAllOfModels(client.models("allof-narrowed-server"), client,
                 "import org.openapitools.client.model.*;\n"
                 + "class ModelUsage {\n"
                 + "  void check(GitHubServer github, JenkinsServer jenkins) {\n"
-                + "    GitHubChangesProcessor child = new GitHubChangesProcessor().server(github);\n"
+                + "    GitHubChangesProcessor child = new GitHubChangesProcessor();\n"
                 + "    VcsHostingChangesProcessor<GitHubServer> hosting = child;\n"
-                + "    ChangesProcessor<GitHubServer> parent = hosting.server(github);\n"
+                + "    ChangesProcessor<GitHubServer> parent = hosting;\n"
                 + "    parent.setServer(github);\n"
                 + "    GitHubServer server = parent.getServer();\n"
-                + "    JenkinsChangesProcessor sibling = new JenkinsChangesProcessor().server(jenkins);\n"
+                + "    JenkinsChangesProcessor sibling = new JenkinsChangesProcessor();\n"
                 + "    QueuedChangesProcessor<JenkinsServer> queued = sibling;\n"
                 + "    JenkinsServer other = queued.getServer();\n"
-                + "    ProcessorRegistry registry = new ProcessorRegistry().primary(parent).hosting(child)\n"
-                + "        .addProcessorsItem(child).addProcessorsItem(sibling);\n"
+                + "    ProcessorRegistry registry = new ProcessorRegistry();\n"
+                + writes
                 + "    java.util.List<ChangesProcessor<?>> processors = registry.getProcessors();\n"
                 + "    VcsServer any = registry.getPrimary().getServer();\n"
                 + "  }\n"
@@ -4512,30 +4729,24 @@ public class JavaClientCodegenTest {
                 "void set(ChangesProcessor<GitHubServer> parent, JenkinsServer server) { parent.setServer(server); }",
                 "GitHubServer");
         assertIncompatibleModelUsage(output,
-                "void set(GitHubChangesProcessor child, VcsServer server) { child.server(server); }", "GitHubServer");
+                "void set(GitHubChangesProcessor child, VcsServer server) { child."
+                        + (client.hasFluentMethods() ? "server" : "setServer") + "(server); }", "GitHubServer");
         assertIncompatibleModelUsage(output,
                 "void set(ProcessorRegistry registry, GitHubServer server) { registry.getPrimary().setServer(server); }",
                 "GitHubServer");
     }
 
     @Test(dataProvider = "allOfClientLibraries")
-    public void testNarrowedServerJsonRoundTrip(String library) throws Exception {
-        Path output = compileAllOfModels(generateNarrowedServerModels(library), library, null);
-        try (URLClassLoader loader = new URLClassLoader(new URL[]{output.toUri().toURL()}, getClass().getClassLoader())) {
+    public void testNarrowedServerJsonRoundTrip(AllOfClient client) throws Exception {
+        Path output = compileAllOfModels(client.models("allof-narrowed-server"), client, null);
+        try (URLClassLoader loader = modelLoader(output)) {
             Class<?> child = loader.loadClass("org.openapitools.client.model.GitHubChangesProcessor");
             Class<?> parent = loader.loadClass("org.openapitools.client.model.ChangesProcessor");
             String json = "{\"kind\":\"GitHubChangesProcessor\",\"server\":{\"kind\":\"GitHubServer\","
                     + "\"url\":\"https://example.com\",\"organization\":\"acme\",\"team\":\"tools\"}}";
             ObjectMapper mapper = new ObjectMapper();
-            Object processor;
-            String serialized;
-            if (OKHTTP_GSON.equals(library)) {
-                processor = child.getMethod("fromJson", String.class).invoke(null, json);
-                serialized = (String) child.getMethod("toJson").invoke(processor);
-            } else {
-                processor = mapper.readValue(json, parent);
-                serialized = mapper.writeValueAsString(processor);
-            }
+            Object processor = client.readSubtype(json, parent, child);
+            String serialized = client.write(processor);
             assertThat(processor).isExactlyInstanceOf(child);
             Object server = parent.getMethod("getServer").invoke(processor);
             assertThat(server).isExactlyInstanceOf(loader.loadClass("org.openapitools.client.model.GitHubServer"));
@@ -4546,18 +4757,18 @@ public class JavaClientCodegenTest {
     }
 
     @Test(dataProvider = "allOfClientLibraries")
-    public void testNarrowedServerBounds(String library) throws Exception {
-        Path output = compileAllOfModels(generateNarrowedServerModels(library), library, null);
-        try (URLClassLoader loader = new URLClassLoader(new URL[]{output.toUri().toURL()}, getClass().getClassLoader())) {
+    public void testNarrowedServerBounds(AllOfClient client) throws Exception {
+        Path output = compileAllOfModels(client.models("allof-narrowed-server"), client, null);
+        try (URLClassLoader loader = modelLoader(output)) {
             Class<?> registry = loader.loadClass("org.openapitools.client.model.ProcessorRegistry");
             Class<?> hosting = loader.loadClass("org.openapitools.client.model.VcsHostingChangesProcessor");
             Class<?> server = loader.loadClass("org.openapitools.client.model.VcsHostingServer");
             String json = "{\"kind\":\"VcsHostingChangesProcessor\","
                     + "\"server\":{\"kind\":\"VcsHostingServer\",\"organization\":\"acme\"}}";
             List<?> processors;
-            if (OKHTTP_GSON.equals(library)) {
+            if (client.serializer == Serializer.GSON) {
                 // Discriminator lookup selects a raw class. A reference from another model uses a wildcard.
-                Object raw = hosting.getMethod("fromJson", String.class).invoke(null, json);
+                Object raw = client.read(json, hosting);
                 Gson gson = new Gson();
                 Object wildcard = gson.fromJson(json, registry.getMethod("getHosting").getGenericReturnType());
                 processors = List.of(raw, wildcard);
@@ -4567,11 +4778,14 @@ public class JavaClientCodegenTest {
                 Object typed = gson.fromJson("{\"server\":{\"kind\":\"GitHubServer\",\"team\":\"tools\"}}",
                         TypeToken.getParameterized(hosting, github).getType());
                 assertThat(hosting.getMethod("getServer").invoke(typed)).isExactlyInstanceOf(github);
-            } else {
-                // Jackson must retain the bound through both direct and list references to the root.
-                Object value = new ObjectMapper().readValue("{\"primary\":" + json + ",\"processors\":[" + json + "]}", registry);
+            } else if (client.usesDiscriminator()) {
+                // Retain the bound through both direct and list references to the root.
+                Object value = client.read("{\"primary\":" + json + ",\"processors\":[" + json + "]}", registry);
                 List<?> list = (List<?>) registry.getMethod("getProcessors").invoke(value);
                 processors = List.of(registry.getMethod("getPrimary").invoke(value), list.get(0));
+            } else {
+                Object value = client.read("{\"hosting\":" + json + "}", registry);
+                processors = List.of(client.read(json, hosting), registry.getMethod("getHosting").invoke(value));
             }
             for (Object processor : processors) {
                 assertThat(processor).isExactlyInstanceOf(hosting);
@@ -4582,42 +4796,33 @@ public class JavaClientCodegenTest {
         }
     }
 
-    private static Map<String, File> generateNarrowedServerModels(String library) {
-        return generateFromContract("src/test/resources/3_0/java/allof-narrowed-server.yaml",
-                library, Map.of(SUPPORT_URL_QUERY, false), configurator -> configurator.addGlobalProperty(MODELS, ""));
-    }
-
-    private static Map<String, File> generateNarrowedObjectModels(String library) {
-        return generateFromContract("src/test/resources/3_0/java/allof-narrowed-object.yaml",
-                library, Map.of(SUPPORT_URL_QUERY, false), configurator -> configurator.addGlobalProperty(MODELS, ""));
-    }
-
     @Test(dataProvider = "allOfClientLibraries")
-    public void testNarrowedObjectDeclaredOnce(String library) throws IOException {
-        Map<String, File> files = generateNarrowedObjectModels(library);
-        Assertions.assertAll(library,
-                () -> assertOnlyRootDeclares(files, "value",
+    public void testNarrowedObjectDeclaredOnce(AllOfClient client) throws IOException {
+        Map<String, File> files = client.models("allof-narrowed-object");
+        Assertions.assertAll(client.toString(),
+                () -> assertOnlyRootDeclares(client, files, "value",
                         "IssueCustomField", "DatabaseSingleValueIssueCustomField", "SingleUserIssueCustomField"),
-                () -> assertOnlyRootDeclares(files, "added", "ActivityItem", "WorkItemAuthorActivityItem"),
-                () -> assertOnlyRootDeclares(files, "removed", "ActivityItem", "WorkItemAuthorActivityItem"),
-                () -> assertOnlyRootDeclares(files, "target", "ActivityItem", "WorkItemAuthorActivityItem"));
+                () -> assertOnlyRootDeclares(client, files, "added", "ActivityItem", "WorkItemAuthorActivityItem"),
+                () -> assertOnlyRootDeclares(client, files, "removed", "ActivityItem", "WorkItemAuthorActivityItem"),
+                () -> assertOnlyRootDeclares(client, files, "target", "ActivityItem", "WorkItemAuthorActivityItem"));
     }
 
     @Test(dataProvider = "allOfClientLibraries")
-    public void testNarrowedObjectParentAccessAndToString(String library) throws Exception {
-        // The parent properties are read-only. Write through the concrete field's API
-        // or the activity constructor and read the same instances through the parent.
-        Path output = compileAllOfModels(generateNarrowedObjectModels(library), library,
+    public void testNarrowedObjectParentAccessAndToString(AllOfClient client) throws Exception {
+        // A writable child must still share the read-only parent's storage.
+        String firstWrite = client.hasFluentMethods() ? "    child = child.value(first);\n" : "    child.setValue(first);\n";
+        Path output = compileAllOfModels(client.models("allof-narrowed-object"), client,
                 "import org.openapitools.client.model.*;\n"
                 + "import static org.junit.jupiter.api.Assertions.assertSame;\n"
                 + "public class ModelUsage {\n"
                 + "  public static SingleUserIssueCustomField field() {\n"
-                + "    User first = new User().login(\"alice\");\n"
-                + "    SingleUserIssueCustomField child = new SingleUserIssueCustomField().value(first);\n"
+                + "    User first = new User(); first.setLogin(\"alice\");\n"
+                + "    SingleUserIssueCustomField child = new SingleUserIssueCustomField();\n"
+                + firstWrite
                 + "    DatabaseSingleValueIssueCustomField middle = child;\n"
                 + "    IssueCustomField parent = middle;\n"
                 + "    assertSame(first, parent.getValue());\n"
-                + "    User second = new User().login(\"bob\");\n"
+                + "    User second = new User(); second.setLogin(\"bob\");\n"
                 + "    child.setValue(second);\n"
                 + "    User current = child.getValue();\n"
                 + "    assertSame(second, current);\n"
@@ -4625,30 +4830,48 @@ public class JavaClientCodegenTest {
                 + "    assertSame(current, parent.getValue());\n"
                 + "    return child;\n"
                 + "  }\n"
-                + "  public static WorkItemAuthorActivityItem activity() {\n"
-                + "    User added = new User().login(\"bob\");\n"
-                + "    User removed = new User().login(\"alice\");\n"
-                + "    IssueWorkItem target = new IssueWorkItem().id(\"W-1\");\n"
-                + "    WorkItemAuthorActivityItem child = new WorkItemAuthorActivityItem(added, removed, target);\n"
+                + "  public static void activity(WorkItemAuthorActivityItem child) {\n"
                 + "    ActivityItem parent = child;\n"
                 + "    User author = child.getAdded();\n"
                 + "    User previous = child.getRemoved();\n"
                 + "    IssueWorkItem item = child.getTarget();\n"
-                + "    assertSame(added, author);\n"
-                + "    assertSame(removed, previous);\n"
-                + "    assertSame(target, item);\n"
                 + "    assertSame(author, parent.getAdded());\n"
                 + "    assertSame(previous, parent.getRemoved());\n"
                 + "    assertSame(item, parent.getTarget());\n"
-                + "    return child;\n"
                 + "  }\n"
                 + "}\n");
-        try (URLClassLoader loader = new URLClassLoader(new URL[]{output.toUri().toURL()}, getClass().getClassLoader())) {
+        try (URLClassLoader loader = modelLoader(output)) {
             Class<?> usage = loader.loadClass("ModelUsage");
             String field = usage.getMethod("field").invoke(null).toString();
-            String activity = usage.getMethod("activity").invoke(null).toString();
+            Class<?> type = loader.loadClass("org.openapitools.client.model.WorkItemAuthorActivityItem");
+            Object change;
+            if (client.hasReadOnlyConstructor() || client.isAndroid()) {
+                Class<?> user = loader.loadClass("org.openapitools.client.model.User");
+                Class<?> item = loader.loadClass("org.openapitools.client.model.IssueWorkItem");
+                Object added = user.getConstructor().newInstance();
+                Object removed = user.getConstructor().newInstance();
+                Object target = item.getConstructor().newInstance();
+                if (client.isAndroid()) {
+                    change = type.getConstructor().newInstance();
+                    type.getMethod("setAdded", user).invoke(change, added);
+                    type.getMethod("setRemoved", user).invoke(change, removed);
+                    type.getMethod("setTarget", item).invoke(change, target);
+                } else {
+                    change = type.getConstructor(user, user, item).newInstance(added, removed, target);
+                }
+                assertThat(type.getMethod("getAdded").invoke(change)).isSameAs(added);
+                assertThat(type.getMethod("getRemoved").invoke(change)).isSameAs(removed);
+                assertThat(type.getMethod("getTarget").invoke(change)).isSameAs(target);
+            } else {
+                change = client.read(ACTIVITY_JSON, type);
+                for (String getter : List.of("getAdded", "getRemoved", "getTarget")) {
+                    assertThat(type.getMethod(getter).invoke(change)).isNotNull();
+                }
+            }
+            usage.getMethod("activity", type).invoke(null, change);
+            String activity = change.toString();
             // Virtual getters can agree even when the parent still prints a separate null field.
-            Assertions.assertAll(library,
+            Assertions.assertAll(client.toString(),
                     () -> assertThat(field).containsOnlyOnce("value: "),
                     () -> assertThat(activity).containsOnlyOnce("added: "),
                     () -> assertThat(activity).containsOnlyOnce("removed: "),
@@ -4657,72 +4880,80 @@ public class JavaClientCodegenTest {
     }
 
     @Test(dataProvider = "allOfClientLibraries")
-    public void testNarrowedObjectTypeSafety(String library) throws IOException {
-        Map<String, File> files = generateNarrowedObjectModels(library);
-        JavaFileAssert.assertThat(files.get("IssueCustomField.java"))
-                .fileContains("private TValue value;", "protected final void assignValue")
-                .hasNoMethod("setValue").hasNoMethod("value");
-        JavaFileAssert.assertThat(files.get("ActivityItem.java"))
-                .fileDoesNotContain("protected final void assign");
-        JavaFileAssert.assertThat(files.get("LinkedIssueCustomField.java"))
-                .fileContains("IssueCustomField<?> getSource()", "List<ActivityItem<?, ?, ?>> getActivities()");
+    public void testNarrowedObjectTypeSafety(AllOfClient client) throws IOException {
+        Map<String, File> files = client.models("allof-narrowed-object");
+        if (NATIVE.equals(client.library) || OKHTTP_GSON.equals(client.library)) {
+            JavaFileAssert.assertThat(files.get("IssueCustomField.java"))
+                    .fileContains("private TValue value;", "protected final void assignValue")
+                    .hasNoMethod("setValue").hasNoMethod("value");
+            JavaFileAssert.assertThat(files.get("ActivityItem.java"))
+                    .fileDoesNotContain("protected final void assign");
+            JavaFileAssert.assertThat(files.get("LinkedIssueCustomField.java"))
+                    .fileContains("IssueCustomField<?> getSource()", "List<ActivityItem<?, ?, ?>> getActivities()");
+        }
 
-        Path output = compileAllOfModels(files, library, "import org.openapitools.client.model.*;\n"
+        String assign = client.hasFluentMethods()
+                ? "    linked = linked.value(item).assignValue(item);\n"
+                + "    IssueCustomField<IssueWorkItem> sibling = linked.source(parent).addActivitiesItem(change);\n"
+                : "    linked.setValue(item); linked.setAssignValue(item); linked.setSource(parent);\n"
+                + "    linked.setActivities(java.util.Collections.singletonList(change));\n"
+                + "    IssueCustomField<IssueWorkItem> sibling = linked;\n";
+        Path output = compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
                 + "class ModelUsage {\n"
                 + "  void check(User user, IssueWorkItem item, WorkItemAuthorActivityItem activity) {\n"
-                + "    DatabaseSingleValueIssueCustomField<User> middle = new SingleUserIssueCustomField().value(user);\n"
+                + "    SingleUserIssueCustomField child = new SingleUserIssueCustomField();\n"
+                + "    child.setValue(user);\n"
+                + "    DatabaseSingleValueIssueCustomField<User> middle = child;\n"
                 + "    IssueCustomField<User> parent = middle;\n"
                 + "    User current = parent.getValue();\n"
                 + "    ActivityItem<User, User, IssueWorkItem> change = activity;\n"
                 + "    User author = change.getAdded();\n"
                 + "    IssueWorkItem target = change.getTarget();\n"
-                + "    LinkedIssueCustomField linked = new LinkedIssueCustomField().value(item).assignValue(item);\n"
-                + "    IssueCustomField<IssueWorkItem> sibling = linked.source(parent).addActivitiesItem(change);\n"
+                + "    LinkedIssueCustomField linked = new LinkedIssueCustomField();\n"
+                + assign
                 + "    IssueWorkItem other = sibling.getValue();\n"
                 + "  }\n"
                 + "}\n");
         assertIncompatibleModelUsage(output,
                 "void set(SingleUserIssueCustomField child, IssueWorkItem item) { child.setValue(item); }", "User");
-        assertIncompatibleModelUsage(output,
-                "void set(IssueCustomField<User> parent, User user) { parent.setValue(user); }", "setValue");
+        if (!client.isAndroid()) {
+            assertIncompatibleModelUsage(output,
+                    "void set(IssueCustomField<User> parent, User user) { parent.setValue(user); }", "setValue");
+        }
     }
 
+    private static final String ACTIVITY_JSON = "{\"kind\":\"WorkItemAuthorActivityItem\",\"added\":{\"login\":\"bob\"},"
+            + "\"removed\":{\"login\":\"alice\"},\"target\":{\"id\":\"W-1\"}}";
+
     @Test(dataProvider = "allOfClientLibraries")
-    public void testNarrowedObjectJsonRoundTrip(String library) throws Exception {
-        Path output = compileAllOfModels(generateNarrowedObjectModels(library), library, null);
-        try (URLClassLoader loader = new URLClassLoader(new URL[]{output.toUri().toURL()}, getClass().getClassLoader())) {
-            Assertions.assertAll(library,
-                    () -> assertNarrowedObjectRoundTrip(loader, library, "IssueCustomField",
+    public void testNarrowedObjectJsonRoundTrip(AllOfClient client) throws Exception {
+        Path output = compileAllOfModels(client.models("allof-narrowed-object"), client, null);
+        try (URLClassLoader loader = modelLoader(output)) {
+            Assertions.assertAll(client.toString(),
+                    () -> assertNarrowedObjectRoundTrip(loader, client, "IssueCustomField",
                             "{\"kind\":\"SingleUserIssueCustomField\",\"value\":{\"login\":\"alice\"}}",
                             Map.of("value", "User")),
-                    () -> assertNarrowedObjectRoundTrip(loader, library, "ActivityItem",
-                            "{\"kind\":\"WorkItemAuthorActivityItem\",\"added\":{\"login\":\"bob\"},"
-                            + "\"removed\":{\"login\":\"alice\"},\"target\":{\"id\":\"W-1\"}}",
+                    () -> assertNarrowedObjectRoundTrip(loader, client, "ActivityItem",
+                            ACTIVITY_JSON,
                             Map.of("added", "User", "removed", "User", "target", "IssueWorkItem")));
         }
     }
 
-    private static void assertNarrowedObjectRoundTrip(ClassLoader loader, String library, String root,
+    private static void assertNarrowedObjectRoundTrip(ClassLoader loader, AllOfClient client, String root,
                                                       String json, Map<String, String> properties) throws Exception {
         String model = "org.openapitools.client.model.";
         ObjectMapper mapper = new ObjectMapper();
         JsonNode expected = mapper.readTree(json);
         Class<?> parent = loader.loadClass(model + root);
         Class<?> child = loader.loadClass(model + expected.get("kind").asText());
-        Object original;
-        String serialized;
-        Object restored;
-        if (OKHTTP_GSON.equals(library)) {
-            original = child.getMethod("fromJson", String.class).invoke(null, json);
-            serialized = (String) child.getMethod("toJson").invoke(original);
-            restored = child.getMethod("fromJson", String.class).invoke(null, serialized);
-        } else {
-            original = mapper.readValue(json, parent);
-            serialized = mapper.writeValueAsString(original);
-            restored = mapper.readValue(serialized, parent);
-        }
+        Object original = client.readSubtype(json, parent, child);
+        String serialized = client.write(original);
+        Object restored = client.readSubtype(serialized, parent, child);
         assertThat(mapper.readTree(serialized)).isEqualTo(expected);
-        assertThat(restored).isExactlyInstanceOf(child).isEqualTo(original).hasSameHashCodeAs(original);
+        assertThat(restored).isExactlyInstanceOf(child);
+        if (client.hasValueEquality()) {
+            assertThat(restored).isEqualTo(original).hasSameHashCodeAs(original);
+        }
         for (Map.Entry<String, String> property : properties.entrySet()) {
             String name = property.getKey();
             assertThat(serialized).containsOnlyOnce("\"" + name + "\"");
@@ -4734,48 +4965,65 @@ public class JavaClientCodegenTest {
     }
 
     @Test(dataProvider = "allOfClientLibraries")
-    public void testNarrowedCollectionInAllOfCompiles(String library) throws IOException {
-        Map<String, File> files = generateFromContract("src/test/resources/3_0/java/allof-narrowed-collection.yaml",
-                library, Map.of(SUPPORT_URL_QUERY, false), configurator -> configurator.addGlobalProperty(MODELS, ""));
+    public void testNarrowedCollectionInAllOfCompiles(AllOfClient client) throws IOException {
+        Map<String, File> files = client.models("allof-narrowed-collection");
 
         // Inheriting only the parent's List<BundleElement> would lose the narrower item type.
-        compileAllOfModels(files, library, "import org.openapitools.client.model.*;\n"
+        compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
                 + "class ModelUsage {\n"
                 + "  EnumBundleElement first(EnumBundle bundle, java.util.List<EnumBundleElement> values) {\n"
                 + "    bundle.setValues(values);\n"
-                + "    bundle.values(values);\n"
+                + (client.hasFluentMethods() ? "    bundle.values(values);\n" : "")
                 + "    return bundle.getValues().get(0);\n"
                 + "  }\n"
                 + "}\n");
     }
 
     @Test(dataProvider = "allOfClientLibraries")
-    public void testNarrowedCollectionReferences(String library) throws IOException {
-        Map<String, File> files = generateFromContract("src/test/resources/3_0/java/allof-narrowed-collection-hierarchy.yaml", library);
-        assertThat(readGenerated(files, "DefaultApi.java")).contains("Box<?, ?> processBox(", "Box<?, ?> box)");
+    public void testNarrowedCollectionReferences(AllOfClient client) throws IOException {
+        Map<String, File> files = client.generate("allof-narrowed-collection-hierarchy", config -> config
+                .addAdditionalProperty(JavaClientCodegen.OPENAPI_NULLABLE, true)
+                .addGlobalProperty(APIS, "").addGlobalProperty(API_TESTS, "false").addGlobalProperty(API_DOCS, "false"));
+        String api = readGenerated(files, "DefaultApi.java");
+        if (NATIVE.equals(client.library) || OKHTTP_GSON.equals(client.library)) {
+            assertThat(api).contains("Box<?, ?> processBox(", "Box<?, ?> box)");
+        } else {
+            // Results can be wrapped (e.g. Mono<Box>), passed to a callback, or returned by a builder.
+            assertThat(api).as("%s request", client).contains("Box<?, ?> box");
+            if (VERTX.equals(client.library)) {
+                assertThat(api).contains("AsyncResult<Box<?, ?>>");
+            } else {
+                assertThat(api).containsPattern("Box<\\?, \\?>>*\\s+(?:processBox|executeAs)\\s*\\(");
+            }
+        }
         assertThat(readGenerated(files, "Shelf.java")).contains("List<Box<?, ?>> getBoxes()");
-        if (NATIVE.equals(library)) {
+        if (NATIVE.equals(client.library)) {
             assertThat(readGenerated(files, "Box.java")).contains("equalsNullable(JsonNullable<?> a, JsonNullable<?> b)");
         }
     }
 
     @Test(dataProvider = "allOfClientLibraries")
-    public void testNarrowedCollectionHierarchy(String library) throws Exception {
-        Map<String, File> files = generateFromContract("src/test/resources/3_0/java/allof-narrowed-collection-hierarchy.yaml",
-                library, Map.of(SUPPORT_URL_QUERY, false, JavaClientCodegen.OPENAPI_NULLABLE, false),
-                configurator -> configurator.addGlobalProperty(MODELS, ""));
+    public void testNarrowedCollectionHierarchy(AllOfClient client) throws Exception {
+        Map<String, File> files = client.models("allof-narrowed-collection-hierarchy");
+        String addValues = client.hasFluentMethods()
+                ? "    BlueBox blue = new BlueBox().values(new ArrayList<>()).addValuesItem(item);\n"
+                : "    BlueBox blue = new BlueBox(); blue.setValues(Collections.singletonList(item));\n";
+        String addEntries = client.hasFluentMethods()
+                ? "    Shelf shelf = new Shelf().addBoxesItem(parent);\n"
+                + "    UniqueBox unique = new UniqueBox().entries(new HashSet<>()).addEntriesItem(item);\n"
+                : "    Shelf shelf = new Shelf(); shelf.setBoxes(Collections.singletonList(parent));\n"
+                + "    UniqueBox unique = new UniqueBox(); unique.setEntries(Collections.singleton(item));\n";
 
-        Path output = compileAllOfModels(files, library, "import org.openapitools.client.model.*;\n"
+        Path output = compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
                 + "import java.util.*;\n"
                 + "class ModelUsage {\n"
                 + "  void check(BlueItem item) {\n"
-                + "    BlueBox blue = new BlueBox().values(new ArrayList<>()).addValuesItem(item);\n"
+                + addValues
                 + "    List<BlueItem> values = blue.getValues();\n"
                 + "    TaggedBox<BlueItem> tagged = blue;\n"
                 + "    LabeledBox<BlueItem> labeled = tagged;\n"
                 + "    Box<?, ?> parent = labeled;\n"
-                + "    Shelf shelf = new Shelf().addBoxesItem(parent);\n"
-                + "    UniqueBox unique = new UniqueBox().entries(new HashSet<>()).addEntriesItem(item);\n"
+                + addEntries
                 + "    Set<BlueItem> entries = unique.getEntries();\n"
                 + "    List<Item> other = unique.getValues();\n"
                 + "    new PlainBox().setValues(other);\n"
@@ -4783,27 +5031,25 @@ public class JavaClientCodegenTest {
                 + "}\n");
 
         // The inherited mutator must not offer a wider overload alongside the narrowed one.
-        assertIncompatibleModelUsage(output, "void add(BlueBox box, Item item) { box.addValuesItem(item); }", "BlueItem");
+        assertIncompatibleModelUsage(output, client.hasFluentMethods()
+                ? "void add(BlueBox box, Item item) { box.addValuesItem(item); }"
+                : "void add(BlueBox box, Item item) { box.getValues().add(item); }", "BlueItem");
 
         // BlueBox only declares the narrowed property. It must still be recognized and
         // deserialized through both intermediate classes with exactly one backing field.
-        try (URLClassLoader loader = new URLClassLoader(new URL[]{output.toUri().toURL()}, getClass().getClassLoader())) {
+        try (URLClassLoader loader = modelLoader(output)) {
             Class<?> type = loader.loadClass("org.openapitools.client.model.BlueBox");
             String json = "{\"kind\":\"BlueBox\",\"values\":[{\"kind\":\"BlueItem\",\"shade\":\"navy\"}]}";
-            Object value;
-            String serialized;
-            if (OKHTTP_GSON.equals(library)) {
-                value = type.getMethod("fromJson", String.class).invoke(null, json);
-                serialized = (String) type.getMethod("toJson").invoke(value);
-            } else {
-                ObjectMapper mapper = new ObjectMapper();
-                value = mapper.readValue(json, type);
-                serialized = mapper.writeValueAsString(value);
-            }
+            Object value = client.read(json, type);
+            String serialized = client.write(value);
             Object item = ((List<?>) type.getMethod("getValues").invoke(value)).get(0);
             Assert.assertEquals(item.getClass(), loader.loadClass("org.openapitools.client.model.BlueItem"));
             assertThat(serialized).containsOnlyOnce("\"values\"").contains("\"shade\":\"navy\"");
         }
+    }
+
+    private URLClassLoader modelLoader(Path output) throws IOException {
+        return new URLClassLoader(new URL[]{output.toUri().toURL()}, getClass().getClassLoader());
     }
 
     private static void assertIncompatibleModelUsage(Path output, String method, String expectedType) throws IOException {
@@ -4816,7 +5062,7 @@ public class JavaClientCodegenTest {
         assertThat(diagnostics.toString(StandardCharsets.UTF_8)).contains(expectedType);
     }
 
-    private static Path compileAllOfModels(Map<String, File> files, String library, String usage) throws IOException {
+    private static Path compileAllOfModels(Map<String, File> files, AllOfClient client, String usage) throws IOException {
         // Compile the actual model hierarchy without the HTTP client or a nested Maven build.
         Path output = newTempFolder();
         Path classes = Files.createDirectory(output.resolve("classes"));
@@ -4826,8 +5072,14 @@ public class JavaClientCodegenTest {
             if (!name.endsWith(".java") || name.endsWith("Test.java")) {
                 continue;
             }
-            // javax.annotation.Generated is not on the test classpath.
-            String source = readGenerated(files, name).replaceAll("(?m)^@javax\\.annotation\\.Generated\\([^\\n]*\\)\\R", "");
+            // Keep the model code and serialization annotations intact. The generator test
+            // classpath has JSR-305, but not the generated-code or Micronaut annotations.
+            String source = readGenerated(files, name)
+                    .replaceAll("(?m)^@(?:(?:javax|jakarta)\\.annotation\\.)?Generated\\([^\\n)]*\\)(?:\\R)?", "")
+                    .replace("import javax.annotation.Generated;", "")
+                    .replace("import io.micronaut.core.annotation.*;", "")
+                    .replace("@jakarta.annotation.Nullable", "@javax.annotation.Nullable")
+                    .replace("@jakarta.annotation.Nonnull", "@javax.annotation.Nonnull");
             args.add(Files.writeString(output.resolve(name), source).toString());
         }
         args.add(Files.writeString(output.resolve("JSON.java"),
@@ -4842,7 +5094,7 @@ public class JavaClientCodegenTest {
         }
         ByteArrayOutputStream diagnostics = new ByteArrayOutputStream();
         int result = ToolProvider.getSystemJavaCompiler().run(null, diagnostics, diagnostics, args.toArray(new String[0]));
-        Assert.assertEquals(result, 0, library + "\n" + diagnostics.toString(StandardCharsets.UTF_8));
+        Assert.assertEquals(result, 0, client + "\n" + diagnostics.toString(StandardCharsets.UTF_8));
         return classes;
     }
 
