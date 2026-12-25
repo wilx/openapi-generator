@@ -193,6 +193,7 @@ public class JavaClientCodegen extends AbstractJavaCodegen
     protected boolean webclientBlockingOperations = false;
     /** Classnames of the variants of a tagged oneOf interface; they stay classes under useRecords. */
     private final Set<String> taggedOneOfVariants = new HashSet<>();
+    private final JavaNarrowedCollections narrowedCollections = new JavaNarrowedCollections();
     @Setter protected boolean generateClientAsBean = false;
     @Setter protected boolean useEnumCaseInsensitive = false;
 
@@ -1162,6 +1163,10 @@ public class JavaClientCodegen extends AbstractJavaCodegen
     public OperationsMap postProcessOperationsWithModels(OperationsMap objs, List<ModelMap> allModels) {
         super.postProcessOperationsWithModels(objs, allModels);
 
+        if ((isLibrary(OKHTTP_GSON) || isLibrary(NATIVE)) && objs.getOperations() != null) {
+            narrowedCollections.configureOperations(objs.getOperations().getOperation());
+        }
+
         if (isLibrary(FEIGN) && jackson && objs.getOperations() != null) {
             for (CodegenOperation operation : objs.getOperations().getOperation()) {
                 if (operation.allParams.stream().anyMatch(p -> p.isHeaderParam && p.headerIsJsonMimeType)) {
@@ -1566,7 +1571,7 @@ public class JavaClientCodegen extends AbstractJavaCodegen
      * @param model the model about to be rendered
      * @return true when pojo.mustache is the partial that will render it
      */
-    private static boolean rendersAsPojo(CodegenModel model) {
+    static boolean rendersAsPojo(CodegenModel model) {
         return !model.isEnum
                 && !Boolean.TRUE.equals(model.vendorExtensions.get("x-is-one-of-interface"))
                 && (model.oneOf == null || model.oneOf.isEmpty())
@@ -1622,7 +1627,9 @@ public class JavaClientCodegen extends AbstractJavaCodegen
     public Map<String, ModelsMap> postProcessAllModels(Map<String, ModelsMap> objs) {
         objs = super.postProcessAllModels(objs);
         if (isLibrary(OKHTTP_GSON) || isLibrary(NATIVE)) {
-            for (CodegenModel model : getAllModels(objs).values()) {
+            Map<String, CodegenModel> models = getAllModels(objs);
+            narrowedCollections.configure(models);
+            for (CodegenModel model : models.values()) {
                 configureReadOnlyConstructor(model);
             }
         }

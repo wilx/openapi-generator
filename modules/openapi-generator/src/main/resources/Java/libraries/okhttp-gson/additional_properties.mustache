@@ -15,7 +15,7 @@
    * @param value value of the property
    * @return the {{classname}} instance itself
    */
-  public {{classname}} putAdditionalProperty(String key, Object value) {
+  public {{classname}}{{{typeArguments}}} putAdditionalProperty(String key, Object value) {
     if (this.additionalProperties == null) {
         this.additionalProperties = new HashMap<String, Object>();
     }
@@ -56,7 +56,7 @@
    * @return the {{classname}} instance itself
    */
   @Override
-  public {{classname}} putAdditionalProperty(String key, Object value) {
+  public {{classname}}{{{typeArguments}}} putAdditionalProperty(String key, Object value) {
     super.putAdditionalProperty(key, value);
     return this;
   }

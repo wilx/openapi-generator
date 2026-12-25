@@ -4345,11 +4345,90 @@ public class JavaClientCodegenTest {
         Map<String, File> files = generateFromContract("src/test/resources/3_0/java/allof-narrowed-collection.yaml",
                 library, Map.of(SUPPORT_URL_QUERY, false), configurator -> configurator.addGlobalProperty(MODELS, ""));
 
+        // Inheriting only the parent's List<BundleElement> would lose the narrower item type.
+        compileCollectionModels(files, library, "import org.openapitools.client.model.*;\n"
+                + "class BundleUsage {\n"
+                + "  EnumBundleElement first(EnumBundle bundle, java.util.List<EnumBundleElement> values) {\n"
+                + "    bundle.setValues(values);\n"
+                + "    bundle.values(values);\n"
+                + "    return bundle.getValues().get(0);\n"
+                + "  }\n"
+                + "}\n");
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
+    public void testNarrowedCollectionReferences(String library) throws IOException {
+        Map<String, File> files = generateFromContract("src/test/resources/3_0/java/allof-narrowed-collection-hierarchy.yaml", library);
+        assertThat(readGenerated(files, "DefaultApi.java")).contains("Box<?, ?> processBox(", "Box<?, ?> box)");
+        assertThat(readGenerated(files, "Shelf.java")).contains("List<Box<?, ?>> getBoxes()");
+        if (NATIVE.equals(library)) {
+            assertThat(readGenerated(files, "Box.java")).contains("equalsNullable(JsonNullable<?> a, JsonNullable<?> b)");
+        }
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
+    public void testNarrowedCollectionHierarchy(String library) throws Exception {
+        Map<String, File> files = generateFromContract("src/test/resources/3_0/java/allof-narrowed-collection-hierarchy.yaml",
+                library, Map.of(SUPPORT_URL_QUERY, false, JavaClientCodegen.OPENAPI_NULLABLE, false),
+                configurator -> configurator.addGlobalProperty(MODELS, ""));
+
+        Path output = compileCollectionModels(files, library, "import org.openapitools.client.model.*;\n"
+                + "import java.util.*;\n"
+                + "class BundleUsage {\n"
+                + "  void check(BlueItem item) {\n"
+                + "    BlueBox blue = new BlueBox().values(new ArrayList<>()).addValuesItem(item);\n"
+                + "    List<BlueItem> values = blue.getValues();\n"
+                + "    TaggedBox<BlueItem> tagged = blue;\n"
+                + "    LabeledBox<BlueItem> labeled = tagged;\n"
+                + "    Box<?, ?> parent = labeled;\n"
+                + "    Shelf shelf = new Shelf().addBoxesItem(parent);\n"
+                + "    UniqueBox unique = new UniqueBox().entries(new HashSet<>()).addEntriesItem(item);\n"
+                + "    Set<BlueItem> entries = unique.getEntries();\n"
+                + "    List<Item> other = unique.getValues();\n"
+                + "    new PlainBox().setValues(other);\n"
+                + "  }\n"
+                + "}\n");
+
+        // The inherited mutator must not offer a wider overload alongside the narrowed one.
+        Path invalid = Files.writeString(output.resolve("Invalid.java"), "import org.openapitools.client.model.*;\n"
+                + "class Invalid { void add(BlueBox box, Item item) { box.addValuesItem(item); } }");
+        ByteArrayOutputStream diagnostics = new ByteArrayOutputStream();
+        int result = ToolProvider.getSystemJavaCompiler().run(null, diagnostics, diagnostics, "-proc:none",
+                "-classpath", output + File.pathSeparator + System.getProperty("java.class.path"), invalid.toString());
+        Assert.assertEquals(result, 1, diagnostics.toString(StandardCharsets.UTF_8));
+        assertThat(diagnostics.toString(StandardCharsets.UTF_8)).contains("BlueItem");
+
+        // BlueBox only declares the narrowed property. It must still be recognized and
+        // deserialized through both intermediate classes with exactly one backing field.
+        try (URLClassLoader loader = new URLClassLoader(new URL[]{output.toUri().toURL()}, getClass().getClassLoader())) {
+            Class<?> type = loader.loadClass("org.openapitools.client.model.BlueBox");
+            String json = "{\"kind\":\"BlueBox\",\"values\":[{\"kind\":\"BlueItem\",\"shade\":\"navy\"}]}";
+            Object value;
+            String serialized;
+            if (OKHTTP_GSON.equals(library)) {
+                value = type.getMethod("fromJson", String.class).invoke(null, json);
+                serialized = (String) type.getMethod("toJson").invoke(value);
+            } else {
+                ObjectMapper mapper = new ObjectMapper();
+                value = mapper.readValue(json, type);
+                serialized = mapper.writeValueAsString(value);
+            }
+            Object item = ((List<?>) type.getMethod("getValues").invoke(value)).get(0);
+            Assert.assertEquals(item.getClass(), loader.loadClass("org.openapitools.client.model.BlueItem"));
+            assertThat(serialized).containsOnlyOnce("\"values\"").contains("\"shade\":\"navy\"");
+        }
+    }
+
+    private static Path compileCollectionModels(Map<String, File> files, String library, String usage) throws IOException {
         // Compile the actual model hierarchy without the HTTP client or a nested Maven build.
         Path output = newTempFolder();
+        Path classes = Files.createDirectory(output.resolve("classes"));
         List<String> args = new ArrayList<>(List.of("-proc:none", "-classpath", System.getProperty("java.class.path"),
-                "-d", output.toString()));
-        for (String name : List.of("BaseBundle.java", "EnumBundle.java", "BundleElement.java", "EnumBundleElement.java")) {
+                "-d", classes.toString()));
+        for (String name : files.keySet()) {
+            if (!name.endsWith(".java") || name.endsWith("Test.java")) {
+                continue;
+            }
             // javax.annotation.Generated is not on the test classpath.
             String source = readGenerated(files, name).replaceAll("(?m)^@javax\\.annotation\\.Generated\\([^\\n]*\\)\\R", "");
             args.add(Files.writeString(output.resolve(name), source).toString());
@@ -4361,19 +4440,11 @@ public class JavaClientCodegenTest {
                 + "  public static void registerDiscriminator(Class<?> type, String property, java.util.Map<String, Class<?>> mappings) {}\n"
                 + "}\n").toString());
 
-        // Inheriting only the parent's List<BundleElement> would lose the narrower item type.
-        args.add(Files.writeString(output.resolve("BundleUsage.java"),
-                "import org.openapitools.client.model.*;\n"
-                + "class BundleUsage {\n"
-                + "  EnumBundleElement first(EnumBundle bundle, java.util.List<EnumBundleElement> values) {\n"
-                + "    bundle.setValues(values);\n"
-                + "    bundle.values(values);\n"
-                + "    return bundle.getValues().get(0);\n"
-                + "  }\n"
-                + "}\n").toString());
+        args.add(Files.writeString(output.resolve("BundleUsage.java"), usage).toString());
         ByteArrayOutputStream diagnostics = new ByteArrayOutputStream();
         int result = ToolProvider.getSystemJavaCompiler().run(null, diagnostics, diagnostics, args.toArray(new String[0]));
         Assert.assertEquals(result, 0, library + "\n" + diagnostics.toString(StandardCharsets.UTF_8));
+        return classes;
     }
 
     @Test

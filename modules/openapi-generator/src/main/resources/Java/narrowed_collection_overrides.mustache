@@ -1,0 +1,16 @@
+{{#collectionOverrides}}
+  {{^isReadOnly}}
+  @Override
+  public {{classname}}{{{typeArguments}}} {{name}}({{>nullableArgumentWithEnum}} {{name}}) {
+    super.{{name}}({{name}});
+    return this;
+  }
+
+  @Override
+  public {{classname}}{{{typeArguments}}} add{{nameInPascalCase}}Item({{{items.datatypeWithEnum}}} {{name}}Item) {
+    super.add{{nameInPascalCase}}Item({{name}}Item);
+    return this;
+  }
+
+  {{/isReadOnly}}
+{{/collectionOverrides}}

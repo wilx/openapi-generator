@@ -41,7 +41,7 @@ import {{invokerPackage}}.JSON;
 {{#vendorExtensions.x-class-extra-annotation}}
 {{{.}}}
 {{/vendorExtensions.x-class-extra-annotation}}
-public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtensions.x-implements}}{{#-first}}implements {{{.}}}{{/-first}}{{^-first}}, {{{.}}}{{/-first}}{{#-last}} {{/-last}}{{/vendorExtensions.x-implements}}{
+public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtensions.x-implements}}{{#-first}}implements {{{.}}}{{/-first}}{{^-first}}, {{{.}}}{{/-first}}{{#-last}} {{/-last}}{{/vendorExtensions.x-implements}}{
 {{#serializableModel}}
   private static final long serialVersionUID = 1L;
 
@@ -116,13 +116,13 @@ public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtens
   {{#deprecated}}
   @Deprecated
   {{/deprecated}}
-  public {{classname}} {{name}}({{>nullable_var_annotations}} {{{datatypeWithEnum}}} {{name}}) {
+  public {{classname}}{{{typeArguments}}} {{name}}({{>nullable_var_annotations}} {{{datatypeWithEnum}}} {{name}}) {
     this.{{name}} = {{name}};
     return this;
   }
   {{#isArray}}
 
-  public {{classname}} add{{nameInPascalCase}}Item({{{items.datatypeWithEnum}}} {{name}}Item) {
+  public {{classname}}{{{typeArguments}}} add{{nameInPascalCase}}Item({{{items.datatypeWithEnum}}} {{name}}Item) {
     if (this.{{name}} == null) {
       this.{{name}} = new {{{vendorExtensions.x-java-container-instantiation-type}}}<>();
     }
@@ -132,7 +132,7 @@ public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtens
   {{/isArray}}
   {{#isMap}}
 
-  public {{classname}} put{{nameInPascalCase}}Item(String key, {{{items.datatypeWithEnum}}} {{name}}Item) {
+  public {{classname}}{{{typeArguments}}} put{{nameInPascalCase}}Item(String key, {{{items.datatypeWithEnum}}} {{name}}Item) {
     if (this.{{name}} == null) {
       this.{{name}} = new {{{vendorExtensions.x-java-container-instantiation-type}}}<>();
     }
@@ -190,6 +190,7 @@ public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtens
   {{/isReadOnly}}
 
   {{/vars}}
+{{>narrowed_collection_overrides}}
 {{>libraries/okhttp-gson/additional_properties}}
 
 
@@ -205,7 +206,7 @@ public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtens
     if (o == null || getClass() != o.getClass()) {
       return false;
     }{{#hasVars}}
-    {{classname}} {{classVarName}} = ({{classname}}) o;
+    {{classname}}{{{typeWildcards}}} {{classVarName}} = ({{classname}}{{{typeWildcards}}}) o;
     return {{#vars}}{{#isByteArray}}Arrays{{/isByteArray}}{{^isByteArray}}Objects{{/isByteArray}}.equals(this.{{name}}, {{classVarName}}.{{name}}){{^-last}} &&
         {{/-last}}{{/vars}}{{#isAdditionalPropertiesTrue}}{{^vendorExtensions.x-inherits-additional-properties}}&&
         Objects.equals(this.additionalProperties, {{classVarName}}.additionalProperties){{/vendorExtensions.x-inherits-additional-properties}}{{/isAdditionalPropertiesTrue}}{{#parent}} &&
@@ -327,12 +328,12 @@ public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtens
 
   static {
     // a set of all properties/fields (JSON key names)
-    {{#hasVars}}
+    {{#model.hasVars}}
     openapiFields = new HashSet<String>(Arrays.asList({{#allVars}}"{{baseName}}"{{^-last}}, {{/-last}}{{/allVars}}));
-    {{/hasVars}}
-    {{^hasVars}}
+    {{/model.hasVars}}
+    {{^model.hasVars}}
     openapiFields = new HashSet<String>(0);
-    {{/hasVars}}
+    {{/model.hasVars}}
 
     // a set of required properties/fields (JSON key names)
     {{#hasRequired}}
@@ -379,10 +380,10 @@ public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtens
       {{/requiredVars}}
       {{/hasChildren}}
       {{^discriminator}}
-      {{#hasVars}}
+      {{#model.hasVars}}
         JsonObject jsonObj = jsonElement.getAsJsonObject();
-      {{/hasVars}}
-      {{#vars}}
+      {{/model.hasVars}}
+      {{#model.vars}}
       {{#vendorExtensions.x-java-not-string-enum-values}}
         if (jsonObj.get("{{{baseName}}}") != null
                 && !jsonObj.get("{{{baseName}}}").isJsonNull()
@@ -506,7 +507,7 @@ public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtens
       {{/required}}
       {{/isEnumRef}}
       {{/isContainer}}
-      {{/vars}}
+      {{/model.vars}}
       {{/discriminator}}
       {{#hasChildren}}
       {{#discriminator}}
@@ -615,7 +616,7 @@ public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtens
    * @return An instance of {{classname}}
    * @throws IOException if the JSON string is invalid with respect to {{classname}}
    */
-  public static {{{classname}}} fromJson(String jsonString) throws IOException {
+  public static {{{classname}}}{{{typeWildcards}}} fromJson(String jsonString) throws IOException {
     return JSON.getGson().fromJson(jsonString, {{{classname}}}.class);
   }
 

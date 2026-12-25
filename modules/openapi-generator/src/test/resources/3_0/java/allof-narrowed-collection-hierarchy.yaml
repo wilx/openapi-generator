@@ -1,0 +1,96 @@
+openapi: 3.0.1
+info: { title: Inherited lists and sets, version: "1" }
+paths:
+  /box:
+    post:
+      operationId: processBox
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Box' }
+      responses:
+        "200":
+          description: A box of any specialization
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Box' }
+components:
+  schemas:
+    Item:
+      type: object
+      required: [kind]
+      discriminator:
+        propertyName: kind
+      properties:
+        kind: { type: string }
+    TaggedItem:
+      allOf:
+        - $ref: '#/components/schemas/Item'
+        - type: object
+          properties:
+            tag: { type: string }
+    BlueItem:
+      allOf:
+        - $ref: '#/components/schemas/TaggedItem'
+        - type: object
+          properties:
+            shade: { type: string }
+    BlueBox:
+      allOf:
+        - $ref: '#/components/schemas/TaggedBox'
+        - type: object
+          properties:
+            values:
+              type: array
+              items: { $ref: '#/components/schemas/BlueItem' }
+    TaggedBox:
+      allOf:
+        - $ref: '#/components/schemas/LabeledBox'
+        - type: object
+          properties:
+            values:
+              type: array
+              items: { $ref: '#/components/schemas/TaggedItem' }
+    LabeledBox:
+      allOf:
+        - $ref: '#/components/schemas/Box'
+        - type: object
+          properties:
+            label: { type: string }
+    UniqueBox:
+      allOf:
+        - $ref: '#/components/schemas/Box'
+        - type: object
+          properties:
+            entries:
+              type: array
+              uniqueItems: true
+              nullable: true
+              items: { $ref: '#/components/schemas/BlueItem' }
+    PlainBox:
+      allOf:
+        - $ref: '#/components/schemas/Box'
+        - type: object
+          properties:
+            note: { type: string }
+    Box:
+      type: object
+      required: [kind]
+      discriminator:
+        propertyName: kind
+      properties:
+        kind: { type: string }
+        values:
+          type: array
+          items: { $ref: '#/components/schemas/Item' }
+        entries:
+          type: array
+          uniqueItems: true
+          nullable: true
+          items: { $ref: '#/components/schemas/Item' }
+    Shelf:
+      type: object
+      properties:
+        boxes:
+          type: array
+          items: { $ref: '#/components/schemas/Box' }
