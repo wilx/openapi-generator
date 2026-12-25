@@ -1,0 +1,55 @@
+openapi: 3.0.1
+info: { title: Narrowing a server reference across allOf models, version: "1" }
+paths:
+  /processor:
+    get:
+      operationId: getProcessor
+      responses:
+        "200":
+          description: A processor with a GitHub server
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitHubChangesProcessor'
+components:
+  schemas:
+    VcsServer:
+      type: object
+      required: [kind]
+      discriminator:
+        propertyName: kind
+      properties:
+        kind: { type: string }
+        url: { type: string }
+    VcsHostingServer:
+      allOf:
+        - $ref: '#/components/schemas/VcsServer'
+        - type: object
+          properties:
+            organization: { type: string }
+    GitHubServer:
+      allOf:
+        - $ref: '#/components/schemas/VcsHostingServer'
+        - type: object
+          properties:
+            team: { type: string }
+    ChangesProcessor:
+      type: object
+      required: [kind]
+      discriminator:
+        propertyName: kind
+      properties:
+        kind: { type: string }
+        server: { $ref: '#/components/schemas/VcsServer' }
+    VcsHostingChangesProcessor:
+      allOf:
+        - $ref: '#/components/schemas/ChangesProcessor'
+        - type: object
+          properties:
+            server: { $ref: '#/components/schemas/VcsHostingServer' }
+    GitHubChangesProcessor:
+      allOf:
+        - $ref: '#/components/schemas/VcsHostingChangesProcessor'
+        - type: object
+          properties:
+            server: { $ref: '#/components/schemas/GitHubServer' }

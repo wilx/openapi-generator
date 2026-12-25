@@ -4346,14 +4346,18 @@ public class JavaClientCodegenTest {
         JavaFileAssert.assertThat(files.get("BaseBundle.java")).extendsClass("Bundle");
         JavaFileAssert.assertThat(files.get("EnumBundle.java")).extendsClass("BaseBundle");
 
-        // Jackson can round-trip the ID even when each class has a separate backing field.
+        assertOnlyRootDeclares(files, "id", "Bundle", "BaseBundle", "EnumBundle");
+    }
+
+    // Jackson can round-trip a property even when each class has a separate backing field.
+    private static void assertOnlyRootDeclares(Map<String, File> files, String field, String... hierarchy) throws IOException {
         List<String> owners = new ArrayList<>();
-        for (String name : List.of("Bundle", "BaseBundle", "EnumBundle")) {
-            if (StaticJavaParser.parse(files.get(name + ".java")).getType(0).getFieldByName("id").isPresent()) {
+        for (String name : hierarchy) {
+            if (StaticJavaParser.parse(files.get(name + ".java")).getType(0).getFieldByName(field).isPresent()) {
                 owners.add(name);
             }
         }
-        assertThat(owners).as("classes declaring id").containsExactly("Bundle");
+        assertThat(owners).as("classes declaring %s", field).containsExactly(hierarchy[0]);
     }
 
     @Test(dataProvider = "allOfClientLibraries")
@@ -4377,7 +4381,7 @@ public class JavaClientCodegenTest {
         // Each fluent method must still return SharedFolder, even when Folder owns the field.
         Path output = compileAllOfModels(files, library, "import org.openapitools.client.model.*;\n"
                 + "import java.util.*;\n"
-                + "public class BundleUsage {\n"
+                + "public class ModelUsage {\n"
                 + "  public static SharedFolder create() {\n"
                 + "    SharedFolder folder = new FolderAlias(\"F-1\", \"FolderAlias\", 7);\n"
                 + "    return folder.label(\"Priority\").tags(new ArrayList<>()).addTagsItem(\"urgent\")\n"
@@ -4385,7 +4389,7 @@ public class JavaClientCodegenTest {
                 + "  }\n"
                 + "}\n");
         try (URLClassLoader loader = new URLClassLoader(new URL[]{output.toUri().toURL()}, getClass().getClassLoader())) {
-            Object original = loader.loadClass("BundleUsage").getMethod("create").invoke(null);
+            Object original = loader.loadClass("ModelUsage").getMethod("create").invoke(null);
             Class<?> type = original.getClass();
             for (Class<?> child : List.of(type, type.getSuperclass())) {
                 assertThat(child.getDeclaredFields()).extracting(field -> field.getName())
@@ -4443,13 +4447,83 @@ public class JavaClientCodegenTest {
     }
 
     @Test(dataProvider = "allOfClientLibraries")
+    public void testNarrowedServerDeclaredOnce(String library) throws IOException {
+        assertOnlyRootDeclares(generateNarrowedServerModels(library), "server",
+                "ChangesProcessor", "VcsHostingChangesProcessor", "GitHubChangesProcessor");
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
+    public void testNarrowedServerThroughParent(String library) throws Exception {
+        // The static type of the receiver selects the setter overload. Both writes
+        // must be visible through the GitHub-specific getter without a cast.
+        Path output = compileAllOfModels(generateNarrowedServerModels(library), library,
+                "import org.openapitools.client.model.*;\n"
+                + "public class ModelUsage {\n"
+                + "  public static GitHubServer throughParent(GitHubServer server) {\n"
+                + "    GitHubChangesProcessor child = new GitHubChangesProcessor();\n"
+                + "    ChangesProcessor parent = child;\n"
+                + "    parent.setServer(server);\n"
+                + "    return child.getServer();\n"
+                + "  }\n"
+                + "  public static GitHubServer throughHosting(GitHubServer server) {\n"
+                + "    GitHubChangesProcessor child = new GitHubChangesProcessor();\n"
+                + "    VcsHostingChangesProcessor hosting = child;\n"
+                + "    hosting.setServer(server);\n"
+                + "    return child.getServer();\n"
+                + "  }\n"
+                + "}\n");
+        try (URLClassLoader loader = new URLClassLoader(new URL[]{output.toUri().toURL()}, getClass().getClassLoader())) {
+            Class<?> usage = loader.loadClass("ModelUsage");
+            Class<?> type = loader.loadClass("org.openapitools.client.model.GitHubServer");
+            Object server = type.getConstructor().newInstance();
+            Assertions.assertAll(library,
+                    () -> assertThat(usage.getMethod("throughParent", type).invoke(null, server))
+                            .as("ChangesProcessor.setServer").isSameAs(server),
+                    () -> assertThat(usage.getMethod("throughHosting", type).invoke(null, server))
+                            .as("VcsHostingChangesProcessor.setServer").isSameAs(server));
+        }
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
+    public void testNarrowedServerJsonRoundTrip(String library) throws Exception {
+        Path output = compileAllOfModels(generateNarrowedServerModels(library), library, null);
+        try (URLClassLoader loader = new URLClassLoader(new URL[]{output.toUri().toURL()}, getClass().getClassLoader())) {
+            Class<?> child = loader.loadClass("org.openapitools.client.model.GitHubChangesProcessor");
+            Class<?> parent = loader.loadClass("org.openapitools.client.model.ChangesProcessor");
+            String json = "{\"kind\":\"GitHubChangesProcessor\",\"server\":{\"kind\":\"GitHubServer\","
+                    + "\"url\":\"https://example.com\",\"organization\":\"acme\",\"team\":\"tools\"}}";
+            ObjectMapper mapper = new ObjectMapper();
+            Object processor;
+            String serialized;
+            if (OKHTTP_GSON.equals(library)) {
+                processor = child.getMethod("fromJson", String.class).invoke(null, json);
+                serialized = (String) child.getMethod("toJson").invoke(processor);
+            } else {
+                processor = mapper.readValue(json, parent);
+                serialized = mapper.writeValueAsString(processor);
+            }
+            assertThat(processor).isExactlyInstanceOf(child);
+            Object server = parent.getMethod("getServer").invoke(processor);
+            assertThat(server).isExactlyInstanceOf(loader.loadClass("org.openapitools.client.model.GitHubServer"));
+            assertThat(child.getMethod("getServer").invoke(processor)).isSameAs(server);
+            assertThat(serialized).containsOnlyOnce("\"server\"");
+            assertThat(mapper.readTree(serialized)).isEqualTo(mapper.readTree(json));
+        }
+    }
+
+    private static Map<String, File> generateNarrowedServerModels(String library) {
+        return generateFromContract("src/test/resources/3_0/java/allof-narrowed-server.yaml",
+                library, Map.of(SUPPORT_URL_QUERY, false), configurator -> configurator.addGlobalProperty(MODELS, ""));
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
     public void testNarrowedCollectionInAllOfCompiles(String library) throws IOException {
         Map<String, File> files = generateFromContract("src/test/resources/3_0/java/allof-narrowed-collection.yaml",
                 library, Map.of(SUPPORT_URL_QUERY, false), configurator -> configurator.addGlobalProperty(MODELS, ""));
 
         // Inheriting only the parent's List<BundleElement> would lose the narrower item type.
         compileAllOfModels(files, library, "import org.openapitools.client.model.*;\n"
-                + "class BundleUsage {\n"
+                + "class ModelUsage {\n"
                 + "  EnumBundleElement first(EnumBundle bundle, java.util.List<EnumBundleElement> values) {\n"
                 + "    bundle.setValues(values);\n"
                 + "    bundle.values(values);\n"
@@ -4476,7 +4550,7 @@ public class JavaClientCodegenTest {
 
         Path output = compileAllOfModels(files, library, "import org.openapitools.client.model.*;\n"
                 + "import java.util.*;\n"
-                + "class BundleUsage {\n"
+                + "class ModelUsage {\n"
                 + "  void check(BlueItem item) {\n"
                 + "    BlueBox blue = new BlueBox().values(new ArrayList<>()).addValuesItem(item);\n"
                 + "    List<BlueItem> values = blue.getValues();\n"
@@ -4543,7 +4617,7 @@ public class JavaClientCodegenTest {
                 + "}\n").toString());
 
         if (usage != null) {
-            args.add(Files.writeString(output.resolve("BundleUsage.java"), usage).toString());
+            args.add(Files.writeString(output.resolve("ModelUsage.java"), usage).toString());
         }
         ByteArrayOutputStream diagnostics = new ByteArrayOutputStream();
         int result = ToolProvider.getSystemJavaCompiler().run(null, diagnostics, diagnostics, args.toArray(new String[0]));
