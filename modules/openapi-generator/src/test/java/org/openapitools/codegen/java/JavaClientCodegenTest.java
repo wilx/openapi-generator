@@ -4292,6 +4292,28 @@ public class JavaClientCodegenTest {
         assertFileContains(output.resolve("src/main/java/xyz/abcdef/api/DepartmentApi.java"), "if (filter != null) {");
     }
 
+    @DataProvider
+    public Object[] inheritedReadOnlyLibraries() {
+        return new Object[]{OKHTTP_GSON, NATIVE};
+    }
+
+    @Test(dataProvider = "inheritedReadOnlyLibraries")
+    public void testInheritedReadOnlyProperty(String library) {
+        Map<String, File> files = generateFromContract("src/test/resources/3_0/java/issue_19537.yaml", library,
+                Map.of(JavaClientCodegen.USE_JAKARTA_EE, NATIVE.equals(library)),
+                configurator -> configurator.addGlobalProperty(MODELS, ""));
+
+        JavaFileAssert.assertThat(files.get("ActivityItem.java"))
+                .assertConstructor("String").hasParameter("targetMember");
+        JavaFileAssert child = JavaFileAssert.assertThat(files.get("CustomFieldActivityItem.java"))
+                .extendsClass("ActivityItem");
+        Assertions.assertAll(library,
+                () -> child.assertConstructor("String")
+                        .bodyContainsLines("super(targetMember);")
+                        .toFileAssert().fileDoesNotContain("this.targetMember ="),
+                () -> child.hasNoMethod("targetMember"));
+    }
+
     @Test
     public void generateAllArgsConstructor() {
         Map<String, File> files = generateFromContract("src/test/resources/3_0/java/all_args_constructor.yaml", JavaClientCodegen.RESTTEMPLATE,
