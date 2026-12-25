@@ -1,0 +1,80 @@
+openapi: 3.0.1
+info: { title: Refining object properties across allOf models, version: "1" }
+paths:
+  /field:
+    get:
+      operationId: getField
+      responses:
+        "200":
+          description: A user field
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SingleUserIssueCustomField'
+  /activity:
+    get:
+      operationId: getActivity
+      responses:
+        "200":
+          description: A change of work item author
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkItemAuthorActivityItem'
+components:
+  schemas:
+    User:
+      type: object
+      properties:
+        login: { type: string }
+    IssueWorkItem:
+      type: object
+      properties:
+        id: { type: string }
+    IssueCustomField:
+      type: object
+      required: [kind]
+      discriminator:
+        propertyName: kind
+      properties:
+        kind: { type: string }
+        value: { type: object, readOnly: true }
+    DatabaseSingleValueIssueCustomField:
+      allOf:
+        - $ref: '#/components/schemas/IssueCustomField'
+        - type: object
+          properties:
+            value: { type: object, readOnly: true }
+    SingleUserIssueCustomField:
+      allOf:
+        - $ref: '#/components/schemas/DatabaseSingleValueIssueCustomField'
+        - type: object
+          properties:
+            value: { $ref: '#/components/schemas/User' }
+    ActivityItem:
+      type: object
+      required: [kind]
+      discriminator:
+        propertyName: kind
+      properties:
+        kind: { type: string }
+        added: { type: object, readOnly: true }
+        removed: { type: object, readOnly: true }
+        target: { type: object, readOnly: true }
+    WorkItemAuthorActivityItem:
+      allOf:
+        - $ref: '#/components/schemas/ActivityItem'
+        - type: object
+          properties:
+            added:
+              readOnly: true
+              allOf:
+                - $ref: '#/components/schemas/User'
+            removed:
+              readOnly: true
+              allOf:
+                - $ref: '#/components/schemas/User'
+            target:
+              readOnly: true
+              allOf:
+                - $ref: '#/components/schemas/IssueWorkItem'

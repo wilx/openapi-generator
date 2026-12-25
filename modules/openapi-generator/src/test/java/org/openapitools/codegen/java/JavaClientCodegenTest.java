@@ -18,6 +18,7 @@
 package org.openapitools.codegen.java;
 
 import com.fasterxml.jackson.databind.JsonMappingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.javaparser.StaticJavaParser;
 import com.github.javaparser.ast.CompilationUnit;
@@ -4584,6 +4585,121 @@ public class JavaClientCodegenTest {
     private static Map<String, File> generateNarrowedServerModels(String library) {
         return generateFromContract("src/test/resources/3_0/java/allof-narrowed-server.yaml",
                 library, Map.of(SUPPORT_URL_QUERY, false), configurator -> configurator.addGlobalProperty(MODELS, ""));
+    }
+
+    private static Map<String, File> generateNarrowedObjectModels(String library) {
+        return generateFromContract("src/test/resources/3_0/java/allof-narrowed-object.yaml",
+                library, Map.of(SUPPORT_URL_QUERY, false), configurator -> configurator.addGlobalProperty(MODELS, ""));
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
+    public void testNarrowedObjectDeclaredOnce(String library) throws IOException {
+        Map<String, File> files = generateNarrowedObjectModels(library);
+        Assertions.assertAll(library,
+                () -> assertOnlyRootDeclares(files, "value",
+                        "IssueCustomField", "DatabaseSingleValueIssueCustomField", "SingleUserIssueCustomField"),
+                () -> assertOnlyRootDeclares(files, "added", "ActivityItem", "WorkItemAuthorActivityItem"),
+                () -> assertOnlyRootDeclares(files, "removed", "ActivityItem", "WorkItemAuthorActivityItem"),
+                () -> assertOnlyRootDeclares(files, "target", "ActivityItem", "WorkItemAuthorActivityItem"));
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
+    public void testNarrowedObjectParentAccessAndToString(String library) throws Exception {
+        // The parent properties are read-only. Write through the concrete field's API
+        // or the activity constructor and read the same instances through the parent.
+        Path output = compileAllOfModels(generateNarrowedObjectModels(library), library,
+                "import org.openapitools.client.model.*;\n"
+                + "import static org.junit.jupiter.api.Assertions.assertSame;\n"
+                + "public class ModelUsage {\n"
+                + "  public static SingleUserIssueCustomField field() {\n"
+                + "    User first = new User().login(\"alice\");\n"
+                + "    SingleUserIssueCustomField child = new SingleUserIssueCustomField().value(first);\n"
+                + "    DatabaseSingleValueIssueCustomField middle = child;\n"
+                + "    IssueCustomField parent = middle;\n"
+                + "    assertSame(first, parent.getValue());\n"
+                + "    User second = new User().login(\"bob\");\n"
+                + "    child.setValue(second);\n"
+                + "    User current = child.getValue();\n"
+                + "    assertSame(second, current);\n"
+                + "    assertSame(current, middle.getValue());\n"
+                + "    assertSame(current, parent.getValue());\n"
+                + "    return child;\n"
+                + "  }\n"
+                + "  public static WorkItemAuthorActivityItem activity() {\n"
+                + "    User added = new User().login(\"bob\");\n"
+                + "    User removed = new User().login(\"alice\");\n"
+                + "    IssueWorkItem target = new IssueWorkItem().id(\"W-1\");\n"
+                + "    WorkItemAuthorActivityItem child = new WorkItemAuthorActivityItem(added, removed, target);\n"
+                + "    ActivityItem parent = child;\n"
+                + "    User author = child.getAdded();\n"
+                + "    User previous = child.getRemoved();\n"
+                + "    IssueWorkItem item = child.getTarget();\n"
+                + "    assertSame(added, author);\n"
+                + "    assertSame(removed, previous);\n"
+                + "    assertSame(target, item);\n"
+                + "    assertSame(author, parent.getAdded());\n"
+                + "    assertSame(previous, parent.getRemoved());\n"
+                + "    assertSame(item, parent.getTarget());\n"
+                + "    return child;\n"
+                + "  }\n"
+                + "}\n");
+        try (URLClassLoader loader = new URLClassLoader(new URL[]{output.toUri().toURL()}, getClass().getClassLoader())) {
+            Class<?> usage = loader.loadClass("ModelUsage");
+            String field = usage.getMethod("field").invoke(null).toString();
+            String activity = usage.getMethod("activity").invoke(null).toString();
+            // Virtual getters can agree even when the parent still prints a separate null field.
+            Assertions.assertAll(library,
+                    () -> assertThat(field).containsOnlyOnce("value: "),
+                    () -> assertThat(activity).containsOnlyOnce("added: "),
+                    () -> assertThat(activity).containsOnlyOnce("removed: "),
+                    () -> assertThat(activity).containsOnlyOnce("target: "));
+        }
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
+    public void testNarrowedObjectJsonRoundTrip(String library) throws Exception {
+        Path output = compileAllOfModels(generateNarrowedObjectModels(library), library, null);
+        try (URLClassLoader loader = new URLClassLoader(new URL[]{output.toUri().toURL()}, getClass().getClassLoader())) {
+            Assertions.assertAll(library,
+                    () -> assertNarrowedObjectRoundTrip(loader, library, "IssueCustomField",
+                            "{\"kind\":\"SingleUserIssueCustomField\",\"value\":{\"login\":\"alice\"}}",
+                            Map.of("value", "User")),
+                    () -> assertNarrowedObjectRoundTrip(loader, library, "ActivityItem",
+                            "{\"kind\":\"WorkItemAuthorActivityItem\",\"added\":{\"login\":\"bob\"},"
+                            + "\"removed\":{\"login\":\"alice\"},\"target\":{\"id\":\"W-1\"}}",
+                            Map.of("added", "User", "removed", "User", "target", "IssueWorkItem")));
+        }
+    }
+
+    private static void assertNarrowedObjectRoundTrip(ClassLoader loader, String library, String root,
+                                                      String json, Map<String, String> properties) throws Exception {
+        String model = "org.openapitools.client.model.";
+        ObjectMapper mapper = new ObjectMapper();
+        JsonNode expected = mapper.readTree(json);
+        Class<?> parent = loader.loadClass(model + root);
+        Class<?> child = loader.loadClass(model + expected.get("kind").asText());
+        Object original;
+        String serialized;
+        Object restored;
+        if (OKHTTP_GSON.equals(library)) {
+            original = child.getMethod("fromJson", String.class).invoke(null, json);
+            serialized = (String) child.getMethod("toJson").invoke(original);
+            restored = child.getMethod("fromJson", String.class).invoke(null, serialized);
+        } else {
+            original = mapper.readValue(json, parent);
+            serialized = mapper.writeValueAsString(original);
+            restored = mapper.readValue(serialized, parent);
+        }
+        assertThat(mapper.readTree(serialized)).isEqualTo(expected);
+        assertThat(restored).isExactlyInstanceOf(child).isEqualTo(original).hasSameHashCodeAs(original);
+        for (Map.Entry<String, String> property : properties.entrySet()) {
+            String name = property.getKey();
+            assertThat(serialized).containsOnlyOnce("\"" + name + "\"");
+            String getter = "get" + Character.toUpperCase(name.charAt(0)) + name.substring(1);
+            Object value = parent.getMethod(getter).invoke(restored);
+            assertThat(value).isExactlyInstanceOf(loader.loadClass(model + property.getValue()));
+            assertThat(child.getMethod(getter).invoke(restored)).isSameAs(value);
+        }
     }
 
     @Test(dataProvider = "allOfClientLibraries")
