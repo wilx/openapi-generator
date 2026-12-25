@@ -41,11 +41,35 @@ import {{invokerPackage}}.JSON;
 {{#vendorExtensions.x-class-extra-annotation}}
 {{{.}}}
 {{/vendorExtensions.x-class-extra-annotation}}
+{{#hasModelTypeParameter}}
+@com.google.gson.annotations.JsonAdapter({{classname}}.BoundedTypeAdapterFactory.class)
+{{/hasModelTypeParameter}}
 public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtensions.x-implements}}{{#-first}}implements {{{.}}}{{/-first}}{{^-first}}, {{{.}}}{{/-first}}{{#-last}} {{/-last}}{{/vendorExtensions.x-implements}}{
 {{#serializableModel}}
   private static final long serialVersionUID = 1L;
 
 {{/serializableModel}}
+  {{#hasModelTypeParameter}}
+  // Discriminator lookup can select a raw generic class. Without its bounds Gson
+  // would deserialize an unbound model property as a map.
+  public static class BoundedTypeAdapterFactory implements TypeAdapterFactory {
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T> TypeAdapter<T> create(Gson gson, TypeToken<T> type) {
+      java.lang.reflect.TypeVariable<?>[] parameters = type.getRawType().getTypeParameters();
+      java.lang.reflect.Type[] arguments = type.getType() instanceof java.lang.reflect.ParameterizedType
+          ? ((java.lang.reflect.ParameterizedType) type.getType()).getActualTypeArguments()
+          : new java.lang.reflect.Type[parameters.length];
+      for (int i = 0; i < arguments.length; i++) {
+        if (arguments[i] == null || TypeToken.get(arguments[i]).getRawType() == Object.class) {
+          arguments[i] = parameters[i].getBounds()[0];
+        }
+      }
+      return (TypeAdapter<T>) gson.getDelegateAdapter(this, TypeToken.getParameterized(type.getRawType(), arguments));
+    }
+  }
+
+  {{/hasModelTypeParameter}}
   {{#vars}}
     {{#isEnum}}
     {{^isContainer}}

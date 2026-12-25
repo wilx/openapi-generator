@@ -1628,7 +1628,7 @@ public class JavaClientCodegen extends AbstractJavaCodegen
         objs = super.postProcessAllModels(objs);
         if (isLibrary(OKHTTP_GSON) || isLibrary(NATIVE)) {
             Map<String, CodegenModel> models = getAllModels(objs);
-            modelInheritance.configure(models);
+            modelInheritance.configure(models, this);
             for (CodegenModel model : models.values()) {
                 configureReadOnlyConstructor(model);
             }

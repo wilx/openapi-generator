@@ -11,6 +11,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GitHubChangesProcessor'
+  /processors:
+    get:
+      operationId: getProcessors
+      responses:
+        "200":
+          description: A registry with different processor specializations
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProcessorRegistry'
 components:
   schemas:
     VcsServer:
@@ -33,6 +43,12 @@ components:
         - type: object
           properties:
             team: { type: string }
+    JenkinsServer:
+      allOf:
+        - $ref: '#/components/schemas/VcsServer'
+        - type: object
+          properties:
+            job: { type: string }
     ChangesProcessor:
       type: object
       required: [kind]
@@ -53,3 +69,24 @@ components:
         - type: object
           properties:
             server: { $ref: '#/components/schemas/GitHubServer' }
+    QueuedChangesProcessor:
+      allOf:
+        - $ref: '#/components/schemas/ChangesProcessor'
+        - type: object
+          properties:
+            queue: { type: string }
+    JenkinsChangesProcessor:
+      allOf:
+        - $ref: '#/components/schemas/QueuedChangesProcessor'
+        - type: object
+          properties:
+            server: { $ref: '#/components/schemas/JenkinsServer' }
+    ProcessorRegistry:
+      type: object
+      properties:
+        primary: { $ref: '#/components/schemas/ChangesProcessor' }
+        hosting: { $ref: '#/components/schemas/VcsHostingChangesProcessor' }
+        jenkins: { $ref: '#/components/schemas/JenkinsChangesProcessor' }
+        processors:
+          type: array
+          items: { $ref: '#/components/schemas/ChangesProcessor' }

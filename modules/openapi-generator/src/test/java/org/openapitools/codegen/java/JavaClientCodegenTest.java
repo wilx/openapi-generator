@@ -31,6 +31,8 @@ import com.github.javaparser.ast.stmt.IfStmt;
 import com.github.javaparser.ast.stmt.TryStmt;
 import com.github.javaparser.ast.visitor.VoidVisitorAdapter;
 import com.google.common.collect.ImmutableMap;
+import com.google.gson.Gson;
+import com.google.gson.reflect.TypeToken;
 import io.swagger.parser.OpenAPIParser;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
@@ -4485,6 +4487,37 @@ public class JavaClientCodegenTest {
     }
 
     @Test(dataProvider = "allOfClientLibraries")
+    public void testNarrowedServerTypeSafety(String library) throws IOException {
+        Path output = compileAllOfModels(generateNarrowedServerModels(library), library,
+                "import org.openapitools.client.model.*;\n"
+                + "class ModelUsage {\n"
+                + "  void check(GitHubServer github, JenkinsServer jenkins) {\n"
+                + "    GitHubChangesProcessor child = new GitHubChangesProcessor().server(github);\n"
+                + "    VcsHostingChangesProcessor<GitHubServer> hosting = child;\n"
+                + "    ChangesProcessor<GitHubServer> parent = hosting.server(github);\n"
+                + "    parent.setServer(github);\n"
+                + "    GitHubServer server = parent.getServer();\n"
+                + "    JenkinsChangesProcessor sibling = new JenkinsChangesProcessor().server(jenkins);\n"
+                + "    QueuedChangesProcessor<JenkinsServer> queued = sibling;\n"
+                + "    JenkinsServer other = queued.getServer();\n"
+                + "    ProcessorRegistry registry = new ProcessorRegistry().primary(parent).hosting(child)\n"
+                + "        .addProcessorsItem(child).addProcessorsItem(sibling);\n"
+                + "    java.util.List<ChangesProcessor<?>> processors = registry.getProcessors();\n"
+                + "    VcsServer any = registry.getPrimary().getServer();\n"
+                + "  }\n"
+                + "}\n");
+
+        assertIncompatibleModelUsage(output,
+                "void set(ChangesProcessor<GitHubServer> parent, JenkinsServer server) { parent.setServer(server); }",
+                "GitHubServer");
+        assertIncompatibleModelUsage(output,
+                "void set(GitHubChangesProcessor child, VcsServer server) { child.server(server); }", "GitHubServer");
+        assertIncompatibleModelUsage(output,
+                "void set(ProcessorRegistry registry, GitHubServer server) { registry.getPrimary().setServer(server); }",
+                "GitHubServer");
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
     public void testNarrowedServerJsonRoundTrip(String library) throws Exception {
         Path output = compileAllOfModels(generateNarrowedServerModels(library), library, null);
         try (URLClassLoader loader = new URLClassLoader(new URL[]{output.toUri().toURL()}, getClass().getClassLoader())) {
@@ -4508,6 +4541,43 @@ public class JavaClientCodegenTest {
             assertThat(child.getMethod("getServer").invoke(processor)).isSameAs(server);
             assertThat(serialized).containsOnlyOnce("\"server\"");
             assertThat(mapper.readTree(serialized)).isEqualTo(mapper.readTree(json));
+        }
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
+    public void testNarrowedServerBounds(String library) throws Exception {
+        Path output = compileAllOfModels(generateNarrowedServerModels(library), library, null);
+        try (URLClassLoader loader = new URLClassLoader(new URL[]{output.toUri().toURL()}, getClass().getClassLoader())) {
+            Class<?> registry = loader.loadClass("org.openapitools.client.model.ProcessorRegistry");
+            Class<?> hosting = loader.loadClass("org.openapitools.client.model.VcsHostingChangesProcessor");
+            Class<?> server = loader.loadClass("org.openapitools.client.model.VcsHostingServer");
+            String json = "{\"kind\":\"VcsHostingChangesProcessor\","
+                    + "\"server\":{\"kind\":\"VcsHostingServer\",\"organization\":\"acme\"}}";
+            List<?> processors;
+            if (OKHTTP_GSON.equals(library)) {
+                // Discriminator lookup selects a raw class. A reference from another model uses a wildcard.
+                Object raw = hosting.getMethod("fromJson", String.class).invoke(null, json);
+                Gson gson = new Gson();
+                Object wildcard = gson.fromJson(json, registry.getMethod("getHosting").getGenericReturnType());
+                processors = List.of(raw, wildcard);
+
+                // An explicit type argument must win over the bound.
+                Class<?> github = loader.loadClass("org.openapitools.client.model.GitHubServer");
+                Object typed = gson.fromJson("{\"server\":{\"kind\":\"GitHubServer\",\"team\":\"tools\"}}",
+                        TypeToken.getParameterized(hosting, github).getType());
+                assertThat(hosting.getMethod("getServer").invoke(typed)).isExactlyInstanceOf(github);
+            } else {
+                // Jackson must retain the bound through both direct and list references to the root.
+                Object value = new ObjectMapper().readValue("{\"primary\":" + json + ",\"processors\":[" + json + "]}", registry);
+                List<?> list = (List<?>) registry.getMethod("getProcessors").invoke(value);
+                processors = List.of(registry.getMethod("getPrimary").invoke(value), list.get(0));
+            }
+            for (Object processor : processors) {
+                assertThat(processor).isExactlyInstanceOf(hosting);
+                Object nested = hosting.getMethod("getServer").invoke(processor);
+                assertThat(nested).isExactlyInstanceOf(server);
+                assertThat(server.getMethod("getOrganization").invoke(nested)).isEqualTo("acme");
+            }
         }
     }
 
@@ -4566,13 +4636,7 @@ public class JavaClientCodegenTest {
                 + "}\n");
 
         // The inherited mutator must not offer a wider overload alongside the narrowed one.
-        Path invalid = Files.writeString(output.resolve("Invalid.java"), "import org.openapitools.client.model.*;\n"
-                + "class Invalid { void add(BlueBox box, Item item) { box.addValuesItem(item); } }");
-        ByteArrayOutputStream diagnostics = new ByteArrayOutputStream();
-        int result = ToolProvider.getSystemJavaCompiler().run(null, diagnostics, diagnostics, "-proc:none",
-                "-classpath", output + File.pathSeparator + System.getProperty("java.class.path"), invalid.toString());
-        Assert.assertEquals(result, 1, diagnostics.toString(StandardCharsets.UTF_8));
-        assertThat(diagnostics.toString(StandardCharsets.UTF_8)).contains("BlueItem");
+        assertIncompatibleModelUsage(output, "void add(BlueBox box, Item item) { box.addValuesItem(item); }", "BlueItem");
 
         // BlueBox only declares the narrowed property. It must still be recognized and
         // deserialized through both intermediate classes with exactly one backing field.
@@ -4593,6 +4657,16 @@ public class JavaClientCodegenTest {
             Assert.assertEquals(item.getClass(), loader.loadClass("org.openapitools.client.model.BlueItem"));
             assertThat(serialized).containsOnlyOnce("\"values\"").contains("\"shade\":\"navy\"");
         }
+    }
+
+    private static void assertIncompatibleModelUsage(Path output, String method, String expectedType) throws IOException {
+        Path invalid = Files.writeString(output.resolve("Invalid.java"), "import org.openapitools.client.model.*;\n"
+                + "class Invalid { " + method + " }");
+        ByteArrayOutputStream diagnostics = new ByteArrayOutputStream();
+        int result = ToolProvider.getSystemJavaCompiler().run(null, diagnostics, diagnostics, "-proc:none",
+                "-classpath", output + File.pathSeparator + System.getProperty("java.class.path"), invalid.toString());
+        Assert.assertEquals(result, 1, diagnostics.toString(StandardCharsets.UTF_8));
+        assertThat(diagnostics.toString(StandardCharsets.UTF_8)).contains(expectedType);
     }
 
     private static Path compileAllOfModels(Map<String, File> files, String library, String usage) throws IOException {
