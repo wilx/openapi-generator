@@ -1,3 +1,41 @@
+{{#propertyAssignments}}
+{{#property}}
+  {{#isReadOnly}}
+  protected final void {{assignmentMethod}}({{>nullableArgumentWithEnum}} {{name}}) {
+    {{#jackson}}
+    {{#vendorExtensions.x-is-jackson-optional-nullable}}
+    this.{{name}} = JsonNullable.<{{{datatypeWithEnum}}}>of({{name}});
+    {{/vendorExtensions.x-is-jackson-optional-nullable}}
+    {{^vendorExtensions.x-is-jackson-optional-nullable}}
+    this.{{name}} = {{name}};
+    {{/vendorExtensions.x-is-jackson-optional-nullable}}
+    {{/jackson}}
+    {{^jackson}}
+    this.{{name}} = {{name}};
+    {{/jackson}}
+  }
+
+  {{/isReadOnly}}
+  {{^isReadOnly}}
+  {{#deprecated}}
+  @Deprecated
+  {{/deprecated}}
+  public {{classname}}{{{typeArguments}}} {{name}}({{>nullableArgumentWithEnum}} {{name}}) {
+    super.{{assignmentMethod}}({{name}});
+    return this;
+  }
+
+  {{#deprecated}}
+  @Deprecated
+  {{/deprecated}}
+{{#vendorExtensions.x-setter-extra-annotation}}  {{{vendorExtensions.x-setter-extra-annotation}}}
+{{/vendorExtensions.x-setter-extra-annotation}}{{#jackson}}{{^vendorExtensions.x-is-jackson-optional-nullable}}{{> jackson_annotations}}{{/vendorExtensions.x-is-jackson-optional-nullable}}{{/jackson}}  public void {{setter}}({{>nullableArgumentWithEnum}} {{name}}) {
+    super.{{assignmentMethod}}({{name}});
+  }
+
+  {{/isReadOnly}}
+{{/property}}
+{{/propertyAssignments}}
 {{#fluentOverrides}}
   {{^isReadOnly}}
   {{#deprecated}}

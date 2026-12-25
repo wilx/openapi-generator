@@ -4657,6 +4657,37 @@ public class JavaClientCodegenTest {
     }
 
     @Test(dataProvider = "allOfClientLibraries")
+    public void testNarrowedObjectTypeSafety(String library) throws IOException {
+        Map<String, File> files = generateNarrowedObjectModels(library);
+        JavaFileAssert.assertThat(files.get("IssueCustomField.java"))
+                .fileContains("private TValue value;", "protected final void assignValue")
+                .hasNoMethod("setValue").hasNoMethod("value");
+        JavaFileAssert.assertThat(files.get("ActivityItem.java"))
+                .fileDoesNotContain("protected final void assign");
+        JavaFileAssert.assertThat(files.get("LinkedIssueCustomField.java"))
+                .fileContains("IssueCustomField<?> getSource()", "List<ActivityItem<?, ?, ?>> getActivities()");
+
+        Path output = compileAllOfModels(files, library, "import org.openapitools.client.model.*;\n"
+                + "class ModelUsage {\n"
+                + "  void check(User user, IssueWorkItem item, WorkItemAuthorActivityItem activity) {\n"
+                + "    DatabaseSingleValueIssueCustomField<User> middle = new SingleUserIssueCustomField().value(user);\n"
+                + "    IssueCustomField<User> parent = middle;\n"
+                + "    User current = parent.getValue();\n"
+                + "    ActivityItem<User, User, IssueWorkItem> change = activity;\n"
+                + "    User author = change.getAdded();\n"
+                + "    IssueWorkItem target = change.getTarget();\n"
+                + "    LinkedIssueCustomField linked = new LinkedIssueCustomField().value(item).assignValue(item);\n"
+                + "    IssueCustomField<IssueWorkItem> sibling = linked.source(parent).addActivitiesItem(change);\n"
+                + "    IssueWorkItem other = sibling.getValue();\n"
+                + "  }\n"
+                + "}\n");
+        assertIncompatibleModelUsage(output,
+                "void set(SingleUserIssueCustomField child, IssueWorkItem item) { child.setValue(item); }", "User");
+        assertIncompatibleModelUsage(output,
+                "void set(IssueCustomField<User> parent, User user) { parent.setValue(user); }", "setValue");
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
     public void testNarrowedObjectJsonRoundTrip(String library) throws Exception {
         Path output = compileAllOfModels(generateNarrowedObjectModels(library), library, null);
         try (URLClassLoader loader = new URLClassLoader(new URL[]{output.toUri().toURL()}, getClass().getClassLoader())) {

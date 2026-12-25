@@ -21,6 +21,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WorkItemAuthorActivityItem'
+  /linked-field:
+    get:
+      operationId: getLinkedField
+      responses:
+        "200":
+          description: A field linked to another field and its activities
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LinkedIssueCustomField'
 components:
   schemas:
     User:
@@ -44,13 +54,25 @@ components:
         - $ref: '#/components/schemas/IssueCustomField'
         - type: object
           properties:
-            value: { type: object, readOnly: true }
+            value: { type: object, readOnly: true, description: The single value of this field }
     SingleUserIssueCustomField:
       allOf:
         - $ref: '#/components/schemas/DatabaseSingleValueIssueCustomField'
         - type: object
           properties:
             value: { $ref: '#/components/schemas/User' }
+    LinkedIssueCustomField:
+      allOf:
+        - $ref: '#/components/schemas/IssueCustomField'
+        - type: object
+          properties:
+            value: { $ref: '#/components/schemas/IssueWorkItem' }
+            # The fluent method must not collide with the parent's protected assignment method.
+            assignValue: { $ref: '#/components/schemas/IssueWorkItem' }
+            source: { $ref: '#/components/schemas/IssueCustomField' }
+            activities:
+              type: array
+              items: { $ref: '#/components/schemas/ActivityItem' }
     ActivityItem:
       type: object
       required: [kind]

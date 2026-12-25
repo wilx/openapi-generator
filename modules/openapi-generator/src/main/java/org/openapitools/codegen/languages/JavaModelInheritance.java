@@ -32,6 +32,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.StringJoiner;
 import java.util.TreeMap;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -40,19 +41,38 @@ import static org.openapitools.codegen.languages.JavaClientCodegen.rendersAsPojo
 
 /**
  * Render a single field for equivalent allOf properties. When a subclass narrows
- * a model reference or a collection's item type, bind a type parameter on the
- * ancestor that declares the field.
+ * a free-form object, model reference or collection's item type, bind a type
+ * parameter on the ancestor that declares the field.
  */
 final class JavaModelInheritance {
     // Match a model type on its own or inside a container, leaving already bound types alone.
     private static final Pattern TYPE_NAME = Pattern.compile("(?<!\\p{javaJavaIdentifierPart})\\p{javaJavaIdentifierPart}++(?=>|$)");
     private final Map<String, String> wildcards = new HashMap<>();
 
+    private static final class TypeParameter {
+        final CodegenProperty property;
+        final String bound;
+        String assignmentMethod;
+
+        TypeParameter(CodegenProperty property) {
+            this.property = property;
+            // Free-form objects have no more specific Java bound than Object.
+            this.bound = modelType(property);
+        }
+
+        boolean hasModelBound() {
+            return bound != null && !property.isContainer;
+        }
+    }
+
     void configure(Map<String, CodegenModel> models, JavaClientCodegen codegen) {
         wildcards.clear();
         // Discover the whole hierarchy first. A sibling may specialize a different
         // property, and a class between two declarations must pass the parameter on.
-        Map<String, Map<String, CodegenProperty>> bounds = new HashMap<>();
+        Map<String, Map<String, TypeParameter>> bounds = new HashMap<>();
+        Map<String, String> assignmentMethods = new HashMap<>();
+        Set<String> methodNames = models.values().stream().flatMap(m -> m.vars.stream())
+                .map(p -> p.name).collect(Collectors.toSet());
         for (CodegenModel model : models.values()) {
             if (model.parentModel == null || !rendersAsPojo(model)) {
                 continue;
@@ -65,10 +85,17 @@ final class JavaModelInheritance {
                 CodegenModel subtype = models.get(type);
                 for (CodegenModel parent = model.parentModel; parent != null && rendersAsPojo(parent); parent = parent.parentModel) {
                     CodegenProperty inherited = findProperty(parent.allVars, property.baseName);
-                    if (!canSpecialize(property, inherited) || !isSubtype(subtype, modelType(inherited))) {
+                    if (!narrows(property, inherited, subtype)) {
                         break;
                     }
-                    bounds.computeIfAbsent(parent.classname, k -> new TreeMap<>()).put(property.baseName, inherited);
+                    TypeParameter parameter = bounds.computeIfAbsent(parent.classname, k -> new TreeMap<>())
+                            .computeIfAbsent(property.baseName, k -> new TypeParameter(inherited));
+                    if (isFreeFormObject(inherited) && inherited.isReadOnly && !property.isReadOnly) {
+                        // Pass the same method name through intermediate classes. Reserve fluent
+                        // property names too, including those declared only on descendants.
+                        parameter.assignmentMethod = assignmentMethods.computeIfAbsent(property.baseName,
+                                k -> uniqueName("assign" + property.nameInPascalCase, methodNames::add));
+                    }
                 }
             }
         }
@@ -77,10 +104,10 @@ final class JavaModelInheritance {
         // where the referenced model's bound may not be imported.
         bounds.forEach((name, properties) -> {
             StringJoiner arguments = new StringJoiner(", ", "<", ">");
-            for (CodegenProperty property : properties.values()) {
-                if (!property.isContainer && codegen.isLibrary(JavaClientCodegen.NATIVE)) {
-                    String bound = codegen.toModelImport(property.dataType);
-                    Map<String, CodegenProperty> nested = bounds.get(property.dataType);
+            for (TypeParameter parameter : properties.values()) {
+                if (parameter.hasModelBound() && codegen.isLibrary(JavaClientCodegen.NATIVE)) {
+                    String bound = codegen.toModelImport(parameter.bound);
+                    Map<String, TypeParameter> nested = bounds.get(parameter.bound);
                     arguments.add("? extends " + bound + (nested == null ? "" : unbounded(nested.size())));
                 } else {
                     arguments.add("?");
@@ -92,8 +119,8 @@ final class JavaModelInheritance {
             if (!rendersAsPojo(model)) {
                 continue;
             }
-            Map<String, CodegenProperty> own = bounds.getOrDefault(model.classname, Collections.emptyMap());
-            Map<String, CodegenProperty> inherited = bounds.getOrDefault(model.parent, Collections.emptyMap());
+            Map<String, TypeParameter> own = bounds.getOrDefault(model.classname, Collections.emptyMap());
+            Map<String, TypeParameter> inherited = bounds.getOrDefault(model.parent, Collections.emptyMap());
             Set<String> inheritedFields = new HashSet<>();
             for (CodegenProperty property : model.vars) {
                 if (inheritsField(model, property)) {
@@ -111,6 +138,14 @@ final class JavaModelInheritance {
         return "<" + String.join(", ", Collections.nCopies(count, "?")) + ">";
     }
 
+    private static String uniqueName(String name, Predicate<String> reserve) {
+        String candidate = name;
+        for (int i = 2; !reserve.test(candidate); i++) {
+            candidate = name + i;
+        }
+        return candidate;
+    }
+
     private static boolean inheritsField(CodegenModel model, CodegenProperty property) {
         // Only the nearest declaration matters. An intermediate class can introduce
         // the property, change its contract, or just pass it on to its descendants.
@@ -120,7 +155,8 @@ final class JavaModelInheritance {
                 // jsonSchema includes constraints and extensions, but requiredness
                 // belongs to the enclosing schema and Java types can be remapped.
                 return property.jsonSchema != null && property.jsonSchema.equals(inherited.jsonSchema)
-                        && sameContract(property, inherited)
+                        && property.isReadOnly == inherited.isReadOnly
+                        && sameContractExceptReadOnly(property, inherited)
                         && Objects.equals(property.datatypeWithEnum, inherited.datatypeWithEnum);
             }
         }
@@ -132,9 +168,8 @@ final class JavaModelInheritance {
         return wildcards.containsKey(type.dataType);
     }
 
-    private static boolean sameContract(CodegenProperty property, CodegenProperty inherited) {
+    private static boolean sameContractExceptReadOnly(CodegenProperty property, CodegenProperty inherited) {
         return property.required == inherited.required
-                && property.isReadOnly == inherited.isReadOnly
                 && property.isWriteOnly == inherited.isWriteOnly
                 && property.isNullable == inherited.isNullable
                 && property.isDiscriminator == inherited.isDiscriminator
@@ -154,9 +189,29 @@ final class JavaModelInheritance {
         return property.isModel && !property.isContainer && !property.isDiscriminator ? property.dataType : null;
     }
 
-    private static boolean canSpecialize(CodegenProperty property, CodegenProperty inherited) {
-        return modelType(inherited) != null && property.isContainer == inherited.isContainer
-                && (property.isContainer ? property.containerType.equals(inherited.containerType) : sameContract(property, inherited));
+    private static boolean isFreeFormObject(CodegenProperty property) {
+        return property.isFreeFormObject && !property.isAnyType && !property.isContainer
+                && !property.isDiscriminator && "Object".equals(property.dataType);
+    }
+
+    private static boolean narrows(CodegenProperty property, CodegenProperty inherited, CodegenModel subtype) {
+        if (inherited == null || subtype == null || property.isContainer != inherited.isContainer) {
+            return false;
+        }
+        String bound = modelType(inherited);
+        if (property.isContainer) {
+            return bound != null && property.containerType.equals(inherited.containerType) && isSubtype(subtype, bound);
+        }
+        if (!sameContractExceptReadOnly(property, inherited)) {
+            return false;
+        }
+        if (isFreeFormObject(inherited)) {
+            // Only a concrete model can refine a free-form object here. A child may
+            // introduce a setter, but cannot take away a public one from its parent.
+            return property.isModel && rendersAsPojo(subtype) && !subtype.isAlias && !subtype.isArray && !subtype.isMap
+                    && (inherited.isReadOnly || !property.isReadOnly);
+        }
+        return bound != null && property.isReadOnly == inherited.isReadOnly && isSubtype(subtype, bound);
     }
 
     private static CodegenProperty findProperty(List<CodegenProperty> properties, String baseName) {
@@ -177,8 +232,8 @@ final class JavaModelInheritance {
         return false;
     }
 
-    private void configureModel(CodegenModel model, Map<String, CodegenProperty> own,
-                                Map<String, CodegenProperty> inherited, Set<String> inheritedFields,
+    private void configureModel(CodegenModel model, Map<String, TypeParameter> own,
+                                Map<String, TypeParameter> inherited, Set<String> inheritedFields,
                                 Map<String, CodegenModel> models) {
         // Scope the substitutions to the POJO template. Docs, validation and other
         // consumers of the schema still need the concrete properties and item names.
@@ -188,29 +243,37 @@ final class JavaModelInheritance {
         if (!own.isEmpty()) {
             StringJoiner declarations = new StringJoiner(", ", "<", ">");
             Set<String> used = new HashSet<>(model.imports);
-            for (CodegenProperty property : own.values()) {
-                String name = "T" + property.nameInPascalCase;
-                String parameter = name;
-                for (int i = 2; models.containsKey(parameter) || !used.add(parameter); i++) {
-                    parameter = name + i;
-                }
+            for (TypeParameter typeParameter : own.values()) {
+                CodegenProperty property = typeParameter.property;
+                String parameter = uniqueName("T" + property.nameInPascalCase, n -> !models.containsKey(n) && used.add(n));
                 parameters.put(property.baseName, parameter);
-                declarations.add(parameter + " extends " + parameterize(modelType(property)));
+                declarations.add(typeParameter.bound == null ? parameter
+                        : parameter + " extends " + parameterize(typeParameter.bound));
             }
             pojo.put("typeParameters", declarations.toString());
             pojo.put("typeArguments", "<" + String.join(", ", parameters.values()) + ">");
             pojo.put("typeWildcards", unbounded(own.size()));
-            pojo.put("hasModelTypeParameter", own.values().stream().anyMatch(p -> !p.isContainer));
+            pojo.put("hasModelTypeParameter", own.values().stream().anyMatch(TypeParameter::hasModelBound));
         }
 
         if (!inherited.isEmpty()) {
             StringJoiner arguments = new StringJoiner(", ", "<", ">");
-            for (CodegenProperty bound : inherited.values()) {
+            for (TypeParameter typeParameter : inherited.values()) {
+                CodegenProperty bound = typeParameter.property;
+                TypeParameter forwarded = own.get(bound.baseName);
+                // An intermediate schema may repeat the free-form property with a
+                // different description. It forwards the parameter and owns no field.
+                if (typeParameter.bound == null && forwarded != null && forwarded.bound == null
+                        && sameContractExceptReadOnly(forwarded.property, bound)) {
+                    arguments.add(parameters.get(bound.baseName));
+                    inheritedFields.add(bound.baseName);
+                    continue;
+                }
                 CodegenProperty property = findProperty(model.allVars, bound.baseName);
-                String argument = modelType(bound);
+                String argument = typeParameter.bound == null ? "Object" : typeParameter.bound;
                 String type = modelType(property);
-                if (type != null && canSpecialize(property, bound)
-                        && ((property.isContainer && argument.equals(type)) || isSubtype(models.get(type), argument))) {
+                if (type != null && (narrows(property, bound, models.get(type))
+                        || (bound.isContainer && bound.containerType.equals(property.containerType) && argument.equals(type)))) {
                     argument = type;
                     inheritedFields.add(property.baseName);
                 }
@@ -221,17 +284,32 @@ final class JavaModelInheritance {
 
         List<CodegenProperty> fields = new ArrayList<>();
         List<CodegenProperty> overrides = new ArrayList<>();
+        List<Map<String, Object>> assignments = new ArrayList<>();
         for (CodegenProperty property : model.vars) {
             CodegenProperty typed = substitute(property, parameters);
+            TypeParameter parameter;
             if (inheritedFields.contains(property.baseName)) {
-                overrides.add(typed);
+                if (property.isReadOnly) {
+                    continue;
+                }
+                parameter = inherited.get(property.baseName);
+                if (parameter == null || parameter.assignmentMethod == null) {
+                    overrides.add(typed);
+                }
             } else {
                 fields.add(typed);
+                parameter = own.get(property.baseName);
+            }
+            // The declaring class supplies the protected method. Only writable
+            // refinements supply public setters and fluent methods that call it.
+            if (parameter != null && parameter.assignmentMethod != null) {
+                assignments.add(Map.of("property", typed, "assignmentMethod", parameter.assignmentMethod));
             }
         }
         pojo.put("vars", fields);
         pojo.put("hasVars", !fields.isEmpty());
         pojo.put("fluentOverrides", overrides);
+        pojo.put("propertyAssignments", assignments);
         pojo.put("readOnlyVars", model.readOnlyVars.stream()
                 .map(p -> substitute(p, parameters)).collect(Collectors.toList()));
         pojo.put("allVars", model.allVars.stream()
