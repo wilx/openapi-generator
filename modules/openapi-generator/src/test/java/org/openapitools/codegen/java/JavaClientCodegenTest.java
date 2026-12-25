@@ -4341,12 +4341,58 @@ public class JavaClientCodegenTest {
     }
 
     @Test(dataProvider = "allOfClientLibraries")
+    public void testInheritedIdDeclaredOnce(String library) throws IOException {
+        Map<String, File> files = generateInheritedIdModels(library);
+        JavaFileAssert.assertThat(files.get("BaseBundle.java")).extendsClass("Bundle");
+        JavaFileAssert.assertThat(files.get("EnumBundle.java")).extendsClass("BaseBundle");
+
+        // Jackson can round-trip the ID even when each class has a separate backing field.
+        List<String> owners = new ArrayList<>();
+        for (String name : List.of("Bundle", "BaseBundle", "EnumBundle")) {
+            if (StaticJavaParser.parse(files.get(name + ".java")).getType(0).getFieldByName("id").isPresent()) {
+                owners.add(name);
+            }
+        }
+        assertThat(owners).as("classes declaring id").containsExactly("Bundle");
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
+    public void testInheritedIdJsonRoundTrip(String library) throws Exception {
+        Path output = compileAllOfModels(generateInheritedIdModels(library), library, null);
+        try (URLClassLoader loader = new URLClassLoader(new URL[]{output.toUri().toURL()}, getClass().getClassLoader())) {
+            Class<?> type = loader.loadClass("org.openapitools.client.model.EnumBundle");
+            Object original = type.getConstructor(String.class, Boolean.class, String.class).newInstance("B-1", true, "EnumBundle");
+            type.getMethod("setLabel", String.class).invoke(original, "Priority");
+            type.getMethod("setTag", String.class).invoke(original, "urgent");
+
+            String json;
+            Object restored;
+            if (OKHTTP_GSON.equals(library)) {
+                json = (String) type.getMethod("toJson").invoke(original);
+                restored = type.getMethod("fromJson", String.class).invoke(null, json);
+            } else {
+                ObjectMapper mapper = new ObjectMapper();
+                json = mapper.writeValueAsString(original);
+                restored = mapper.readValue(json, type);
+            }
+            assertThat(json).containsOnlyOnce("\"id\"");
+            assertThat(type.getMethod("getId").invoke(restored)).isEqualTo("B-1");
+            assertThat(restored).isEqualTo(original);
+        }
+    }
+
+    private static Map<String, File> generateInheritedIdModels(String library) {
+        return generateFromContract("src/test/resources/3_0/java/allof-inherited-id.yaml",
+                library, Map.of(SUPPORT_URL_QUERY, false), configurator -> configurator.addGlobalProperty(MODELS, ""));
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
     public void testNarrowedCollectionInAllOfCompiles(String library) throws IOException {
         Map<String, File> files = generateFromContract("src/test/resources/3_0/java/allof-narrowed-collection.yaml",
                 library, Map.of(SUPPORT_URL_QUERY, false), configurator -> configurator.addGlobalProperty(MODELS, ""));
 
         // Inheriting only the parent's List<BundleElement> would lose the narrower item type.
-        compileCollectionModels(files, library, "import org.openapitools.client.model.*;\n"
+        compileAllOfModels(files, library, "import org.openapitools.client.model.*;\n"
                 + "class BundleUsage {\n"
                 + "  EnumBundleElement first(EnumBundle bundle, java.util.List<EnumBundleElement> values) {\n"
                 + "    bundle.setValues(values);\n"
@@ -4372,7 +4418,7 @@ public class JavaClientCodegenTest {
                 library, Map.of(SUPPORT_URL_QUERY, false, JavaClientCodegen.OPENAPI_NULLABLE, false),
                 configurator -> configurator.addGlobalProperty(MODELS, ""));
 
-        Path output = compileCollectionModels(files, library, "import org.openapitools.client.model.*;\n"
+        Path output = compileAllOfModels(files, library, "import org.openapitools.client.model.*;\n"
                 + "import java.util.*;\n"
                 + "class BundleUsage {\n"
                 + "  void check(BlueItem item) {\n"
@@ -4419,7 +4465,7 @@ public class JavaClientCodegenTest {
         }
     }
 
-    private static Path compileCollectionModels(Map<String, File> files, String library, String usage) throws IOException {
+    private static Path compileAllOfModels(Map<String, File> files, String library, String usage) throws IOException {
         // Compile the actual model hierarchy without the HTTP client or a nested Maven build.
         Path output = newTempFolder();
         Path classes = Files.createDirectory(output.resolve("classes"));
@@ -4440,7 +4486,9 @@ public class JavaClientCodegenTest {
                 + "  public static void registerDiscriminator(Class<?> type, String property, java.util.Map<String, Class<?>> mappings) {}\n"
                 + "}\n").toString());
 
-        args.add(Files.writeString(output.resolve("BundleUsage.java"), usage).toString());
+        if (usage != null) {
+            args.add(Files.writeString(output.resolve("BundleUsage.java"), usage).toString());
+        }
         ByteArrayOutputStream diagnostics = new ByteArrayOutputStream();
         int result = ToolProvider.getSystemJavaCompiler().run(null, diagnostics, diagnostics, args.toArray(new String[0]));
         Assert.assertEquals(result, 0, library + "\n" + diagnostics.toString(StandardCharsets.UTF_8));

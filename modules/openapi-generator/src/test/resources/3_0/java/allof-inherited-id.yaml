@@ -1,0 +1,40 @@
+openapi: 3.0.1
+info: { title: Identical read-only IDs in allOf, version: "1" }
+paths:
+  /bundle:
+    get:
+      operationId: getBundle
+      responses:
+        "200":
+          description: A bundle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnumBundle'
+components:
+  schemas:
+    Bundle:
+      type: object
+      required: [$type]
+      discriminator:
+        propertyName: $type
+        mapping:
+          EnumBundle: '#/components/schemas/EnumBundle'
+      properties:
+        id: { type: string, readOnly: true }
+        isUpdateable: { type: boolean, readOnly: true }
+        $type: { type: string, readOnly: true }
+    BaseBundle:
+      allOf:
+        - $ref: '#/components/schemas/Bundle'
+        - type: object
+          properties:
+            id: { type: string, readOnly: true }
+            label: { type: string }
+    EnumBundle:
+      allOf:
+        - $ref: '#/components/schemas/BaseBundle'
+        - type: object
+          properties:
+            id: { type: string, readOnly: true }
+            tag: { type: string }
