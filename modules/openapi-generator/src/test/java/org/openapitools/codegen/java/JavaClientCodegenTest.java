@@ -4293,11 +4293,11 @@ public class JavaClientCodegenTest {
     }
 
     @DataProvider
-    public Object[] inheritedReadOnlyLibraries() {
+    public Object[] allOfClientLibraries() {
         return new Object[]{OKHTTP_GSON, NATIVE};
     }
 
-    @Test(dataProvider = "inheritedReadOnlyLibraries")
+    @Test(dataProvider = "allOfClientLibraries")
     public void testInheritedReadOnlyProperty(String library) {
         Map<String, File> files = generateFromContract("src/test/resources/3_0/java/issue_19537.yaml", library,
                 Map.of(JavaClientCodegen.USE_JAKARTA_EE, NATIVE.equals(library)),
@@ -4314,7 +4314,7 @@ public class JavaClientCodegenTest {
                 () -> child.hasNoMethod("targetMember"));
     }
 
-    @Test(dataProvider = "inheritedReadOnlyLibraries")
+    @Test(dataProvider = "allOfClientLibraries")
     public void testMultilevelReadOnlyConstructor(String library) {
         Map<String, File> files = generateFromContract("src/test/resources/3_0/java/issue_19537_multilevel.yaml", library,
                 Map.of(JavaClientCodegen.USE_JAKARTA_EE, NATIVE.equals(library)),
@@ -4338,6 +4338,42 @@ public class JavaClientCodegenTest {
             change.bodyContainsLines("this.category = this.getClass().getSimpleName();");
             constructor.bodyContainsLines("this.detail = detail;");
         }
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
+    public void testNarrowedCollectionInAllOfCompiles(String library) throws IOException {
+        Map<String, File> files = generateFromContract("src/test/resources/3_0/java/allof-narrowed-collection.yaml",
+                library, Map.of(SUPPORT_URL_QUERY, false), configurator -> configurator.addGlobalProperty(MODELS, ""));
+
+        // Compile the actual model hierarchy without the HTTP client or a nested Maven build.
+        Path output = newTempFolder();
+        List<String> args = new ArrayList<>(List.of("-proc:none", "-classpath", System.getProperty("java.class.path"),
+                "-d", output.toString()));
+        for (String name : List.of("BaseBundle.java", "EnumBundle.java", "BundleElement.java", "EnumBundleElement.java")) {
+            // javax.annotation.Generated is not on the test classpath.
+            String source = readGenerated(files, name).replaceAll("(?m)^@javax\\.annotation\\.Generated\\([^\\n]*\\)\\R", "");
+            args.add(Files.writeString(output.resolve(name), source).toString());
+        }
+        args.add(Files.writeString(output.resolve("JSON.java"),
+                "package org.openapitools.client;\n"
+                + "public class JSON {\n"
+                + "  public static com.google.gson.Gson getGson() { return new com.google.gson.Gson(); }\n"
+                + "  public static void registerDiscriminator(Class<?> type, String property, java.util.Map<String, Class<?>> mappings) {}\n"
+                + "}\n").toString());
+
+        // Inheriting only the parent's List<BundleElement> would lose the narrower item type.
+        args.add(Files.writeString(output.resolve("BundleUsage.java"),
+                "import org.openapitools.client.model.*;\n"
+                + "class BundleUsage {\n"
+                + "  EnumBundleElement first(EnumBundle bundle, java.util.List<EnumBundleElement> values) {\n"
+                + "    bundle.setValues(values);\n"
+                + "    bundle.values(values);\n"
+                + "    return bundle.getValues().get(0);\n"
+                + "  }\n"
+                + "}\n").toString());
+        ByteArrayOutputStream diagnostics = new ByteArrayOutputStream();
+        int result = ToolProvider.getSystemJavaCompiler().run(null, diagnostics, diagnostics, args.toArray(new String[0]));
+        Assert.assertEquals(result, 0, library + "\n" + diagnostics.toString(StandardCharsets.UTF_8));
     }
 
     @Test

@@ -1,0 +1,50 @@
+openapi: 3.0.1
+info: { title: Narrowing array items, version: "1" }
+paths:
+  /bundle:
+    get:
+      operationId: getBundle
+      responses:
+        "200":
+          description: A bundle of enum elements
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnumBundle'
+components:
+  schemas:
+    BundleElement:
+      type: object
+      required: [kind]
+      discriminator:
+        propertyName: kind
+      properties:
+        kind: { type: string }
+    EnumBundleElement:
+      allOf:
+        - $ref: '#/components/schemas/BundleElement'
+        - type: object
+          required: [code]
+          properties:
+            code: { type: string }
+    BaseBundle:
+      type: object
+      required: [kind]
+      discriminator:
+        propertyName: kind
+      properties:
+        kind: { type: string }
+        values:
+          type: array
+          items:
+            $ref: '#/components/schemas/BundleElement'
+    EnumBundle:
+      allOf:
+        - $ref: '#/components/schemas/BaseBundle'
+        - type: object
+          properties:
+            label: { type: string }
+            values:
+              type: array
+              items:
+                $ref: '#/components/schemas/EnumBundleElement'
