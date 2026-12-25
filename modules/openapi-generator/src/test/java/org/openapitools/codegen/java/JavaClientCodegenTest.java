@@ -4365,20 +4365,76 @@ public class JavaClientCodegenTest {
             type.getMethod("setLabel", String.class).invoke(original, "Priority");
             type.getMethod("setTag", String.class).invoke(original, "urgent");
 
-            String json;
-            Object restored;
-            if (OKHTTP_GSON.equals(library)) {
-                json = (String) type.getMethod("toJson").invoke(original);
-                restored = type.getMethod("fromJson", String.class).invoke(null, json);
-            } else {
-                ObjectMapper mapper = new ObjectMapper();
-                json = mapper.writeValueAsString(original);
-                restored = mapper.readValue(json, type);
-            }
-            assertThat(json).containsOnlyOnce("\"id\"");
-            assertThat(type.getMethod("getId").invoke(restored)).isEqualTo("B-1");
-            assertThat(restored).isEqualTo(original);
+            assertAllOfRoundTrip(library, original, "B-1");
         }
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
+    public void testPropertiesIntroducedByIntermediateParent(String library) throws Exception {
+        Map<String, File> files = generateInheritedPropertyModels(library);
+
+        // SharedFolder repeats Entity.id across a gap, plus Folder's read-only and writable properties.
+        // Each fluent method must still return SharedFolder, even when Folder owns the field.
+        Path output = compileAllOfModels(files, library, "import org.openapitools.client.model.*;\n"
+                + "import java.util.*;\n"
+                + "public class BundleUsage {\n"
+                + "  public static SharedFolder create() {\n"
+                + "    SharedFolder folder = new FolderAlias(\"F-1\", \"FolderAlias\", 7);\n"
+                + "    return folder.label(\"Priority\").tags(new ArrayList<>()).addTagsItem(\"urgent\")\n"
+                + "        .attributes(new HashMap<>()).putAttributesItem(\"color\", \"red\");\n"
+                + "  }\n"
+                + "}\n");
+        try (URLClassLoader loader = new URLClassLoader(new URL[]{output.toUri().toURL()}, getClass().getClassLoader())) {
+            Object original = loader.loadClass("BundleUsage").getMethod("create").invoke(null);
+            Class<?> type = original.getClass();
+            for (Class<?> child : List.of(type, type.getSuperclass())) {
+                assertThat(child.getDeclaredFields()).extracting(field -> field.getName())
+                        .doesNotContain("id", "rank", "label", "tags", "attributes");
+            }
+            assertThat(type.getMethod("getRank").getDeclaringClass().getSimpleName()).isEqualTo("Folder");
+            assertThat(original.toString()).containsOnlyOnce("id: ").containsOnlyOnce("rank: ");
+            if (OKHTTP_GSON.equals(library)) {
+                // FolderAlias has no local properties, but its validator must accept every inherited key.
+                assertThat(type.getField("openapiFields").get(null))
+                        .isEqualTo(Set.of("id", "kind", "rank", "label", "tags", "attributes"));
+            }
+            Object restored = assertAllOfRoundTrip(library, original, "F-1");
+            assertThat(type.getMethod("getRank").invoke(restored)).isEqualTo(7);
+            assertThat(type.getMethod("getLabel").invoke(restored)).isEqualTo("Priority");
+            assertThat(type.getMethod("getTags").invoke(restored)).isEqualTo(List.of("urgent"));
+            assertThat(type.getMethod("getAttributes").invoke(restored)).isEqualTo(Map.of("color", "red"));
+        }
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
+    public void testRedeclaredPropertiesWithDifferentContracts(String library) {
+        Map<String, File> files = generateInheritedPropertyModels(library);
+        JavaFileAssert.assertThat(files.get("RankedFolder.java"))
+                .fileContains("String label = \"Inbox\";")
+                .assertMethod("getRank").hasAnnotation("javax.annotation.Nonnull");
+    }
+
+    private static Map<String, File> generateInheritedPropertyModels(String library) {
+        return generateFromContract("src/test/resources/3_0/java/allof-inherited-properties.yaml",
+                library, Map.of(SUPPORT_URL_QUERY, false), configurator -> configurator.addGlobalProperty(MODELS, ""));
+    }
+
+    private static Object assertAllOfRoundTrip(String library, Object original, String expectedId) throws Exception {
+        Class<?> type = original.getClass();
+        String json;
+        Object restored;
+        if (OKHTTP_GSON.equals(library)) {
+            json = (String) type.getMethod("toJson").invoke(original);
+            restored = type.getMethod("fromJson", String.class).invoke(null, json);
+        } else {
+            ObjectMapper mapper = new ObjectMapper();
+            json = mapper.writeValueAsString(original);
+            restored = mapper.readValue(json, type);
+        }
+        assertThat(json).containsOnlyOnce("\"id\"");
+        assertThat(type.getMethod("getId").invoke(restored)).isEqualTo(expectedId);
+        assertThat(restored).isEqualTo(original).hasSameHashCodeAs(original);
+        return restored;
     }
 
     private static Map<String, File> generateInheritedIdModels(String library) {

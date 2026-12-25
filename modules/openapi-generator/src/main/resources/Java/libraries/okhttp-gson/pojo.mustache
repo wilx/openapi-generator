@@ -190,7 +190,7 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
   {{/isReadOnly}}
 
   {{/vars}}
-{{>narrowed_collection_overrides}}
+{{>inherited_fluent_overrides}}
 {{>libraries/okhttp-gson/additional_properties}}
 
 
@@ -328,12 +328,14 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
 
   static {
     // a set of all properties/fields (JSON key names)
-    {{#model.hasVars}}
-    openapiFields = new HashSet<String>(Arrays.asList({{#allVars}}"{{baseName}}"{{^-last}}, {{/-last}}{{/allVars}}));
-    {{/model.hasVars}}
-    {{^model.hasVars}}
+    {{#allVars}}
+    {{#-first}}
+    openapiFields = new HashSet<String>(Arrays.asList({{#model.allVars}}"{{baseName}}"{{^-last}}, {{/-last}}{{/model.allVars}}));
+    {{/-first}}
+    {{/allVars}}
+    {{^allVars}}
     openapiFields = new HashSet<String>(0);
-    {{/model.hasVars}}
+    {{/allVars}}
 
     // a set of required properties/fields (JSON key names)
     {{#hasRequired}}

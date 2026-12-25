@@ -193,7 +193,7 @@ public class JavaClientCodegen extends AbstractJavaCodegen
     protected boolean webclientBlockingOperations = false;
     /** Classnames of the variants of a tagged oneOf interface; they stay classes under useRecords. */
     private final Set<String> taggedOneOfVariants = new HashSet<>();
-    private final JavaNarrowedCollections narrowedCollections = new JavaNarrowedCollections();
+    private final JavaModelInheritance modelInheritance = new JavaModelInheritance();
     @Setter protected boolean generateClientAsBean = false;
     @Setter protected boolean useEnumCaseInsensitive = false;
 
@@ -1164,7 +1164,7 @@ public class JavaClientCodegen extends AbstractJavaCodegen
         super.postProcessOperationsWithModels(objs, allModels);
 
         if ((isLibrary(OKHTTP_GSON) || isLibrary(NATIVE)) && objs.getOperations() != null) {
-            narrowedCollections.configureOperations(objs.getOperations().getOperation());
+            modelInheritance.configureOperations(objs.getOperations().getOperation());
         }
 
         if (isLibrary(FEIGN) && jackson && objs.getOperations() != null) {
@@ -1628,7 +1628,7 @@ public class JavaClientCodegen extends AbstractJavaCodegen
         objs = super.postProcessAllModels(objs);
         if (isLibrary(OKHTTP_GSON) || isLibrary(NATIVE)) {
             Map<String, CodegenModel> models = getAllModels(objs);
-            narrowedCollections.configure(models);
+            modelInheritance.configure(models);
             for (CodegenModel model : models.values()) {
                 configureReadOnlyConstructor(model);
             }

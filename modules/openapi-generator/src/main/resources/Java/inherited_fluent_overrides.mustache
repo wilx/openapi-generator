@@ -1,16 +1,29 @@
-{{#collectionOverrides}}
+{{#fluentOverrides}}
   {{^isReadOnly}}
+  {{#deprecated}}
+  @Deprecated
+  {{/deprecated}}
   @Override
   public {{classname}}{{{typeArguments}}} {{name}}({{>nullableArgumentWithEnum}} {{name}}) {
     super.{{name}}({{name}});
     return this;
   }
 
+  {{#isArray}}
   @Override
   public {{classname}}{{{typeArguments}}} add{{nameInPascalCase}}Item({{{items.datatypeWithEnum}}} {{name}}Item) {
     super.add{{nameInPascalCase}}Item({{name}}Item);
     return this;
   }
 
+  {{/isArray}}
+  {{#isMap}}
+  @Override
+  public {{classname}}{{{typeArguments}}} put{{nameInPascalCase}}Item(String key, {{{items.datatypeWithEnum}}} {{name}}Item) {
+    super.put{{nameInPascalCase}}Item(key, {{name}}Item);
+    return this;
+  }
+
+  {{/isMap}}
   {{/isReadOnly}}
-{{/collectionOverrides}}
+{{/fluentOverrides}}

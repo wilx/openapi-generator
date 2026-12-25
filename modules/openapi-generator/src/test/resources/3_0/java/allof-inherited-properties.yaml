@@ -1,0 +1,44 @@
+openapi: 3.0.1
+info: { title: Properties introduced below the root of an allOf hierarchy, version: "1" }
+paths: {}
+components:
+  schemas:
+    Entity:
+      type: object
+      required: [kind]
+      discriminator:
+        propertyName: kind
+      properties:
+        id: { type: string, readOnly: true }
+        kind: { type: string, readOnly: true }
+    Folder:
+      allOf:
+        - $ref: '#/components/schemas/Entity'
+        - type: object
+          properties:
+            rank: { type: integer, readOnly: true }
+            label: { type: string }
+            tags: { type: array, items: { type: string } }
+            attributes: { type: object, additionalProperties: { type: string } }
+    SharedFolder:
+      allOf:
+        - $ref: '#/components/schemas/Folder'
+        - type: object
+          properties:
+            id: { type: string, readOnly: true }
+            rank: { type: integer, readOnly: true }
+            label: { type: string }
+            tags: { type: array, items: { type: string } }
+            attributes: { type: object, additionalProperties: { type: string } }
+    FolderAlias:
+      allOf:
+        - $ref: '#/components/schemas/SharedFolder'
+        - type: object
+    RankedFolder:
+      allOf:
+        - $ref: '#/components/schemas/Folder'
+        - type: object
+          required: [rank]
+          properties:
+            rank: { type: integer, readOnly: true }
+            label: { type: string, default: Inbox }

@@ -39,10 +39,10 @@ import java.util.stream.Collectors;
 import static org.openapitools.codegen.languages.JavaClientCodegen.rendersAsPojo;
 
 /**
- * Java collections are invariant. If a subclass narrows the item type, declare the
- * collection once on a generic ancestor and bind its type parameter in each subclass.
+ * Render a single field for equivalent allOf properties. For collections with a
+ * narrower item type, bind a type parameter on the ancestor that declares the field.
  */
-final class JavaNarrowedCollections {
+final class JavaModelInheritance {
     // Match a model type on its own or inside a container, leaving already bound types alone.
     private static final Pattern TYPE_NAME = Pattern.compile("(?<!\\p{javaJavaIdentifierPart})\\p{javaJavaIdentifierPart}++(?=>|$)");
     private final Map<String, String> wildcards = new HashMap<>();
@@ -62,7 +62,7 @@ final class JavaNarrowedCollections {
                 }
                 CodegenModel item = models.get(property.items.dataType);
                 for (CodegenModel parent = model.parentModel; parent != null && rendersAsPojo(parent); parent = parent.parentModel) {
-                    CodegenProperty inherited = findProperty(parent, property.baseName);
+                    CodegenProperty inherited = findProperty(parent.allVars, property.baseName);
                     if (!isModelCollection(inherited) || !property.containerType.equals(inherited.containerType)
                             || !isSubtype(item, inherited.items.dataType)) {
                         break;
@@ -71,20 +71,47 @@ final class JavaNarrowedCollections {
                 }
             }
         }
-        if (bounds.isEmpty()) {
-            return;
-        }
-
         bounds.forEach((name, properties) -> wildcards.put(name,
                 "<" + String.join(", ", Collections.nCopies(properties.size(), "?")) + ">"));
         for (CodegenModel model : models.values()) {
+            if (!rendersAsPojo(model)) {
+                continue;
+            }
             Map<String, CodegenProperty> own = bounds.getOrDefault(model.classname, Collections.emptyMap());
             Map<String, CodegenProperty> inherited = bounds.getOrDefault(model.parent, Collections.emptyMap());
-            if (rendersAsPojo(model) && (!own.isEmpty() || !inherited.isEmpty()
-                    || model.allVars.stream().anyMatch(this::referencesGenericModel))) {
-                configureModel(model, own, inherited, models);
+            Set<String> inheritedFields = new HashSet<>();
+            for (CodegenProperty property : model.vars) {
+                if (inheritsField(model, property)) {
+                    inheritedFields.add(property.baseName);
+                }
+            }
+            if (!inheritedFields.isEmpty() || !own.isEmpty() || !inherited.isEmpty()
+                    || (!wildcards.isEmpty() && model.allVars.stream().anyMatch(this::referencesGenericModel))) {
+                configureModel(model, own, inherited, inheritedFields, models);
             }
         }
+    }
+
+    private static boolean inheritsField(CodegenModel model, CodegenProperty property) {
+        // Only the nearest declaration matters. An intermediate class can introduce
+        // the property, change its contract, or just pass it on to its descendants.
+        for (CodegenModel parent = model.parentModel; parent != null && rendersAsPojo(parent); parent = parent.parentModel) {
+            CodegenProperty inherited = findProperty(parent.vars, property.baseName);
+            if (inherited != null) {
+                // jsonSchema includes constraints and extensions, but requiredness
+                // belongs to the enclosing schema and Java types can be remapped.
+                return property.jsonSchema != null && property.jsonSchema.equals(inherited.jsonSchema)
+                        && property.required == inherited.required
+                        && property.isReadOnly == inherited.isReadOnly
+                        && property.isWriteOnly == inherited.isWriteOnly
+                        && property.isNullable == inherited.isNullable
+                        && property.isDiscriminator == inherited.isDiscriminator
+                        && Objects.equals(property.name, inherited.name)
+                        && Objects.equals(property.datatypeWithEnum, inherited.datatypeWithEnum)
+                        && Objects.equals(property.defaultValue, inherited.defaultValue);
+            }
+        }
+        return false;
     }
 
     private boolean referencesGenericModel(CodegenProperty property) {
@@ -97,8 +124,8 @@ final class JavaNarrowedCollections {
                 && ("array".equals(property.containerType) || "set".equals(property.containerType));
     }
 
-    private static CodegenProperty findProperty(CodegenModel model, String baseName) {
-        for (CodegenProperty property : model.allVars) {
+    private static CodegenProperty findProperty(List<CodegenProperty> properties, String baseName) {
+        for (CodegenProperty property : properties) {
             if (baseName.equals(property.baseName)) {
                 return property;
             }
@@ -116,11 +143,12 @@ final class JavaNarrowedCollections {
     }
 
     private void configureModel(CodegenModel model, Map<String, CodegenProperty> own,
-                                Map<String, CodegenProperty> inherited, Map<String, CodegenModel> models) {
+                                Map<String, CodegenProperty> inherited, Set<String> inheritedFields,
+                                Map<String, CodegenModel> models) {
         // Scope the substitutions to the POJO template. Docs, validation and other
         // consumers of the schema still need the concrete properties and item names.
         Map<String, Object> pojo = new HashMap<>();
-        model.vendorExtensions.put("x-java-generic-model", pojo);
+        model.vendorExtensions.put("x-java-pojo", pojo);
         Map<String, String> parameters = new LinkedHashMap<>();
         if (!own.isEmpty()) {
             StringJoiner declarations = new StringJoiner(", ", "<", ">");
@@ -139,16 +167,15 @@ final class JavaNarrowedCollections {
             pojo.put("typeWildcards", wildcards.get(model.classname));
         }
 
-        Set<String> specialized = new HashSet<>();
         if (!inherited.isEmpty()) {
             StringJoiner arguments = new StringJoiner(", ", "<", ">");
             for (CodegenProperty bound : inherited.values()) {
-                CodegenProperty property = findProperty(model, bound.baseName);
+                CodegenProperty property = findProperty(model.allVars, bound.baseName);
                 String item = bound.items.dataType;
                 if (isModelCollection(property) && bound.containerType.equals(property.containerType)
                         && (item.equals(property.items.dataType) || isSubtype(models.get(property.items.dataType), item))) {
                     item = property.items.dataType;
-                    specialized.add(property.baseName);
+                    inheritedFields.add(property.baseName);
                 }
                 arguments.add(parameters.getOrDefault(bound.baseName, parameterize(item)));
             }
@@ -159,7 +186,7 @@ final class JavaNarrowedCollections {
         List<CodegenProperty> overrides = new ArrayList<>();
         for (CodegenProperty property : model.vars) {
             CodegenProperty typed = substitute(property, parameters);
-            if (specialized.contains(property.baseName)) {
+            if (inheritedFields.contains(property.baseName)) {
                 overrides.add(typed);
             } else {
                 fields.add(typed);
@@ -167,7 +194,7 @@ final class JavaNarrowedCollections {
         }
         pojo.put("vars", fields);
         pojo.put("hasVars", !fields.isEmpty());
-        pojo.put("collectionOverrides", overrides);
+        pojo.put("fluentOverrides", overrides);
         pojo.put("readOnlyVars", model.readOnlyVars.stream()
                 .map(p -> substitute(p, parameters)).collect(Collectors.toList()));
         pojo.put("allVars", model.allVars.stream()
