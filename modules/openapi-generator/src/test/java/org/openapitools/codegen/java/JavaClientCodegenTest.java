@@ -71,6 +71,8 @@ import org.testng.annotations.Test;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.net.URL;
 import java.net.URLClassLoader;
@@ -4381,9 +4383,13 @@ public class JavaClientCodegenTest {
         }
 
         Map<String, File> generate(String fixture, Consumer<CodegenConfigurator> customize) {
+            return generateFromSpec("src/test/resources/3_0/java/" + fixture + ".yaml", customize);
+        }
+
+        Map<String, File> generateFromSpec(String inputSpec, Consumer<CodegenConfigurator> customize) {
             CodegenConfigurator config = new CodegenConfigurator()
                     .setGeneratorName(generator)
-                    .setInputSpec("src/test/resources/3_0/java/" + fixture + ".yaml")
+                    .setInputSpec(inputSpec)
                     .setOutputDir(newTempFolder().toString())
                     .setModelPackage("org.openapitools.client.model")
                     .addGlobalProperty(MODELS, "")
@@ -4657,6 +4663,51 @@ public class JavaClientCodegenTest {
             assertThat(restored).isEqualTo(original).hasSameHashCodeAs(original);
         }
         return restored;
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
+    public void testNarrowedDiscriminatorEnumInAllOf_issue25429(AllOfClient client) throws Exception {
+        Map<String, File> files = client.generateFromSpec("src/test/resources/3_1/java/issue_25429.yaml", config -> {
+            if (WEBCLIENT.equals(client.library)) {
+                config.addAdditionalProperty(JavaClientCodegen.DATE_LIBRARY, "java8")
+                        .addAdditionalProperty(JavaClientCodegen.USE_JAKARTA_EE, true);
+            }
+        });
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            Assertions.assertAll(client.toString(),
+                    () -> assertNarrowedDiscriminator(loader, client, "HtmlComment", "HTML_COMMENT", "TEXTFIELD"),
+                    () -> assertNarrowedDiscriminator(loader, client, "Textfield", "TEXTFIELD", "HTML_COMMENT"));
+        }
+    }
+
+    private static void assertNarrowedDiscriminator(ClassLoader loader, AllOfClient client, String subtype,
+                                                    String discriminator, String siblingDiscriminator) throws Exception {
+        Class<?> parent = loader.loadClass("org.openapitools.client.model.ItemDefinition");
+        Class<?> child = loader.loadClass("org.openapitools.client.model." + subtype);
+        Class<?> type = loader.loadClass(parent.getName() + "$TypeEnum");
+        Method setter = parent.getMethod("setType", type);
+        Method getter = parent.getMethod("getType");
+        Object item = child.getConstructor().newInstance();
+
+        // CXF exposes String getters, so conflicting enum fields can compile but lose a parent write.
+        setter.invoke(item, type.getField(discriminator).get(null));
+        assertThat(child.getMethod("getType").invoke(item)).as(subtype).hasToString(discriminator);
+
+        String json = client.write(item);
+        assertThat(json).containsOnlyOnce("\"type\"");
+        assertThat(new ObjectMapper().readTree(json).path("type").asText()).isEqualTo(discriminator);
+        Object restored = client.readSubtype(json, parent, child);
+        assertThat(restored).isExactlyInstanceOf(child);
+        assertThat(getter.invoke(restored)).hasToString(discriminator);
+
+        // Both constants are legal on the parent, but a child must retain its singleton value.
+        try {
+            setter.invoke(restored, type.getField(siblingDiscriminator).get(null));
+        } catch (InvocationTargetException e) {
+            assertThat(e.getCause()).isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThat(getter.invoke(restored)).as("%s after a parent write of %s", subtype, siblingDiscriminator)
+                .hasToString(discriminator);
     }
 
     @Test(dataProvider = "allOfClientLibraries")
