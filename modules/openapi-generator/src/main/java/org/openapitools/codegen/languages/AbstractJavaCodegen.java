@@ -232,6 +232,9 @@ public abstract class AbstractJavaCodegen extends DefaultCodegen implements Code
     protected boolean generateConstructorWithAllArgs = false;
     @Getter @Setter
     protected boolean jackson = false;
+
+    // Only generators whose POJO templates consume the inheritance metadata opt in.
+    JavaModelInheritance modelInheritance;
     @Getter @Setter
     protected boolean generateBuilders;
     @Setter protected boolean useRecords = false;
@@ -915,6 +918,11 @@ public abstract class AbstractJavaCodegen extends DefaultCodegen implements Code
                     constructorArgs.addAll(cm.parentVars);
                 }
             }
+        }
+
+        // The MicroProfile server also extends JavaClientCodegen.
+        if (modelInheritance != null && getTag() == CodegenType.CLIENT) {
+            modelInheritance.configure(allModels, this, additionalProperties.containsKey("gson"));
         }
 
         return objs;
@@ -3253,6 +3261,10 @@ public abstract class AbstractJavaCodegen extends DefaultCodegen implements Code
             handleImplicitHeaders(op);
             handleConstantParams(op);
             normalizeOperationParameterVendorExtensions(op, VendorExtension.X_FIELD_EXTRA_ANNOTATION.getName());
+        }
+
+        if (modelInheritance != null && getTag() == CodegenType.CLIENT) {
+            modelInheritance.configureOperations(operationList);
         }
 
         return objs;

@@ -27,16 +27,17 @@ import jakarta.json.bind.serializer.SerializationContext;
 import jakarta.json.stream.JsonGenerator;
 import jakarta.json.stream.JsonParser;
 import jakarta.json.bind.annotation.JsonbProperty;
-import jakarta.json.bind.annotation.JsonbSubtype;
-import jakarta.json.bind.annotation.JsonbTransient;
-import jakarta.json.bind.annotation.JsonbTypeInfo;
 import jakarta.json.bind.annotation.JsonbCreator;
 
-@JsonbTypeInfo(key = "className")
+
 public class Cat extends Animal {
   
   @JsonbProperty("declawed")
   protected Boolean declawed;
+
+  {
+    this.className = "CAT";
+  }
 
 
   /**

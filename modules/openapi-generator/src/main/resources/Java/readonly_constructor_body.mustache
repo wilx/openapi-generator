@@ -1,0 +1,11 @@
+  {{#vendorExtensions.x-java-readonly-super-args}}
+    super({{{.}}});
+  {{/vendorExtensions.x-java-readonly-super-args}}
+  {{^vendorExtensions.x-java-readonly-super-args}}
+    this();
+  {{/vendorExtensions.x-java-readonly-super-args}}
+  {{#vars}}
+  {{#isReadOnly}}
+    this.{{name}} = {{#vendorExtensions.x-is-jackson-optional-nullable}}{{name}} == null ? JsonNullable.<{{{datatypeWithEnum}}}>undefined() : JsonNullable.of({{name}}){{/vendorExtensions.x-is-jackson-optional-nullable}}{{^vendorExtensions.x-is-jackson-optional-nullable}}{{name}}{{/vendorExtensions.x-is-jackson-optional-nullable}};
+  {{/isReadOnly}}
+  {{/vars}}

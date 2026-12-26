@@ -272,7 +272,7 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
   {{/isReadOnly}}
 
   {{/vars}}
-{{>inherited_fluent_overrides}}
+{{>java/inherited_fluent_overrides}}
 {{>libraries/native/additional_properties}}
 
   {{#parent}}
@@ -321,14 +321,7 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
   {{/useReflectionEqualsHashCode}}
   }{{#vendorExtensions.x-jackson-optional-nullable-helpers}}
 
-  {{#typeParameters}}
-  private static boolean equalsNullable(JsonNullable<?> a, JsonNullable<?> b) {
-  {{/typeParameters}}
-  {{^typeParameters}}
-  private static <T> boolean equalsNullable(JsonNullable<T> a, JsonNullable<T> b) {
-  {{/typeParameters}}
-    return a == b || (a != null && b != null && a.isPresent() && b.isPresent() && Objects.deepEquals(a.get(), b.get()));
-  }{{/vendorExtensions.x-jackson-optional-nullable-helpers}}
+{{>equals_nullable}}{{/vendorExtensions.x-jackson-optional-nullable-helpers}}
 
   @Override
   public int hashCode() {

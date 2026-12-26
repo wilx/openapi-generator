@@ -26,14 +26,10 @@ import jakarta.json.bind.serializer.SerializationContext;
 import jakarta.json.stream.JsonGenerator;
 import jakarta.json.stream.JsonParser;
 import jakarta.json.bind.annotation.JsonbProperty;
-import jakarta.json.bind.annotation.JsonbSubtype;
-import jakarta.json.bind.annotation.JsonbTransient;
-import jakarta.json.bind.annotation.JsonbTypeInfo;
 import jakarta.json.bind.annotation.JsonbCreator;
 
-@JsonbTypeInfo(key = "type", value = {
-  @JsonbSubtype(alias = "ChildWithNullable", type = ChildWithNullable.class),
-})
+
+@JsonbTypeDeserializer(ParentWithNullable.JsonbPolymorphicDeserializer.class)
 public class ParentWithNullable  {
   
   @JsonbTypeSerializer(TypeEnum.Serializer.class)
@@ -78,7 +74,7 @@ public class ParentWithNullable  {
     }
   }
 
-  @JsonbTransient
+  @JsonbProperty("type")
   protected TypeEnum type;
 
   @JsonbProperty("nullableProperty")
@@ -89,6 +85,7 @@ public class ParentWithNullable  {
    * Get type
    * @return type
    **/
+  @JsonbProperty("type")
   public TypeEnum getType() {
     return type;
   }
@@ -164,5 +161,52 @@ public class ParentWithNullable  {
   private static String toIndentedString(Object o) {
     return o == null ? "null" : o.toString().replace("\n", "\n    ");
   }
+  public static final class JsonbPolymorphicDeserializer implements JsonbDeserializer<ParentWithNullable> {
+    private static final jakarta.json.spi.JsonProvider JSON = jakarta.json.spi.JsonProvider.provider();
+
+    @Override
+    public ParentWithNullable deserialize(JsonParser parser, DeserializationContext ctx, Type type) {
+      jakarta.json.JsonValue value = parser.getValue();
+      if (value.getValueType() == jakarta.json.JsonValue.ValueType.NULL) {
+        return null;
+      }
+      if (value.getValueType() != jakarta.json.JsonValue.ValueType.OBJECT) {
+        throw new jakarta.json.bind.JsonbException("Expected a JSON object for ParentWithNullable");
+      }
+      return fromJsonObject(value.asJsonObject(), ctx);
+    }
+
+    static ParentWithNullable fromJsonObject(jakarta.json.JsonObject json, DeserializationContext ctx) {
+      jakarta.json.JsonValue key = json.get("type");
+      String discriminator = key == null || key.getValueType() == jakarta.json.JsonValue.ValueType.NULL ? null
+          : key instanceof jakarta.json.JsonString ? ((jakarta.json.JsonString) key).getString() : key.toString();
+      if ("ChildWithNullable".equals(discriminator)) {
+        return bind(org.openapitools.client.model.ChildWithNullable.class, json, ctx);
+      }
+      if ("ParentWithNullable".equals(discriminator)) {
+        JsonbData data = bind(JsonbData.class, json, ctx);
+        ParentWithNullable result = new ParentWithNullable();
+        result.type = data.type;
+        result.nullableProperty = data.nullableProperty;
+        return result;
+      }
+      throw new jakarta.json.bind.JsonbException("Unknown or missing discriminator for ParentWithNullable: " + discriminator);
+    }
+
+    private static <T> T bind(Class<T> target, jakarta.json.JsonObject json, DeserializationContext ctx) {
+      try (JsonParser input = JSON.createParser(new java.io.StringReader(json.toString()))) {
+        return ctx.deserialize(target, input);
+      }
+    }
+
+    // Bind the declaring model using its schema types, without recursively invoking its deserializer.
+    public static final class JsonbData {
+      @JsonbProperty("type")
+      public TypeEnum type;
+      @JsonbProperty("nullableProperty")
+      public String nullableProperty;
+    }
+  }
+
 }
 

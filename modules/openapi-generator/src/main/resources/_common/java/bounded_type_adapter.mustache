@@ -1,0 +1,21 @@
+  {{#hasModelTypeParameter}}
+  // Discriminator lookup can select a raw generic class. Without its bounds Gson
+  // would deserialize an unbound model property as a map.
+  public static class BoundedTypeAdapterFactory implements com.google.gson.TypeAdapterFactory {
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T> com.google.gson.TypeAdapter<T> create(com.google.gson.Gson gson, com.google.gson.reflect.TypeToken<T> type) {
+      java.lang.reflect.TypeVariable<?>[] parameters = type.getRawType().getTypeParameters();
+      java.lang.reflect.Type[] arguments = type.getType() instanceof java.lang.reflect.ParameterizedType
+          ? ((java.lang.reflect.ParameterizedType) type.getType()).getActualTypeArguments()
+          : new java.lang.reflect.Type[parameters.length];
+      for (int i = 0; i < arguments.length; i++) {
+        if (arguments[i] == null || com.google.gson.reflect.TypeToken.get(arguments[i]).getRawType() == Object.class) {
+          arguments[i] = parameters[i].getBounds()[0];
+        }
+      }
+      return (com.google.gson.TypeAdapter<T>) gson.getDelegateAdapter(this, com.google.gson.reflect.TypeToken.getParameterized(type.getRawType(), arguments));
+    }
+  }
+
+  {{/hasModelTypeParameter}}

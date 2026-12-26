@@ -122,7 +122,11 @@ import {{invokerPackage}}.JSON;
     "name" key holds the generator name instead. The bundle always carries one model. }}
 @JsonTypeName("{{#models}}{{#model}}{{name}}{{/model}}{{/models}}")
 {{/isJackson}}
-public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtensions.x-implements}}{{#-first}}implements {{{.}}}{{/-first}}{{^-first}}, {{{.}}}{{/-first}}{{#-last}} {{/-last}}{{/vendorExtensions.x-implements}}{
+{{#hasModelTypeParameter}}
+@com.google.gson.annotations.JsonAdapter({{classname}}.BoundedTypeAdapterFactory.class)
+{{/hasModelTypeParameter}}
+public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtensions.x-implements}}{{#-first}}implements {{{.}}}{{/-first}}{{^-first}}, {{{.}}}{{/-first}}{{#-last}} {{/-last}}{{/vendorExtensions.x-implements}}{
+{{>java/bounded_type_adapter}}
 {{#serializableModel}}
   private static final long serialVersionUID = 1L;
 
@@ -218,16 +222,7 @@ public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtens
     super();
     {{/parcelableModel}}
     {{/parent}}
-    {{#discriminator}}
-    {{#discriminator.isEnum}}
-{{#readWriteVars}}{{#isDiscriminator}}{{#defaultValue}}
-    this.{{name}} = {{defaultValue}};
-{{/defaultValue}}{{/isDiscriminator}}{{/readWriteVars}}
-    {{/discriminator.isEnum}}
-    {{^discriminator.isEnum}}
-    this.{{{discriminatorName}}} = this.getClass().getSimpleName();
-    {{/discriminator.isEnum}}
-    {{/discriminator}}
+{{>discriminator_init}}
   }
   {{#vendorExtensions.x-has-readonly-properties}}
   {{^withXml}}
@@ -247,10 +242,10 @@ public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtens
      {{#isJackson}}@JsonProperty(value = JSON_PROPERTY_{{nameInSnakeCase}}) {{/isJackson}}{{{datatypeWithEnum}}} {{name}}{{^-last}}, {{/-last}}
   {{/readOnlyVars}}
   ) {
-    this();
-  {{#readOnlyVars}}
-    this.{{name}} = {{name}};
-  {{/readOnlyVars}}
+{{>readonly_constructor_body}}
+  {{#vendorExtensions.x-java-init-discriminator}}
+{{>discriminator_init}}
+  {{/vendorExtensions.x-java-init-discriminator}}
   }
   {{/withXml}}
   {{/vendorExtensions.x-has-readonly-properties}}
@@ -274,13 +269,13 @@ public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtens
   {{#deprecated}}
   @Deprecated
   {{/deprecated}}
-  public {{classname}} {{name}}({{>nullableArgumentWithEnum}} {{name}}) {
+  public {{classname}}{{{typeArguments}}} {{name}}({{>nullableArgumentWithEnum}} {{name}}) {
     this.{{name}} = {{name}};
     return this;
   }
   {{#isArray}}
 
-  public {{classname}} add{{nameInPascalCase}}Item({{{items.datatypeWithEnum}}} {{name}}Item) {
+  public {{classname}}{{{typeArguments}}} add{{nameInPascalCase}}Item({{{items.datatypeWithEnum}}} {{name}}Item) {
     if (this.{{name}} == null) {
       this.{{name}} = new {{#uniqueItems}}LinkedHashSet{{/uniqueItems}}{{^uniqueItems}}ArrayList{{/uniqueItems}}<>();
     }
@@ -290,7 +285,7 @@ public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtens
   {{/isArray}}
   {{#isMap}}
 
-  public {{classname}} put{{nameInPascalCase}}Item(String key, {{{items.datatypeWithEnum}}} {{name}}Item) {
+  public {{classname}}{{{typeArguments}}} put{{nameInPascalCase}}Item(String key, {{{items.datatypeWithEnum}}} {{name}}Item) {
     if (this.{{name}} == null) {
       this.{{name}} = new HashMap<>();
     }
@@ -349,6 +344,7 @@ public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtens
   {{/isReadOnly}}
 
   {{/vars}}
+{{>java/inherited_fluent_overrides}}
 {{>additional_properties}}
 
 
@@ -364,7 +360,7 @@ public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtens
     if (o == null || getClass() != o.getClass()) {
       return false;
     }{{#hasVars}}
-    {{classname}} {{classVarName}} = ({{classname}}) o;
+    {{classname}}{{{typeWildcards}}} {{classVarName}} = ({{classname}}{{{typeWildcards}}}) o;
     return {{#vars}}{{#isByteArray}}Arrays{{/isByteArray}}{{^isByteArray}}Objects{{/isByteArray}}.equals(this.{{name}}, {{classVarName}}.{{name}}){{^-last}} &&
         {{/-last}}{{/vars}}{{#isAdditionalPropertiesTrue}}{{^vendorExtensions.x-inherits-additional-properties}}&&
         Objects.equals(this.additionalProperties, {{classVarName}}.additionalProperties){{/vendorExtensions.x-inherits-additional-properties}}{{/isAdditionalPropertiesTrue}}{{#parent}} &&
@@ -373,9 +369,7 @@ public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtens
   {{/useReflectionEqualsHashCode}}
   }{{#vendorExtensions.x-jackson-optional-nullable-helpers}}
 
-  private static <T> boolean equalsNullable(JsonNullable<T> a, JsonNullable<T> b) {
-    return a == b || (a != null && b != null && a.isPresent() && b.isPresent() && Objects.deepEquals(a.get(), b.get()));
-  }{{/vendorExtensions.x-jackson-optional-nullable-helpers}}
+{{>equals_nullable}}{{/vendorExtensions.x-jackson-optional-nullable-helpers}}
 
   @Override
   public int hashCode() {

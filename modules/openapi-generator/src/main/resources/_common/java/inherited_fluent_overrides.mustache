@@ -1,7 +1,7 @@
 {{#propertyAssignments}}
 {{#property}}
   {{#isReadOnly}}
-  protected final void {{assignmentMethod}}({{>nullableArgumentWithEnum}} {{name}}) {
+  protected final void {{assignmentMethod}}({{>java/inherited_argument}} {{name}}) {
     {{#jackson}}
     {{#vendorExtensions.x-is-jackson-optional-nullable}}
     this.{{name}} = JsonNullable.<{{{datatypeWithEnum}}}>of({{name}});
@@ -20,7 +20,7 @@
   {{#deprecated}}
   @Deprecated
   {{/deprecated}}
-  public {{classname}}{{{typeArguments}}} {{name}}({{>nullableArgumentWithEnum}} {{name}}) {
+  public {{classname}}{{{typeArguments}}} {{name}}({{>java/inherited_argument}} {{name}}) {
     super.{{assignmentMethod}}({{name}});
     return this;
   }
@@ -29,7 +29,7 @@
   @Deprecated
   {{/deprecated}}
 {{#vendorExtensions.x-setter-extra-annotation}}  {{{vendorExtensions.x-setter-extra-annotation}}}
-{{/vendorExtensions.x-setter-extra-annotation}}{{#jackson}}{{^vendorExtensions.x-is-jackson-optional-nullable}}{{> jackson_annotations}}{{/vendorExtensions.x-is-jackson-optional-nullable}}{{/jackson}}  public void {{setter}}({{>nullableArgumentWithEnum}} {{name}}) {
+{{/vendorExtensions.x-setter-extra-annotation}}{{#annotateInheritedMethods}}{{#jackson}}{{^vendorExtensions.x-is-jackson-optional-nullable}}{{> jackson_annotations}}{{/vendorExtensions.x-is-jackson-optional-nullable}}{{/jackson}}{{/annotateInheritedMethods}}  public void {{setter}}({{>java/inherited_argument}} {{name}}) {
     super.{{assignmentMethod}}({{name}});
   }
 
@@ -42,7 +42,7 @@
   @Deprecated
   {{/deprecated}}
   @Override
-  public {{classname}}{{{typeArguments}}} {{name}}({{>nullableArgumentWithEnum}} {{name}}) {
+  public {{classname}}{{{typeArguments}}} {{name}}({{>java/inherited_argument}} {{name}}) {
     super.{{name}}({{name}});
     return this;
   }

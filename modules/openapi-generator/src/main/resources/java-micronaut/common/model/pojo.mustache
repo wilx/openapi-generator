@@ -30,7 +30,7 @@
 {{{.}}}
 {{/vendorExtensions.x-class-extra-annotation}}{{!
 Declare the class with extends and implements
-}}public class {{classname}} {{#parent}}extends {{{parent}}} {{/parent}}{{#vendorExtensions.x-implements}}{{#-first}}implements {{{.}}}{{/-first}}{{^-first}}, {{{.}}}{{/-first}}{{#-last}} {{/-last}}{{/vendorExtensions.x-implements}}{
+}}public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{parent}}} {{/parent}}{{#vendorExtensions.x-implements}}{{#-first}}implements {{{.}}}{{/-first}}{{^-first}}, {{{.}}}{{/-first}}{{#-last}} {{/-last}}{{/vendorExtensions.x-implements}}{
     {{#serializableModel}}
     private static final long serialVersionUID = 1L;
 
@@ -81,9 +81,11 @@ Declare the class with extends and implements
         {{#parent}}
         super({{#vendorExtensions.requiredParentVars}}{{name}}{{^-last}}, {{/-last}}{{/vendorExtensions.requiredParentVars}});
         {{/parent}}
-        {{#vendorExtensions.requiredVars}}
+        {{#vars}}
+        {{#required}}
         this.{{name}} = {{name}};
-        {{/vendorExtensions.requiredVars}}
+        {{/required}}
+        {{/vars}}
     }
 
     {{/requiredPropertiesInConstructor}}
@@ -96,7 +98,7 @@ Declare the class with extends and implements
     {{/requiredPropertiesInConstructor}}
     {{#vars}}
         {{^isReadOnly}}
-    public {{classname}} {{name}}({{{datatypeWithEnum}}} {{name}}) {
+    public {{classname}}{{{typeArguments}}} {{name}}({{{datatypeWithEnum}}} {{name}}) {
             {{#vendorExtensions.x-is-jackson-optional-nullable}}
         this.{{name}} = JsonNullable.<{{{datatypeWithEnum}}}>of({{name}});
             {{/vendorExtensions.x-is-jackson-optional-nullable}}
@@ -107,7 +109,7 @@ Declare the class with extends and implements
     }
 
             {{#isArray}}
-    public {{classname}} add{{nameInPascalCase}}Item({{{items.datatypeWithEnum}}} {{name}}Item) {
+    public {{classname}}{{{typeArguments}}} add{{nameInPascalCase}}Item({{{items.datatypeWithEnum}}} {{name}}Item) {
                 {{#vendorExtensions.x-is-jackson-optional-nullable}}
         if (this.{{name}} == null || !this.{{name}}.isPresent()) {
             this.{{name}} = JsonNullable.<{{{datatypeWithEnum}}}>of(new {{{vendorExtensions.x-java-container-instantiation-type}}}<>());
@@ -132,7 +134,7 @@ Declare the class with extends and implements
 
             {{/isArray}}
             {{#isMap}}
-    public {{classname}} put{{nameInPascalCase}}Item(String key, {{{items.datatypeWithEnum}}} {{name}}Item) {
+    public {{classname}}{{{typeArguments}}} put{{nameInPascalCase}}Item(String key, {{{items.datatypeWithEnum}}} {{name}}Item) {
                 {{#vendorExtensions.x-is-jackson-optional-nullable}}
         if (this.{{name}} == null || !this.{{name}}.isPresent()) {
             this.{{name}} = JsonNullable.<{{{datatypeWithEnum}}}>of(new {{{vendorExtensions.x-java-container-instantiation-type}}}<>());
@@ -239,6 +241,7 @@ Declare the class with extends and implements
 
         {{/isReadOnly}}
     {{/vars}}
+{{>java/inherited_fluent_overrides}}
     @Override
     public boolean equals(Object o) {
     {{#useReflectionEqualsHashCode}}
@@ -252,7 +255,7 @@ Declare the class with extends and implements
             return false;
         }
         {{#hasVars}}
-        {{classname}} {{classVarName}} = ({{classname}}) o;
+        {{classname}}{{{typeWildcards}}} {{classVarName}} = ({{classname}}{{{typeWildcards}}}) o;
         return {{#vars}}{{#isByteArray}}Arrays{{/isByteArray}}{{^isByteArray}}Objects{{/isByteArray}}.equals(this.{{name}}, {{classVarName}}.{{name}}){{^-last}} &&
             {{/-last}}{{/vars}}{{#parent}} &&
             super.equals(o){{/parent}};

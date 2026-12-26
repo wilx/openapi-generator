@@ -16,6 +16,7 @@
 
 package org.openapitools.codegen.languages;
 
+import org.openapitools.codegen.CodegenConfig;
 import org.openapitools.codegen.CodegenModel;
 import org.openapitools.codegen.CodegenOperation;
 import org.openapitools.codegen.CodegenParameter;
@@ -36,8 +37,6 @@ import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-
-import static org.openapitools.codegen.languages.JavaClientCodegen.rendersAsPojo;
 
 /**
  * Render a single field for equivalent allOf properties. When a subclass narrows
@@ -65,7 +64,50 @@ final class JavaModelInheritance {
         }
     }
 
-    void configure(Map<String, CodegenModel> models, JavaClientCodegen codegen) {
+    /**
+     * Whether {@code model.mustache} renders this model through {@code pojo.mustache} rather than through
+     * {@code modelEnum.mustache}, {@code oneof_interface.mustache}, {@code oneof_model.mustache} or
+     * {@code anyof_model.mustache}. Mirrors the dispatch expression in model.mustache.
+     *
+     * @param model the model about to be rendered
+     * @return true when pojo.mustache is the partial that will render it
+     */
+    static boolean rendersAsPojo(CodegenModel model) {
+        return !model.isEnum
+                && !Boolean.TRUE.equals(model.vendorExtensions.get("x-is-one-of-interface"))
+                && (model.oneOf == null || model.oneOf.isEmpty())
+                && (model.anyOf == null || model.anyOf.isEmpty());
+    }
+
+    private static void configureReadOnlyConstructor(CodegenModel model) {
+        CodegenModel parent = model.getParentModel();
+        if (parent == null || model.readOnlyVars.isEmpty() || parent.readOnlyVars.isEmpty()
+                || !rendersAsPojo(parent) || !rendersAsPojo(model)) {
+            return;
+        }
+
+        // The child's read-only parameters start with its own properties. Forward arguments in
+        // the immediate parent's constructor order, including properties from earlier ancestors.
+        Map<String, String> parameters = new HashMap<>();
+        for (CodegenProperty property : model.readOnlyVars) {
+            parameters.put(property.baseName, property.name);
+        }
+        StringJoiner arguments = new StringJoiner(", ");
+        for (CodegenProperty property : parent.readOnlyVars) {
+            // A property redeclared as writable has no parameter in the child constructor.
+            arguments.add(parameters.getOrDefault(property.baseName, "null"));
+        }
+        model.vendorExtensions.put("x-java-readonly-super-args", arguments.toString());
+
+        // super(...) bypasses the child's no-arg constructor. A local discriminator or an
+        // enum mapping can have a child-specific default, unless supplied as a parameter.
+        if (model.discriminator != null && !parameters.containsKey(model.discriminator.getPropertyBaseName())
+                && (model.discriminator.getIsEnum() || model.vars.stream().anyMatch(p -> p.isDiscriminator))) {
+            model.vendorExtensions.put("x-java-init-discriminator", true);
+        }
+    }
+
+    void configure(Map<String, CodegenModel> models, CodegenConfig codegen, boolean gson) {
         wildcards.clear();
         // Discover the whole hierarchy first. A sibling may specialize a different
         // property, and a class between two declarations must pass the parameter on.
@@ -105,7 +147,7 @@ final class JavaModelInheritance {
         bounds.forEach((name, properties) -> {
             StringJoiner arguments = new StringJoiner(", ", "<", ">");
             for (TypeParameter parameter : properties.values()) {
-                if (parameter.hasModelBound() && codegen.isLibrary(JavaClientCodegen.NATIVE)) {
+                if (parameter.hasModelBound() && !gson) {
                     String bound = codegen.toModelImport(parameter.bound);
                     Map<String, TypeParameter> nested = bounds.get(parameter.bound);
                     arguments.add("? extends " + bound + (nested == null ? "" : unbounded(nested.size())));
@@ -119,6 +161,7 @@ final class JavaModelInheritance {
             if (!rendersAsPojo(model)) {
                 continue;
             }
+            configureReadOnlyConstructor(model);
             Map<String, TypeParameter> own = bounds.getOrDefault(model.classname, Collections.emptyMap());
             Map<String, TypeParameter> inherited = bounds.getOrDefault(model.parent, Collections.emptyMap());
             Set<String> inheritedFields = new HashSet<>();
@@ -129,7 +172,7 @@ final class JavaModelInheritance {
             }
             if (!inheritedFields.isEmpty() || !own.isEmpty() || !inherited.isEmpty()
                     || (!wildcards.isEmpty() && model.allVars.stream().anyMatch(this::referencesGenericModel))) {
-                configureModel(model, own, inherited, inheritedFields, models);
+                configureModel(model, own, inherited, inheritedFields, models, gson);
             }
         }
     }
@@ -234,7 +277,7 @@ final class JavaModelInheritance {
 
     private void configureModel(CodegenModel model, Map<String, TypeParameter> own,
                                 Map<String, TypeParameter> inherited, Set<String> inheritedFields,
-                                Map<String, CodegenModel> models) {
+                                Map<String, CodegenModel> models, boolean gson) {
         // Scope the substitutions to the POJO template. Docs, validation and other
         // consumers of the schema still need the concrete properties and item names.
         Map<String, Object> pojo = new HashMap<>();
@@ -253,7 +296,7 @@ final class JavaModelInheritance {
             pojo.put("typeParameters", declarations.toString());
             pojo.put("typeArguments", "<" + String.join(", ", parameters.values()) + ">");
             pojo.put("typeWildcards", unbounded(own.size()));
-            pojo.put("hasModelTypeParameter", own.values().stream().anyMatch(TypeParameter::hasModelBound));
+            pojo.put("hasModelTypeParameter", gson && own.values().stream().anyMatch(TypeParameter::hasModelBound));
         }
 
         if (!inherited.isEmpty()) {
@@ -284,11 +327,15 @@ final class JavaModelInheritance {
 
         List<CodegenProperty> fields = new ArrayList<>();
         List<CodegenProperty> overrides = new ArrayList<>();
+        List<CodegenProperty> narrowed = new ArrayList<>();
         List<Map<String, Object>> assignments = new ArrayList<>();
         for (CodegenProperty property : model.vars) {
             CodegenProperty typed = substitute(property, parameters);
             TypeParameter parameter;
             if (inheritedFields.contains(property.baseName)) {
+                if (inherited.containsKey(property.baseName)) {
+                    narrowed.add(typed);
+                }
                 if (property.isReadOnly) {
                     continue;
                 }
@@ -309,8 +356,13 @@ final class JavaModelInheritance {
         pojo.put("vars", fields);
         pojo.put("hasVars", !fields.isEmpty());
         pojo.put("fluentOverrides", overrides);
+        pojo.put("narrowedVars", narrowed);
         pojo.put("propertyAssignments", assignments);
+        pojo.put("requiredVars", model.requiredVars.stream()
+                .map(p -> substitute(p, parameters)).collect(Collectors.toList()));
         pojo.put("readOnlyVars", model.readOnlyVars.stream()
+                .map(p -> substitute(p, parameters)).collect(Collectors.toList()));
+        pojo.put("readWriteVars", model.readWriteVars.stream()
                 .map(p -> substitute(p, parameters)).collect(Collectors.toList()));
         pojo.put("allVars", model.allVars.stream()
                 .map(p -> substitute(p, parameters)).collect(Collectors.toList()));
@@ -353,8 +405,13 @@ final class JavaModelInheritance {
         }
         for (CodegenOperation operation : operations) {
             operation.returnType = parameterize(operation.returnType);
+            if (wildcards.containsKey(operation.returnBaseType)) {
+                // Helidon SE builds its response signature separately from the erased class literal.
+                operation.vendorExtensions.put("x-java-return-type-arguments", wildcards.get(operation.returnBaseType));
+            }
             // Grouped request builders use separate copies of the operation parameters.
             operation.allParams.forEach(this::parameterizeArgument);
+            operation.bodyParams.forEach(this::parameterizeArgument);
             operation.requiredParams.forEach(this::parameterizeArgument);
             operation.optionalParams.forEach(this::parameterizeArgument);
         }

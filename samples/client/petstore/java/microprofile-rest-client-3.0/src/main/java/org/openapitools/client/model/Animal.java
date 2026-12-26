@@ -26,28 +26,28 @@ import jakarta.json.bind.serializer.SerializationContext;
 import jakarta.json.stream.JsonGenerator;
 import jakarta.json.stream.JsonParser;
 import jakarta.json.bind.annotation.JsonbProperty;
-import jakarta.json.bind.annotation.JsonbSubtype;
-import jakarta.json.bind.annotation.JsonbTransient;
-import jakarta.json.bind.annotation.JsonbTypeInfo;
 import jakarta.json.bind.annotation.JsonbCreator;
 
-@JsonbTypeInfo(key = "className", value = {
-  @JsonbSubtype(alias = "CAT", type = Cat.class),
-  @JsonbSubtype(alias = "DOG", type = Dog.class),
-})
+
+@JsonbTypeDeserializer(Animal.JsonbPolymorphicDeserializer.class)
 public class Animal  {
   
-  @JsonbTransient
+  @JsonbProperty("className")
   protected String className;
 
   @JsonbProperty("color")
   protected String color = "red";
+
+  {
+    this.className = "Animal";
+  }
 
 
   /**
    * Get className
    * @return className
    **/
+  @JsonbProperty("className")
   public String getClassName() {
     return className;
   }
@@ -123,5 +123,55 @@ public class Animal  {
   private static String toIndentedString(Object o) {
     return o == null ? "null" : o.toString().replace("\n", "\n    ");
   }
+  public static final class JsonbPolymorphicDeserializer implements JsonbDeserializer<Animal> {
+    private static final jakarta.json.spi.JsonProvider JSON = jakarta.json.spi.JsonProvider.provider();
+
+    @Override
+    public Animal deserialize(JsonParser parser, DeserializationContext ctx, Type type) {
+      jakarta.json.JsonValue value = parser.getValue();
+      if (value.getValueType() == jakarta.json.JsonValue.ValueType.NULL) {
+        return null;
+      }
+      if (value.getValueType() != jakarta.json.JsonValue.ValueType.OBJECT) {
+        throw new jakarta.json.bind.JsonbException("Expected a JSON object for Animal");
+      }
+      return fromJsonObject(value.asJsonObject(), ctx);
+    }
+
+    static Animal fromJsonObject(jakarta.json.JsonObject json, DeserializationContext ctx) {
+      jakarta.json.JsonValue key = json.get("className");
+      String discriminator = key == null || key.getValueType() == jakarta.json.JsonValue.ValueType.NULL ? null
+          : key instanceof jakarta.json.JsonString ? ((jakarta.json.JsonString) key).getString() : key.toString();
+      if ("CAT".equals(discriminator)) {
+        return bind(org.openapitools.client.model.Cat.class, json, ctx);
+      }
+      if ("DOG".equals(discriminator)) {
+        return bind(org.openapitools.client.model.Dog.class, json, ctx);
+      }
+      if ("Animal".equals(discriminator)) {
+        JsonbData data = bind(JsonbData.class, json, ctx);
+        Animal result = new Animal();
+        result.className = data.className;
+        result.color = data.color;
+        return result;
+      }
+      throw new jakarta.json.bind.JsonbException("Unknown or missing discriminator for Animal: " + discriminator);
+    }
+
+    private static <T> T bind(Class<T> target, jakarta.json.JsonObject json, DeserializationContext ctx) {
+      try (JsonParser input = JSON.createParser(new java.io.StringReader(json.toString()))) {
+        return ctx.deserialize(target, input);
+      }
+    }
+
+    // Bind the declaring model using its schema types, without recursively invoking its deserializer.
+    public static final class JsonbData {
+      @JsonbProperty("className")
+      public String className;
+      @JsonbProperty("color")
+      public String color = "red";
+    }
+  }
+
 }
 

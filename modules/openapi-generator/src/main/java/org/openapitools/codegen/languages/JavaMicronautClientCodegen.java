@@ -40,6 +40,7 @@ public class JavaMicronautClientCodegen extends JavaMicronautAbstractCodegen {
 
     public JavaMicronautClientCodegen() {
         super();
+        modelInheritance = new JavaModelInheritance();
 
         title = "OpenAPI Micronaut Client";
         configureAuthorization = false;

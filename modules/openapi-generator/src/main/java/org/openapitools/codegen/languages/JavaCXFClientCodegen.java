@@ -70,6 +70,7 @@ public class JavaCXFClientCodegen extends AbstractJavaCodegen
 
     public JavaCXFClientCodegen() {
         super();
+        modelInheritance = new JavaModelInheritance();
 
         supportsInheritance = true;
 

@@ -49,27 +49,7 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
   private static final long serialVersionUID = 1L;
 
 {{/serializableModel}}
-  {{#hasModelTypeParameter}}
-  // Discriminator lookup can select a raw generic class. Without its bounds Gson
-  // would deserialize an unbound model property as a map.
-  public static class BoundedTypeAdapterFactory implements TypeAdapterFactory {
-    @Override
-    @SuppressWarnings("unchecked")
-    public <T> TypeAdapter<T> create(Gson gson, TypeToken<T> type) {
-      java.lang.reflect.TypeVariable<?>[] parameters = type.getRawType().getTypeParameters();
-      java.lang.reflect.Type[] arguments = type.getType() instanceof java.lang.reflect.ParameterizedType
-          ? ((java.lang.reflect.ParameterizedType) type.getType()).getActualTypeArguments()
-          : new java.lang.reflect.Type[parameters.length];
-      for (int i = 0; i < arguments.length; i++) {
-        if (arguments[i] == null || TypeToken.get(arguments[i]).getRawType() == Object.class) {
-          arguments[i] = parameters[i].getBounds()[0];
-        }
-      }
-      return (TypeAdapter<T>) gson.getDelegateAdapter(this, TypeToken.getParameterized(type.getRawType(), arguments));
-    }
-  }
-
-  {{/hasModelTypeParameter}}
+{{>java/bounded_type_adapter}}
   {{#vars}}
     {{#isEnum}}
     {{^isContainer}}
@@ -107,7 +87,7 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
     super();
     {{/parcelableModel}}
     {{/parent}}
-{{>libraries/okhttp-gson/discriminator_init}}
+{{>discriminator_init}}
   }
   {{#vendorExtensions.x-has-readonly-properties}}
   {{^withXml}}
@@ -117,20 +97,10 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
      {{{datatypeWithEnum}}} {{name}}{{^-last}}, {{/-last}}
   {{/readOnlyVars}}
   ) {
-  {{#vendorExtensions.x-java-readonly-super-args}}
-    super({{{.}}});
+{{>readonly_constructor_body}}
   {{#vendorExtensions.x-java-init-discriminator}}
-{{>libraries/okhttp-gson/discriminator_init}}
+{{>discriminator_init}}
   {{/vendorExtensions.x-java-init-discriminator}}
-  {{/vendorExtensions.x-java-readonly-super-args}}
-  {{^vendorExtensions.x-java-readonly-super-args}}
-    this();
-  {{/vendorExtensions.x-java-readonly-super-args}}
-  {{#vars}}
-  {{#isReadOnly}}
-    this.{{name}} = {{name}};
-  {{/isReadOnly}}
-  {{/vars}}
   }
   {{/withXml}}
   {{/vendorExtensions.x-has-readonly-properties}}
@@ -214,7 +184,7 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
   {{/isReadOnly}}
 
   {{/vars}}
-{{>inherited_fluent_overrides}}
+{{>java/inherited_fluent_overrides}}
 {{>libraries/okhttp-gson/additional_properties}}
 
 
@@ -239,9 +209,7 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
   {{/useReflectionEqualsHashCode}}
   }{{#vendorExtensions.x-jackson-optional-nullable-helpers}}
 
-  private static <T> boolean equalsNullable(JsonNullable<T> a, JsonNullable<T> b) {
-    return a == b || (a != null && b != null && a.isPresent() && b.isPresent() && Objects.deepEquals(a.get(), b.get()));
-  }{{/vendorExtensions.x-jackson-optional-nullable-helpers}}
+{{>equals_nullable}}{{/vendorExtensions.x-jackson-optional-nullable-helpers}}
 
   @Override
   public int hashCode() {

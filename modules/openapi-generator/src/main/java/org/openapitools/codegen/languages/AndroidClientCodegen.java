@@ -23,6 +23,9 @@ import lombok.Setter;
 import org.apache.commons.lang3.StringUtils;
 import org.openapitools.codegen.*;
 import org.openapitools.codegen.meta.features.*;
+import org.openapitools.codegen.model.ModelMap;
+import org.openapitools.codegen.model.ModelsMap;
+import org.openapitools.codegen.model.OperationsMap;
 import org.openapitools.codegen.utils.ModelUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -31,6 +34,8 @@ import java.io.File;
 import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 
 import static org.openapitools.codegen.utils.CamelizeOption.LOWERCASE_FIRST_LETTER;
 import static org.openapitools.codegen.utils.StringUtils.camelize;
@@ -71,8 +76,25 @@ public class AndroidClientCodegen extends DefaultCodegen implements CodegenConfi
     protected String apiDocPath = "docs/";
     protected String modelDocPath = "docs/";
 
+    private final JavaModelInheritance modelInheritance = new JavaModelInheritance();
+
+    @Override
+    public Map<String, ModelsMap> postProcessAllModels(Map<String, ModelsMap> objs) {
+        objs = super.postProcessAllModels(objs);
+        modelInheritance.configure(getAllModels(objs), this, true);
+        return objs;
+    }
+
+    @Override
+    public OperationsMap postProcessOperationsWithModels(OperationsMap objs, List<ModelMap> allModels) {
+        objs = super.postProcessOperationsWithModels(objs, allModels);
+        modelInheritance.configureOperations(objs.getOperations().getOperation());
+        return objs;
+    }
+
     public AndroidClientCodegen() {
         super();
+        supportsInheritance = true;
 
         // TODO: Android client maintainer review.
         modifyFeatureSet(features -> features

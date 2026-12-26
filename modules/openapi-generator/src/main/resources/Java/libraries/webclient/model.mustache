@@ -73,6 +73,8 @@ import java.util.StringJoiner;
 
 {{#models}}
 {{#model}}
-{{#isEnum}}{{>modelEnum}}{{/isEnum}}{{^isEnum}}{{#vendorExtensions.x-is-one-of-interface}}{{>oneof_interface}}{{/vendorExtensions.x-is-one-of-interface}}{{^vendorExtensions.x-is-one-of-interface}}{{#vendorExtensions.x-is-record}}{{>record}}{{/vendorExtensions.x-is-record}}{{^vendorExtensions.x-is-record}}{{>pojo}}{{/vendorExtensions.x-is-record}}{{/vendorExtensions.x-is-one-of-interface}}{{/isEnum}}
+{{! Keep both pojo calls. The positive section pushes the x-java-pojo map onto the context stack
+    to override vars and parent. The inverted section renders the original model when the map is absent. }}
+{{#isEnum}}{{>modelEnum}}{{/isEnum}}{{^isEnum}}{{#vendorExtensions.x-is-one-of-interface}}{{>oneof_interface}}{{/vendorExtensions.x-is-one-of-interface}}{{^vendorExtensions.x-is-one-of-interface}}{{#vendorExtensions.x-is-record}}{{>record}}{{/vendorExtensions.x-is-record}}{{^vendorExtensions.x-is-record}}{{#vendorExtensions.x-java-pojo}}{{>pojo}}{{/vendorExtensions.x-java-pojo}}{{^vendorExtensions.x-java-pojo}}{{>pojo}}{{/vendorExtensions.x-java-pojo}}{{/vendorExtensions.x-is-record}}{{/vendorExtensions.x-is-one-of-interface}}{{/isEnum}}
 {{/model}}
 {{/models}}

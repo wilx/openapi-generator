@@ -1,0 +1,13 @@
+  {{#vendorExtensions.x-java-readonly-super-args}}
+    super({{{.}}});
+  {{#vars}}
+  {{#isReadOnly}}
+    this.{{name}} = {{name}};
+  {{/isReadOnly}}
+  {{/vars}}
+  {{/vendorExtensions.x-java-readonly-super-args}}
+  {{^vendorExtensions.x-java-readonly-super-args}}
+  {{#readOnlyVars}}
+    this.{{name}} = {{name}};
+  {{/readOnlyVars}}
+  {{/vendorExtensions.x-java-readonly-super-args}}
