@@ -79,7 +79,15 @@ Declare the class with extends and implements
     {{#requiredPropertiesInConstructor}}
     public {{classname}}({{#requiredVars}}{{{datatypeWithEnum}}} {{name}}{{^-last}}, {{/-last}}{{/requiredVars}}) {
         {{#parent}}
+        {{#narrowedDiscriminator}}
+        super({{{requiredSuperArgs}}});
+        {{#requiredParameter}}
+        {{property.setter}}({{property.name}});
+        {{/requiredParameter}}
+        {{/narrowedDiscriminator}}
+        {{^narrowedDiscriminator}}
         super({{#vendorExtensions.requiredParentVars}}{{name}}{{^-last}}, {{/-last}}{{/vendorExtensions.requiredParentVars}});
+        {{/narrowedDiscriminator}}
         {{/parent}}
         {{#vars}}
         {{#required}}

@@ -41,7 +41,8 @@ import java.util.stream.Collectors;
 /**
  * Render a single field for equivalent allOf properties. When a subclass narrows
  * a free-form object, model reference or collection's item type, bind a type
- * parameter on the ancestor that declares the field.
+ * parameter on the ancestor that declares the field. Inline discriminator
+ * enums instead share the ancestor's constants and guard writes in the child.
  */
 final class JavaModelInheritance {
     // Match a model type on its own or inside a container, leaving already bound types alone.
@@ -113,11 +114,16 @@ final class JavaModelInheritance {
         // property, and a class between two declarations must pass the parameter on.
         Map<String, Map<String, TypeParameter>> bounds = new HashMap<>();
         Map<String, String> assignmentMethods = new HashMap<>();
+        Map<String, JavaEnumDiscriminator> discriminators = new HashMap<>();
         Set<String> methodNames = models.values().stream().flatMap(m -> m.vars.stream())
                 .map(p -> p.name).collect(Collectors.toSet());
         for (CodegenModel model : models.values()) {
             if (model.parentModel == null || !rendersAsPojo(model)) {
                 continue;
+            }
+            JavaEnumDiscriminator discriminator = JavaEnumDiscriminator.find(model, codegen);
+            if (discriminator != null) {
+                discriminators.put(model.classname, discriminator);
             }
             for (CodegenProperty property : model.vars) {
                 String type = modelType(property);
@@ -170,9 +176,20 @@ final class JavaModelInheritance {
                     inheritedFields.add(property.baseName);
                 }
             }
-            if (!inheritedFields.isEmpty() || !own.isEmpty() || !inherited.isEmpty()
+            JavaEnumDiscriminator discriminator = discriminators.get(model.classname);
+            boolean shared = model.vendorExtensions.containsKey("x-java-shared-discriminator");
+            if (discriminator != null || shared || !inheritedFields.isEmpty() || !own.isEmpty() || !inherited.isEmpty()
                     || (!wildcards.isEmpty() && model.allVars.stream().anyMatch(this::referencesGenericModel))) {
-                configureModel(model, own, inherited, inheritedFields, models, gson);
+                Map<String, Object> pojo = new HashMap<>();
+                model.vendorExtensions.put("x-java-pojo", pojo);
+                if (discriminator != null || shared) {
+                    pojo.put("sharedDiscriminator", true);
+                    pojo.put("disableDiscriminatorJsonIgnoreProperties", true);
+                }
+                if (discriminator != null) {
+                    discriminator.configure(pojo, model, codegen, models);
+                }
+                configureModel(model, own, inherited, inheritedFields, models, gson, pojo, discriminator);
             }
         }
     }
@@ -257,7 +274,7 @@ final class JavaModelInheritance {
         return bound != null && property.isReadOnly == inherited.isReadOnly && isSubtype(subtype, bound);
     }
 
-    private static CodegenProperty findProperty(List<CodegenProperty> properties, String baseName) {
+    static CodegenProperty findProperty(List<CodegenProperty> properties, String baseName) {
         for (CodegenProperty property : properties) {
             if (baseName.equals(property.baseName)) {
                 return property;
@@ -266,7 +283,7 @@ final class JavaModelInheritance {
         return null;
     }
 
-    private static boolean isSubtype(CodegenModel model, String bound) {
+    static boolean isSubtype(CodegenModel model, String bound) {
         for (CodegenModel type = model; type != null && type.parentModel != null && rendersAsPojo(type); type = type.parentModel) {
             if (bound.equals(type.parentModel.classname)) {
                 return rendersAsPojo(type.parentModel);
@@ -277,11 +294,10 @@ final class JavaModelInheritance {
 
     private void configureModel(CodegenModel model, Map<String, TypeParameter> own,
                                 Map<String, TypeParameter> inherited, Set<String> inheritedFields,
-                                Map<String, CodegenModel> models, boolean gson) {
+                                Map<String, CodegenModel> models, boolean gson, Map<String, Object> pojo,
+                                JavaEnumDiscriminator discriminator) {
         // Scope the substitutions to the POJO template. Docs, validation and other
         // consumers of the schema still need the concrete properties and item names.
-        Map<String, Object> pojo = new HashMap<>();
-        model.vendorExtensions.put("x-java-pojo", pojo);
         Map<String, String> parameters = new LinkedHashMap<>();
         if (!own.isEmpty()) {
             StringJoiner declarations = new StringJoiner(", ", "<", ">");
@@ -296,7 +312,11 @@ final class JavaModelInheritance {
             pojo.put("typeParameters", declarations.toString());
             pojo.put("typeArguments", "<" + String.join(", ", parameters.values()) + ">");
             pojo.put("typeWildcards", unbounded(own.size()));
-            pojo.put("hasModelTypeParameter", gson && own.values().stream().anyMatch(TypeParameter::hasModelBound));
+        }
+        boolean boundedAdapter = gson && own.values().stream().anyMatch(TypeParameter::hasModelBound);
+        if (boundedAdapter || (gson && discriminator != null)) {
+            pojo.put("hasModelTypeParameter", boundedAdapter);
+            pojo.put("gsonAdapter", discriminator == null ? "BoundedTypeAdapterFactory" : "DiscriminatorTypeAdapterFactory");
         }
 
         if (!inherited.isEmpty()) {
@@ -330,6 +350,9 @@ final class JavaModelInheritance {
         List<CodegenProperty> narrowed = new ArrayList<>();
         List<Map<String, Object>> assignments = new ArrayList<>();
         for (CodegenProperty property : model.vars) {
+            if (discriminator != null && discriminator.property == property) {
+                continue;
+            }
             CodegenProperty typed = substitute(property, parameters);
             TypeParameter parameter;
             if (inheritedFields.contains(property.baseName)) {

@@ -25,7 +25,7 @@
       String discriminator = key == null || key.getValueType() == {{rootJavaEEPackage}}.json.JsonValue.ValueType.NULL ? null
           : key instanceof {{rootJavaEEPackage}}.json.JsonString ? (({{rootJavaEEPackage}}.json.JsonString) key).getString() : key.toString();
       {{#vendorExtensions.x-jsonb-subtypes}}
-      if ("{{{jsonbValue}}}".equals(discriminator){{#jsonbSelf}}{{#vendorExtensions.x-jsonb-self-if-missing}} || (selfIfMissing && discriminator == null){{/vendorExtensions.x-jsonb-self-if-missing}}{{/jsonbSelf}}) {
+      if ("{{{jsonbValue}}}".equals(discriminator){{#jsonbSelf}}{{#narrowedDiscriminator}} || key == null{{/narrowedDiscriminator}}{{#vendorExtensions.x-jsonb-self-if-missing}} || (selfIfMissing && discriminator == null){{/vendorExtensions.x-jsonb-self-if-missing}}{{/jsonbSelf}}) {
         {{#jsonbDelegate}}
         return {{jsonbType}}.{{vendorExtensions.x-jsonb-deserializer-name}}.fromJsonObject(json, ctx{{#jsonbSelfIfMissing}}, true{{/jsonbSelfIfMissing}});
         {{/jsonbDelegate}}
@@ -36,7 +36,14 @@
         {{vendorExtensions.x-jsonb-data-name}} data = bind({{vendorExtensions.x-jsonb-data-name}}.class, json, ctx);
         {{classname}} result = new {{classname}}();
         {{#model.allVars}}
+        {{#vendorExtensions.x-jsonb-narrowed-discriminator}}
+        if (key != null) {
+          result.{{setter}}(data.{{name}});
+        }
+        {{/vendorExtensions.x-jsonb-narrowed-discriminator}}
+        {{^vendorExtensions.x-jsonb-narrowed-discriminator}}
         result.{{name}} = data.{{name}};
+        {{/vendorExtensions.x-jsonb-narrowed-discriminator}}
         {{/model.allVars}}
         return result;
         {{/jsonbSelf}}
@@ -55,8 +62,11 @@
     // Bind the declaring model using its schema types, without recursively invoking its deserializer.
     public static final class {{vendorExtensions.x-jsonb-data-name}} {
       {{#model.allVars}}
+      {{#vendorExtensions.x-jsonb-narrowed-discriminator}}
+      @JsonbTypeDeserializer({{{datatypeWithEnum}}}.Deserializer.class)
+      {{/vendorExtensions.x-jsonb-narrowed-discriminator}}
       @JsonbProperty("{{baseName}}")
-      public {{{datatypeWithEnum}}} {{name}}{{#defaultValue}} = {{{.}}}{{/defaultValue}};
+      public {{{datatypeWithEnum}}} {{name}}{{^vendorExtensions.x-jsonb-narrowed-discriminator}}{{#defaultValue}} = {{{.}}}{{/defaultValue}}{{/vendorExtensions.x-jsonb-narrowed-discriminator}};
       {{/model.allVars}}
     }
     {{/vendorExtensions.x-jsonb-self}}

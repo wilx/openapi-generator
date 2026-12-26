@@ -1,11 +1,18 @@
-{{#hasModelTypeParameter}}
-@com.google.gson.annotations.JsonAdapter({{classname}}.BoundedTypeAdapterFactory.class)
-{{/hasModelTypeParameter}}
+{{#gsonAdapter}}
+@com.google.gson.annotations.JsonAdapter({{classname}}.{{gsonAdapter}}.class)
+{{/gsonAdapter}}
 public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/parent}}{{#serializableModel}}implements java.io.Serializable {{/serializableModel}}{
 {{>java/bounded_type_adapter}}
   {{#vars}}{{#isEnum}}
   public enum {{datatypeWithEnum}} {
+    {{#vendorExtensions.x-java-shared-discriminator}}
+    {{#allowableValues.enumVars}}
+    @SerializedName({{{value}}}) {{name}},
+    {{/allowableValues.enumVars}}
+    {{/vendorExtensions.x-java-shared-discriminator}}
+    {{^vendorExtensions.x-java-shared-discriminator}}
     {{#allowableValues}}{{#values}} {{.}}, {{/values}}{{/allowableValues}}
+    {{/vendorExtensions.x-java-shared-discriminator}}
   };
   {{/isEnum}}
   @SerializedName("{{baseName}}")
@@ -26,6 +33,9 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
   }
 
   {{/vars}}
+{{#sharedDiscriminator}}
+{{>java/narrowed_discriminator}}
+{{/sharedDiscriminator}}
   {{#narrowedVars}}
   @Override
   public {{{datatypeWithEnum}}} {{getter}}() {

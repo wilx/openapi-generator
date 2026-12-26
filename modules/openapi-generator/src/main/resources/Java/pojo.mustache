@@ -32,9 +32,9 @@
 {{#vendorExtensions.x-class-extra-annotation}}
 {{{.}}}
 {{/vendorExtensions.x-class-extra-annotation}}
-{{#hasModelTypeParameter}}
-@com.google.gson.annotations.JsonAdapter({{classname}}.BoundedTypeAdapterFactory.class)
-{{/hasModelTypeParameter}}
+{{#gsonAdapter}}
+@com.google.gson.annotations.JsonAdapter({{classname}}.{{gsonAdapter}}.class)
+{{/gsonAdapter}}
 public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtensions.x-implements}}{{#-first}}implements {{{.}}}{{/-first}}{{^-first}}, {{{.}}}{{/-first}}{{#-last}} {{/-last}}{{/vendorExtensions.x-implements}}{
 {{>java/bounded_type_adapter}}
 {{#serializableModel}}
@@ -111,9 +111,11 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
     {{/parent}}
     {{#gson}}
     {{#discriminator}}
+    {{^sharedDiscriminator}}
     {{#discriminator.isEnum}}
     this.{{{discriminatorName}}} = this.getClass().getSimpleName();
     {{/discriminator.isEnum}}
+    {{/sharedDiscriminator}}
     {{/discriminator}}
     {{/gson}}
   }
@@ -139,7 +141,7 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
    */
   public {{classname}}({{#vendorExtensions.x-java-all-args-constructor-vars}}{{#jsonb}}@JsonbProperty(value = "{{baseName}}"{{^required}}, nullable = true{{/required}}){{/jsonb}}{{#jackson}}@JsonProperty(value = JSON_PROPERTY_{{nameInSnakeCase}}, required = {{#isNullable}}false{{/isNullable}}{{^isNullable}}{{required}}{{/isNullable}}){{/jackson}} {{>nullable_var_annotations}} {{{datatypeWithEnum}}} {{name}}{{^-last}}, {{/-last}}{{/vendorExtensions.x-java-all-args-constructor-vars}}) {
 {{#parent}}
-    super({{#parentVars}}{{name}}{{^-last}}, {{/-last}}{{/parentVars}});
+{{>java/all_args_super}}
 {{/parent}}
   {{#vars}}
     this.{{name}} = {{#vendorExtensions.x-is-jackson-optional-nullable}}{{name}} == null ? JsonNullable.<{{{datatypeWithEnum}}}>undefined() : JsonNullable.of({{name}}){{/vendorExtensions.x-is-jackson-optional-nullable}}{{^vendorExtensions.x-is-jackson-optional-nullable}}{{name}}{{/vendorExtensions.x-is-jackson-optional-nullable}};

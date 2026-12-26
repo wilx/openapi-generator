@@ -24,9 +24,9 @@
 {{#vendorExtensions.x-class-extra-annotation}}
 {{{.}}}
 {{/vendorExtensions.x-class-extra-annotation}}
-{{#hasModelTypeParameter}}
-@com.google.gson.annotations.JsonAdapter({{classname}}.BoundedTypeAdapterFactory.class)
-{{/hasModelTypeParameter}}
+{{#gsonAdapter}}
+@com.google.gson.annotations.JsonAdapter({{classname}}.{{gsonAdapter}}.class)
+{{/gsonAdapter}}
 public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtensions.x-implements}}{{#-first}}implements {{{.}}}{{/-first}}{{^-first}}, {{{.}}}{{/-first}}{{#-last}} {{/-last}}{{/vendorExtensions.x-implements}}{
 {{>java/bounded_type_adapter}}
 {{#serializableModel}}
@@ -98,9 +98,11 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
     {{/parent}}
     {{#gson}}
     {{#discriminator}}
+    {{^sharedDiscriminator}}
     {{#discriminator.isEnum}}
     this.{{{discriminatorName}}} = this.getClass().getSimpleName();
     {{/discriminator.isEnum}}
+    {{/sharedDiscriminator}}
     {{/discriminator}}
     {{/gson}}
   }

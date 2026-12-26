@@ -118,6 +118,9 @@ public {{>sealed}}class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{
 {{/vendorExtensions.x-extra-annotation}}
 {{#jsonbInheritedDiscriminator}}
   {{#isDiscriminator}}
+  {{#vendorExtensions.x-java-shared-discriminator}}
+  @JsonbTypeSerializer({{{datatypeWithEnum}}}.Serializer.class)
+  {{/vendorExtensions.x-java-shared-discriminator}}
   @JsonbProperty("{{baseName}}")
   {{/isDiscriminator}}
 {{/jsonbInheritedDiscriminator}}

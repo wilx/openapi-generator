@@ -131,6 +131,11 @@ final class JsonbPolymorphismProcessor {
                     return target != null && isAssignableTo(target, model);
                 })
                 .collect(Collectors.toList());
+        // Some JSON-B providers inherit the parent's deserializer even for a concrete leaf.
+        // Give that leaf its own table so binding it can never return a sibling.
+        if (discriminator.getPropertyBaseName().equals(model.vendorExtensions.get("x-java-narrowed-discriminator"))) {
+            return new DispatchTable(discriminator.getPropertyBaseName(), mappings, null);
+        }
         if (mappings.stream().allMatch(mappedModel -> mappedModel.getModelName().equals(model.classname))) {
             return null;
         }
@@ -193,6 +198,15 @@ final class JsonbPolymorphismProcessor {
         vendorExtensions.put("x-jsonb-discriminator-property", codegen.escapeText(table.property));
         vendorExtensions.put("x-jsonb-self", mapsItself);
         vendorExtensions.put("x-jsonb-subtypes", subtypes);
+        // JsonbData is static and needs the concrete schema types, not the enclosing
+        // class's type parameters. The child enum default may name a non-existent constant.
+        if (table.property.equals(vendorExtensions.get("x-java-narrowed-discriminator"))) {
+            for (CodegenProperty var : model.allVars) {
+                if (table.property.equals(var.baseName)) {
+                    var.vendorExtensions.put("x-jsonb-narrowed-discriminator", true);
+                }
+            }
+        }
     }
 
     /**
@@ -248,6 +262,10 @@ final class JsonbPolymorphismProcessor {
 
         List<Map<String, Object>> defaults = new ArrayList<>();
         mappingsByProperty.forEach((property, mappings) -> {
+            if (property.equals(model.vendorExtensions.get("x-java-narrowed-discriminator"))) {
+                // JavaEnumDiscriminator resolves the default against the declaring enum.
+                return;
+            }
             Set<String> values = mappingNames(mappings, model.classname, true);
             for (CodegenModel ancestor = model.parentModel; values.isEmpty() && ancestor != null; ancestor = ancestor.parentModel) {
                 DispatchTable ancestorTable = dispatchTables.get(ancestor.classname);

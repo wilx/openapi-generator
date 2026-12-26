@@ -1,3 +1,4 @@
+{{^narrowedDiscriminator}}
 {{#discriminator}}
 {{#discriminator.isEnum}}
 {{#readWriteVars}}{{#isDiscriminator}}{{#defaultValue}}
@@ -8,3 +9,4 @@
     this.{{{discriminatorName}}} = this.getClass().getSimpleName();
 {{/discriminator.isEnum}}
 {{/discriminator}}
+{{/narrowedDiscriminator}}

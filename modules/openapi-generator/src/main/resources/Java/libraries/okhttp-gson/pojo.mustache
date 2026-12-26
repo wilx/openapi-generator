@@ -41,9 +41,9 @@ import {{invokerPackage}}.JSON;
 {{#vendorExtensions.x-class-extra-annotation}}
 {{{.}}}
 {{/vendorExtensions.x-class-extra-annotation}}
-{{#hasModelTypeParameter}}
-@com.google.gson.annotations.JsonAdapter({{classname}}.BoundedTypeAdapterFactory.class)
-{{/hasModelTypeParameter}}
+{{#gsonAdapter}}
+@com.google.gson.annotations.JsonAdapter({{classname}}.{{gsonAdapter}}.class)
+{{/gsonAdapter}}
 public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtensions.x-implements}}{{#-first}}implements {{{.}}}{{/-first}}{{^-first}}, {{{.}}}{{/-first}}{{#-last}} {{/-last}}{{/vendorExtensions.x-implements}}{
 {{#serializableModel}}
   private static final long serialVersionUID = 1L;
@@ -503,6 +503,10 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
       {{/isContainer}}
       {{/model.vars}}
       {{/discriminator}}
+      {{#narrowedDiscriminator}}
+      validateDiscriminator(jsonElement);
+      {{/narrowedDiscriminator}}
+      {{^narrowedDiscriminator}}
       {{#hasChildren}}
       {{#discriminator}}
 
@@ -518,6 +522,7 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
       }
       {{/discriminator}}
       {{/hasChildren}}
+      {{/narrowedDiscriminator}}
   }
 
 {{^hasChildren}}

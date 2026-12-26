@@ -33,3 +33,59 @@ components:
             type:
               type: string
               enum: [TEXTFIELD]
+    Content:
+      type: object
+      required: [kind]
+      discriminator:
+        propertyName: kind
+        mapping:
+          text-line: '#/components/schemas/Text'
+          text-block: '#/components/schemas/Text'
+          code: '#/components/schemas/Code'
+      properties:
+        kind:
+          type: string
+          enum: [text-line, text-block, code, formula, raw]
+          x-enum-varnames: [LINE, BLOCK, SCRIPT, FORMULA, RAW]
+          default: raw
+    Text:
+      allOf:
+        - $ref: '#/components/schemas/Content'
+        - type: object
+          properties:
+            kind:
+              type: string
+              enum: [text-line, text-block]
+    Line:
+      allOf:
+        - $ref: '#/components/schemas/Text'
+        - type: object
+          properties:
+            kind:
+              type: string
+              enum: [text-line]
+    Code:
+      allOf:
+        - $ref: '#/components/schemas/Content'
+        - type: object
+          properties:
+            kind:
+              type: string
+              enum: [code, formula]
+    Verbatim:
+      allOf:
+        - $ref: '#/components/schemas/Content'
+        - type: object
+          properties:
+            kind:
+              type: string
+              enum: [code, formula, raw]
+              default: raw
+    Snippet:
+      allOf:
+        - $ref: '#/components/schemas/Verbatim'
+        - type: object
+          properties:
+            kind:
+              type: string
+              enum: [code, formula]

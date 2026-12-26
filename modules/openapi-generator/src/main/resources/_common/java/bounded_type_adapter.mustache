@@ -1,10 +1,26 @@
+  {{#gsonAdapter}}
+  {{#narrowedDiscriminator}}
+  // Gson assigns fields directly, bypassing the discriminator setter.
+  private static void validateDiscriminator(com.google.gson.JsonElement json) {
+    if (json != null && json.isJsonObject() && json.getAsJsonObject().has("{{property.baseName}}")) {
+      com.google.gson.JsonElement value = json.getAsJsonObject().get("{{property.baseName}}");
+      if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()
+          || ({{#allowed}}!"{{{wire}}}".equals(value.getAsString()){{^-last}} && {{/-last}}{{/allowed}})) {
+        throw new com.google.gson.JsonParseException("Invalid {{property.baseName}} '" + value + "' for {{classname}}, expected {{{allowedDescription}}}");
+      }
+    }
+  }
+
+  {{/narrowedDiscriminator}}
   {{#hasModelTypeParameter}}
   // Discriminator lookup can select a raw generic class. Without its bounds Gson
   // would deserialize an unbound model property as a map.
-  public static class BoundedTypeAdapterFactory implements com.google.gson.TypeAdapterFactory {
+  {{/hasModelTypeParameter}}
+  public static class {{gsonAdapter}} implements com.google.gson.TypeAdapterFactory {
     @Override
     @SuppressWarnings("unchecked")
     public <T> com.google.gson.TypeAdapter<T> create(com.google.gson.Gson gson, com.google.gson.reflect.TypeToken<T> type) {
+      {{#hasModelTypeParameter}}
       java.lang.reflect.TypeVariable<?>[] parameters = type.getRawType().getTypeParameters();
       java.lang.reflect.Type[] arguments = type.getType() instanceof java.lang.reflect.ParameterizedType
           ? ((java.lang.reflect.ParameterizedType) type.getType()).getActualTypeArguments()
@@ -14,8 +30,29 @@
           arguments[i] = parameters[i].getBounds()[0];
         }
       }
-      return (com.google.gson.TypeAdapter<T>) gson.getDelegateAdapter(this, com.google.gson.reflect.TypeToken.getParameterized(type.getRawType(), arguments));
+      type = (com.google.gson.reflect.TypeToken<T>) com.google.gson.reflect.TypeToken.getParameterized(type.getRawType(), arguments);
+      {{/hasModelTypeParameter}}
+      {{^narrowedDiscriminator}}
+      return gson.getDelegateAdapter(this, type);
+      {{/narrowedDiscriminator}}
+      {{#narrowedDiscriminator}}
+      final com.google.gson.TypeAdapter<T> delegate = gson.getDelegateAdapter(this, type);
+      final com.google.gson.TypeAdapter<com.google.gson.JsonElement> elements = gson.getAdapter(com.google.gson.JsonElement.class);
+      return new com.google.gson.TypeAdapter<T>() {
+        @Override
+        public T read(com.google.gson.stream.JsonReader in) throws java.io.IOException {
+          com.google.gson.JsonElement json = elements.read(in);
+          validateDiscriminator(json);
+          return delegate.fromJsonTree(json);
+        }
+
+        @Override
+        public void write(com.google.gson.stream.JsonWriter out, T value) throws java.io.IOException {
+          delegate.write(out, value);
+        }
+      };
+      {{/narrowedDiscriminator}}
     }
   }
 
-  {{/hasModelTypeParameter}}
+  {{/gsonAdapter}}

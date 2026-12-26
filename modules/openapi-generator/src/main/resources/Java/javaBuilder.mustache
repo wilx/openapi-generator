@@ -19,7 +19,12 @@ public static class Builder {{#parentModel}}extends {{classname}}.Builder {{/par
       this.instance.{{name}} = JsonNullable.<{{#removeAnnotations}}{{{datatypeWithEnum}}}{{/removeAnnotations}}>of({{name}});
     {{/vendorExtensions.x-is-jackson-optional-nullable}}
     {{^vendorExtensions.x-is-jackson-optional-nullable}}
+      {{#vendorExtensions.x-java-shared-discriminator}}
+      this.instance.{{setter}}({{name}});
+      {{/vendorExtensions.x-java-shared-discriminator}}
+      {{^vendorExtensions.x-java-shared-discriminator}}
       this.instance.{{name}} = {{name}};
+      {{/vendorExtensions.x-java-shared-discriminator}}
     {{/vendorExtensions.x-is-jackson-optional-nullable}}
       return this;
     }

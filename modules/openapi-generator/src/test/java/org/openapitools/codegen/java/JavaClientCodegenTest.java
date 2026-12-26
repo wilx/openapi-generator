@@ -46,6 +46,8 @@ import io.swagger.v3.parser.core.models.ParseOptions;
 import io.swagger.v3.parser.util.SchemaTypeUtil;
 import jakarta.json.bind.Jsonb;
 import jakarta.json.bind.JsonbBuilder;
+import jakarta.json.bind.JsonbConfig;
+import jakarta.json.bind.serializer.JsonbDeserializer;
 import lombok.Getter;
 import lombok.SneakyThrows;
 import org.assertj.core.api.SoftAssertions;
@@ -71,6 +73,7 @@ import org.testng.annotations.Test;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
@@ -3783,7 +3786,7 @@ public class JavaClientCodegenTest {
     }
 
     @Test
-    public void testInheritedInlineEnumThatIsNarrowedIsKeptInChildModel() {
+    public void testNarrowedDiscriminatorUsesInheritedInlineEnum() {
         final Path output = newTempFolder();
         final CodegenConfigurator configurator = new CodegenConfigurator()
                 .setGeneratorName(JAVA_GENERATOR)
@@ -3800,10 +3803,9 @@ public class JavaClientCodegenTest {
         assertFileContains(modelDir.resolve("Animal.java"),
                 "public enum TypeEnum", "CAT(String.valueOf(\"cat\"))", "DOG(String.valueOf(\"dog\"))");
 
-        // narrowed child enum must be kept in child model
-        assertFileContains(modelDir.resolve("Dog.java"),
-                "public class Dog extends Animal", "public enum TypeEnum", "DOG(String.valueOf(\"dog\"))", "private TypeEnum type");
-        assertFileNotContains(modelDir.resolve("Dog.java"), "CAT(String.valueOf(\"cat\"))");
+        assertFileContains(modelDir.resolve("Dog.java"), "public class Dog extends Animal",
+                "super.setType(TypeEnum.DOG)", "public void setType(TypeEnum type)", "public Dog type(TypeEnum type)");
+        assertFileNotContains(modelDir.resolve("Dog.java"), "public enum TypeEnum", "private TypeEnum type");
     }
 
     @Test
@@ -4358,7 +4360,7 @@ public class JavaClientCodegenTest {
         }
 
         boolean hasGeneratedGsonMethods() {
-            return OKHTTP_GSON.equals(library) || OKHTTP.equals(library);
+            return serializer == Serializer.GSON && (OKHTTP_GSON.equals(library) || OKHTTP.equals(library));
         }
 
         boolean isMicronaut() {
@@ -4420,7 +4422,13 @@ public class JavaClientCodegenTest {
                 return new Gson().fromJson(json, type);
             }
             if (serializer == Serializer.JSONB) {
-                try (Jsonb binding = JsonbBuilder.create()) {
+                JsonbConfig config = new JsonbConfig();
+                if (OKHTTP.equals(library)) {
+                    // The OkHttp JSON helper registers these at runtime, outside the model package.
+                    Class<?> adapter = type.getClassLoader().loadClass(type.getName() + "$CustomJsonbDeserializer");
+                    config.withDeserializers((JsonbDeserializer<?>) adapter.getConstructor().newInstance());
+                }
+                try (Jsonb binding = JsonbBuilder.create(config)) {
                     return binding.fromJson(json, type);
                 }
             }
@@ -4665,18 +4673,62 @@ public class JavaClientCodegenTest {
         return restored;
     }
 
-    @Test(dataProvider = "allOfClientLibraries")
+    @DataProvider
+    public Iterator<AllOfClient> discriminatorClients() {
+        List<AllOfClient> clients = new ArrayList<>();
+        allOfClientLibraries().forEachRemaining(clients::add);
+        clients.add(new AllOfClient(JAVA_GENERATOR, FEIGN, Serializer.GSON));
+        clients.add(new AllOfClient(JAVA_GENERATOR, FEIGN_HC5, Serializer.GSON));
+        clients.add(new AllOfClient(JAVA_GENERATOR, OKHTTP, Serializer.JACKSON));
+        clients.add(new AllOfClient(JAVA_GENERATOR, OKHTTP, Serializer.JSONB));
+        clients.add(new AllOfClient(JAVA_GENERATOR, MICROPROFILE, Serializer.JACKSON));
+        clients.add(new AllOfClient(JAVA_GENERATOR, REST_ASSURED, Serializer.JACKSON));
+        clients.add(new AllOfClient(JAVA_GENERATOR, RETROFIT_2, Serializer.JACKSON));
+        return clients.iterator();
+    }
+
+    @Test(dataProvider = "discriminatorClients")
     public void testNarrowedDiscriminatorEnumInAllOf_issue25429(AllOfClient client) throws Exception {
         Map<String, File> files = client.generateFromSpec("src/test/resources/3_1/java/issue_25429.yaml", config -> {
+            if (JAVA_GENERATOR.equals(client.generator)) {
+                config.addAdditionalProperty(CodegenConstants.SERIALIZATION_LIBRARY, client.serializer.toString());
+            }
             if (WEBCLIENT.equals(client.library)) {
                 config.addAdditionalProperty(JavaClientCodegen.DATE_LIBRARY, "java8")
                         .addAdditionalProperty(JavaClientCodegen.USE_JAKARTA_EE, true);
             }
         });
         try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
-            Assertions.assertAll(client.toString(),
+            Assertions.assertAll(client + " " + client.serializer,
+                    () -> assertDiscriminatorSubsets(loader, client),
                     () -> assertNarrowedDiscriminator(loader, client, "HtmlComment", "HTML_COMMENT", "TEXTFIELD"),
                     () -> assertNarrowedDiscriminator(loader, client, "Textfield", "TEXTFIELD", "HTML_COMMENT"));
+        }
+    }
+
+    @Test
+    public void testNarrowedDiscriminatorBuildersAndConstructors() throws Exception {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, WEBCLIENT, Serializer.JACKSON);
+        Map<String, File> files = client.generateFromSpec("src/test/resources/3_1/java/issue_25429.yaml", config ->
+                config.addAdditionalProperty(JavaClientCodegen.DATE_LIBRARY, "java8")
+                        .addAdditionalProperty(JavaClientCodegen.USE_JAKARTA_EE, true)
+                        .addAdditionalProperty(AbstractJavaCodegen.GENERATE_BUILDERS, true)
+                        .addAdditionalProperty(AbstractJavaCodegen.GENERATE_CONSTRUCTOR_WITH_ALL_ARGS, true));
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client,
+                "import org.openapitools.client.model.*;\n"
+                + "public class ModelUsage {\n"
+                + "  public static Text build(Content.KindEnum kind) { return Text.builder().kind(kind).build(); }\n"
+                + "  public static Text construct(Content.KindEnum kind) { return new Text(kind); }\n"
+                + "}"))) {
+            Class<?> type = loader.loadClass("org.openapitools.client.model.Content$KindEnum");
+            for (String path : List.of("build", "construct")) {
+                Method create = loader.loadClass("ModelUsage").getMethod(path, type);
+                Object block = type.getField("BLOCK").get(null);
+                Object item = create.invoke(null, block);
+                assertThat(item.getClass().getMethod("getKind").invoke(item)).isSameAs(block);
+                assertThatThrownBy(() -> create.invoke(null, type.getField("SCRIPT").get(null)))
+                        .hasCauseInstanceOf(IllegalArgumentException.class);
+            }
         }
     }
 
@@ -4689,6 +4741,10 @@ public class JavaClientCodegenTest {
         Method getter = parent.getMethod("getType");
         Object item = child.getConstructor().newInstance();
 
+        assertThat(getter.invoke(item)).as("%s default", subtype).hasToString(discriminator);
+        assertThat(child.getDeclaredFields()).extracting(Field::getName).doesNotContain("type");
+        assertThat(child.getDeclaredClasses()).extracting(Class::getSimpleName).doesNotContain("TypeEnum");
+
         // CXF exposes String getters, so conflicting enum fields can compile but lose a parent write.
         setter.invoke(item, type.getField(discriminator).get(null));
         assertThat(child.getMethod("getType").invoke(item)).as(subtype).hasToString(discriminator);
@@ -4700,14 +4756,63 @@ public class JavaClientCodegenTest {
         assertThat(restored).isExactlyInstanceOf(child);
         assertThat(getter.invoke(restored)).hasToString(discriminator);
 
+        assertThat(getter.invoke(client.read(json, child))).hasToString(discriminator);
+
         // Both constants are legal on the parent, but a child must retain its singleton value.
-        try {
-            setter.invoke(restored, type.getField(siblingDiscriminator).get(null));
-        } catch (InvocationTargetException e) {
-            assertThat(e.getCause()).isInstanceOf(IllegalArgumentException.class);
-        }
+        Object invalid = type.getField(siblingDiscriminator).get(null);
+        assertThatThrownBy(() -> setter.invoke(restored, invalid))
+                .hasCauseInstanceOf(IllegalArgumentException.class).cause()
+                .hasMessageContaining("type").hasMessageContaining(discriminator).hasMessageContaining(siblingDiscriminator);
         assertThat(getter.invoke(restored)).as("%s after a parent write of %s", subtype, siblingDiscriminator)
                 .hasToString(discriminator);
+        assertThatThrownBy(() -> setter.invoke(restored, new Object[]{null}))
+                .hasCauseInstanceOf(IllegalArgumentException.class);
+        assertThat(getter.invoke(restored)).hasToString(discriminator);
+        if (client.hasFluentMethods()) {
+            Method fluent = parent.getMethod("type", type);
+            assertThatThrownBy(() -> fluent.invoke(restored, invalid)).hasCauseInstanceOf(IllegalArgumentException.class);
+            assertThat(getter.invoke(restored)).hasToString(discriminator);
+            assertThat(child.getMethod("type", type).getReturnType()).isEqualTo(child);
+            assertThat(fluent.invoke(restored, type.getField(discriminator).get(null))).isSameAs(restored);
+        }
+        assertThatThrownBy(() -> client.read("{\"type\":\"" + siblingDiscriminator + "\"}", child))
+                .as("binding an invalid %s", subtype).isInstanceOf(Exception.class);
+        assertThatThrownBy(() -> client.read("{\"type\":null}", child)).isInstanceOf(Exception.class);
+    }
+
+    private static void assertDiscriminatorSubsets(ClassLoader loader, AllOfClient client) throws Exception {
+        String pkg = "org.openapitools.client.model.";
+        Class<?> parent = loader.loadClass(pkg + "Content");
+        Class<?> child = loader.loadClass(pkg + "Text");
+        Class<?> type = loader.loadClass(parent.getName() + "$KindEnum");
+        Method setter = parent.getMethod("setKind", type);
+        Method getter = parent.getMethod("getKind");
+        Object text = child.getConstructor().newInstance();
+        assertThat(getter.invoke(text)).as("ambiguous mappings").isNull();
+        Object snippet = loader.loadClass(pkg + "Snippet").getConstructor().newInstance();
+        assertThat(getter.invoke(snippet)).as("out-of-subset parent default").isNull();
+        for (String constant : List.of("LINE", "BLOCK")) {
+            Object value = type.getField(constant).get(null);
+            setter.invoke(text, value);
+            String json = client.write(text);
+            String wire = "LINE".equals(constant) ? "text-line" : "text-block";
+            assertThat(json).containsOnlyOnce("\"kind\"");
+            assertThat(new ObjectMapper().readTree(json).path("kind").asText()).isEqualTo(wire);
+            Object restored = client.readSubtype(json, parent, child);
+            assertThat(restored).isExactlyInstanceOf(child);
+            assertThat(getter.invoke(restored)).isEqualTo(getter.invoke(text));
+        }
+        assertThatThrownBy(() -> client.read("{\"kind\":\"code\"}", child)).isInstanceOf(Exception.class);
+        assertThatThrownBy(() -> setter.invoke(text, type.getField("SCRIPT").get(null)))
+                .hasCauseInstanceOf(IllegalArgumentException.class);
+        Object line = loader.loadClass(pkg + "Line").getConstructor().newInstance();
+        assertThatThrownBy(() -> setter.invoke(line, type.getField("BLOCK").get(null)))
+                .hasCauseInstanceOf(IllegalArgumentException.class);
+        for (Map.Entry<String, String> entry : Map.of("Line", "text-line", "Code", "code", "Verbatim", "raw").entrySet()) {
+            Object item = loader.loadClass(pkg + entry.getKey()).getConstructor().newInstance();
+            assertThat(new ObjectMapper().readTree(client.write(item)).path("kind").asText())
+                    .as("%s default", entry.getKey()).isEqualTo(entry.getValue());
+        }
     }
 
     @Test(dataProvider = "allOfClientLibraries")
@@ -5137,6 +5242,8 @@ public class JavaClientCodegenTest {
                 "package org.openapitools.client;\n"
                 + "public class JSON {\n"
                 + "  public static com.google.gson.Gson getGson() { return new com.google.gson.Gson(); }\n"
+                + "  public static jakarta.json.bind.Jsonb getJsonb() { return jakarta.json.bind.JsonbBuilder.create(); }\n"
+                + "  public static jakarta.json.bind.Jsonb getPlainJsonb() { return getJsonb(); }\n"
                 + "  public static void registerDiscriminator(Class<?> type, String property, java.util.Map<String, Class<?>> mappings) {}\n"
                 + "}\n").toString());
 
