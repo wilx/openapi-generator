@@ -115,8 +115,7 @@ final class JavaAllOfProperties {
             if (contract == null) {
                 return;
             }
-            // fromProperty caches by schema and name. Using the parent's schema here
-            // would let addVars mark the cached property as locally declared for siblings.
+            // Keep the child's documentation and storage marker off the parent schema.
             Schema effective = documentedSchema(contract, schemas);
             if (inherited.contains(name)) {
                 effective.addExtension(INHERITED_FIELD, true);

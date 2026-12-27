@@ -103,6 +103,12 @@ public class PhotoAlbum extends NamedAlbum<Photo, Photo, Photo, PhotoLayout> {
     return this;
   }
 
+  @Override
+  public PhotoAlbum title(@javax.annotation.Nullable String title) {
+    this.setTitle(title);
+    return this;
+  }
+
   /**
    * Return true if this PhotoAlbum object is equal to o.
    */

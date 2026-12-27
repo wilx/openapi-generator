@@ -3504,10 +3504,15 @@ public class DefaultCodegen implements CodegenConfig {
             return codegenModel;
         }
 
+        int declaredCount = codegenModel.vars.size();
         for (CodegenProperty parentModelCodegenProperty : parentCodegenModel.vars) {
             if (parentModelCodegenProperty.isEnum) {
                 reconcileInlineEnum(parentModelCodegenProperty, codegenModel.vars);
             }
+        }
+        if (codegenModel.vars.size() != declaredCount) {
+            // Reconciled properties now use the enum and methods inherited from the parent.
+            setOverrideFlags(codegenModel);
         }
         return codegenModel;
     }
@@ -3516,10 +3521,27 @@ public class DefaultCodegen implements CodegenConfig {
         Iterator<CodegenProperty> iterator = codegenProperties.iterator();
         while (iterator.hasNext()) {
             CodegenProperty codegenProperty = iterator.next();
-            if (codegenProperty.isEnum && codegenProperty.equals(parentModelCodegenProperty)) {
+            if (!codegenProperty.isEnum || !Objects.equals(codegenProperty.baseName, parentModelCodegenProperty.baseName)) {
+                continue;
+            }
+            // A plain parent's flag is unset and a composed child's local flag is false.
+            // Ownership is model-specific and does not change the enum declaration.
+            if (codegenProperty.isOverridden != parentModelCodegenProperty.isOverridden) {
+                codegenProperty = codegenProperty.clone();
+                codegenProperty.isOverridden = parentModelCodegenProperty.isOverridden;
+            }
+            if (codegenProperty.equals(parentModelCodegenProperty)) {
                 iterator.remove();
             }
         }
+    }
+
+    private static void setOverrideFlags(CodegenModel model) {
+        Set<String> declared = model.vars.stream().map(p -> p.baseName).collect(Collectors.toSet());
+        Stream.of(model.vars, model.allVars, model.requiredVars, model.optionalVars,
+                        model.readOnlyVars, model.readWriteVars, model.nonNullableVars)
+                .flatMap(List::stream)
+                .forEach(p -> p.isOverridden = !declared.contains(p.baseName));
     }
 
     /**
@@ -3623,12 +3645,19 @@ public class DefaultCodegen implements CodegenConfig {
             m.setRef(schema.get$ref());
         }
 
-        if (ModelUtils.isComposedSchema(schema)) {
+        boolean composed = ModelUtils.isComposedSchema(schema);
+        if (composed) {
             updateModelForComposedSchema(m, schema, allDefinitions);
         }
 
         // remove duplicated properties
         m.removeAllDuplicatedProperty();
+
+        if (composed) {
+            // fromProperty caches properties across models. Only the copies made by
+            // removeAllDuplicatedProperty can carry this model's inheritance flags.
+            setOverrideFlags(m);
+        }
 
         // set isDiscriminator on the discriminator property
         if (m.discriminator != null) {
@@ -6515,7 +6544,6 @@ public class DefaultCodegen implements CodegenConfig {
                 for (CodegenProperty var : cm.vars) {
                     // create a map of codegen properties for lookup later
                     varsMap.put(var.baseName, var);
-                    var.isOverridden = false;
                 }
             }
         }
@@ -6538,10 +6566,6 @@ public class DefaultCodegen implements CodegenConfig {
                 } else {
                     // properties in the parent model only
                     cp = fromProperty(key, prop, mandatory.contains(key));
-                }
-
-                if (cm != null && cm.allVars == vars && cp.isOverridden == null) { // processing allVars and it's a parent property
-                    cp.isOverridden = true;
                 }
 
                 vars.add(cp);

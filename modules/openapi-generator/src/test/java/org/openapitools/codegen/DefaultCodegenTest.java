@@ -946,8 +946,11 @@ public class DefaultCodegenTest {
         CodegenModel animal = modelWithVars("Animal", animalStatus);
 
         CodegenProperty catStatusBeforeReconcile = animalStatus.clone();
+        catStatusBeforeReconcile.isOverridden = false;
         CodegenProperty catMood = property("mood");
         CodegenModel cat = modelWithVars("Cat", catStatusBeforeReconcile, catMood);
+        cat.allVars.add(catStatusBeforeReconcile.clone());
+        cat.readWriteVars.add(catStatusBeforeReconcile.clone());
 
         assertTrue(animalStatus.isEnum);
         assertEquals(animalStatus.get_enum(), Arrays.asList("ACTIVE", "INACTIVE"));
@@ -962,6 +965,9 @@ public class DefaultCodegenTest {
 
         // After reconciliation, the mirrored child property is dropped from vars.
         assertThat(getNames(cat.vars)).containsExactly("mood");
+        assertThat(cat.allVars.get(0).isOverridden).isTrue();
+        assertThat(cat.readWriteVars.get(0).isOverridden).isTrue();
+        assertThat(animalStatus.isOverridden).isNull();
         assertThat(cat.vars.stream().filter(property -> "status".equals(property.name)).count()).isEqualTo(0);
     }
 
@@ -2795,6 +2801,46 @@ public class DefaultCodegenTest {
         CodegenModel codegenModel = codegen.fromModel("Dog", openAPI.getComponents().getSchemas().get("Dog"));
 
         assertEquals(1, codegenModel.vars.size());
+    }
+
+    @Test
+    public void testOverrideFlagsBelongToEachModel_issue24778() {
+        OpenAPI api = TestUtils.parseSpec("src/test/resources/3_0/java/issue_24778.yaml");
+        Map<String, Schema> schemas = api.getComponents().getSchemas();
+        Schema<?> pet = schemas.get("Pet");
+        Schema<?> petType = pet.getProperties().get("petType");
+        pet.addProperty("id", new StringSchema().readOnly(true));
+        schemas.put("Unrelated", new ObjectSchema().addProperty("petType", petType).addRequiredItem("petType"));
+        schemas.put("Repeated", new ComposedSchema()
+                .addAllOfItem(new Schema<>().$ref("#/components/schemas/Pet"))
+                .addAllOfItem(new ObjectSchema().addProperty("petType", petType).addRequiredItem("petType")));
+
+        for (List<String> order : List.of(
+                List.of("Pet", "Cat", "Repeated", "Dog", "MyPets", "Unrelated"),
+                List.of("Dog", "Unrelated", "Pet", "Repeated", "MyPets", "Cat"),
+                List.of("MyPets", "Repeated", "Cat", "Dog", "Unrelated", "Pet"))) {
+            DefaultCodegen codegen = new DefaultCodegen();
+            codegen.supportsInheritance = true;
+            codegen.setOpenAPI(api);
+            CodegenProperty cached = codegen.fromProperty("petType", petType, true);
+            Map<String, CodegenModel> models = new HashMap<>();
+            order.forEach(name -> models.put(name, codegen.fromModel(name, schemas.get(name))));
+
+            assertThat(cached.isOverridden).as("cached property after %s", order).isNull();
+            for (String name : List.of("Pet", "Unrelated")) {
+                assertThat(models.get(name).allVars).allMatch(p -> p.isOverridden == null);
+            }
+            for (String name : List.of("Cat", "Dog", "Repeated")) {
+                CodegenModel model = models.get(name);
+                boolean inherited = !"Repeated".equals(name);
+                for (List<CodegenProperty> vars : List.of(model.allVars, model.requiredVars, model.readWriteVars)) {
+                    assertThat(vars).as("%s after %s", name, order).filteredOn(p -> "petType".equals(p.baseName))
+                            .extracting(p -> p.isOverridden).containsExactly(inherited);
+                }
+                assertThat(model.readOnlyVars).extracting(p -> p.isOverridden).containsExactly(true);
+                assertThat(model.vars).allMatch(p -> Boolean.FALSE.equals(p.isOverridden));
+            }
+        }
     }
 
     @Test
