@@ -4585,6 +4585,22 @@ public class JavaClientCodegenTest {
     }
 
     @Test(dataProvider = "androidClientLibraries")
+    public void testAndroidStringDefaults(AllOfClient client) throws Exception {
+        Path output = compileAllOfModels(client.models("android-string-defaults"), client, null);
+        try (URLClassLoader loader = modelLoader(output)) {
+            Class<?> type = loader.loadClass("org.openapitools.client.model.StringDefaults");
+            Object value = type.getConstructor().newInstance();
+            assertThat(type.getMethod("getMissing").invoke(value)).isNull();
+            JsonElement expected = new Gson().toJsonTree(Map.of(
+                    "label", "ordinary", "empty", "", "nullText", "null", "trueText", "true",
+                    "escaped", "\"quoted\" \\path\n\t\u2603", "count", 42, "enabled", true));
+            String json = client.write(value);
+            assertThat(JsonParser.parseString(json)).isEqualTo(expected);
+            assertThat(JsonParser.parseString(client.write(client.read(json, type)))).isEqualTo(expected);
+        }
+    }
+
+    @Test(dataProvider = "androidClientLibraries")
     public void testAndroidDollarProperties(AllOfClient client) throws Exception {
         Path output = compileAllOfModels(client.models("android-dollar-properties"), client, null);
         try (URLClassLoader loader = modelLoader(output)) {
