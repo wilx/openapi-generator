@@ -4570,6 +4570,21 @@ public class JavaClientCodegenTest {
     }
 
     @Test(dataProvider = "androidClientLibraries")
+    public void testAndroidNprStringDefault(AllOfClient client) throws Exception {
+        Map<String, File> files = client.documentedModels("2_0/java/android-npr-string-default");
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            Class<?> document = loader.loadClass("org.openapitools.client.model.CollectionDocument");
+            Method version = document.getMethod("getVersion");
+            Object value = document.getConstructor().newInstance();
+            assertThat(version.invoke(value)).isEqualTo("1.0");
+            String json = client.write(value);
+            assertThat(JsonParser.parseString(json)).isEqualTo(JsonParser.parseString("{\"version\":\"1.0\"}"));
+            assertThat(version.invoke(client.read(json, document))).isEqualTo("1.0");
+            assertThat(version.invoke(client.read("{\"version\":\"2.0\"}", document))).isEqualTo("2.0");
+        }
+    }
+
+    @Test(dataProvider = "androidClientLibraries")
     public void testAndroidDollarProperties(AllOfClient client) throws Exception {
         Path output = compileAllOfModels(client.models("android-dollar-properties"), client, null);
         try (URLClassLoader loader = modelLoader(output)) {
