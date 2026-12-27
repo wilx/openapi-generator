@@ -35,6 +35,7 @@ import com.github.javaparser.ast.stmt.TryStmt;
 import com.github.javaparser.ast.visitor.VoidVisitorAdapter;
 import com.google.common.collect.ImmutableMap;
 import com.google.gson.Gson;
+import com.google.gson.JsonParser;
 import com.google.gson.reflect.TypeToken;
 import io.swagger.parser.OpenAPIParser;
 import io.swagger.v3.oas.models.Components;
@@ -4312,13 +4313,18 @@ public class JavaClientCodegenTest {
             clients.add(new AllOfClient(JAVA_GENERATOR, library.value, library.defaultSerializer));
         }
         clients.add(new AllOfClient(JAVA_GENERATOR, FEIGN_HC5, Serializer.JACKSON));
-        clients.add(new AllOfClient("android", "volley", Serializer.GSON));
-        clients.add(new AllOfClient("android", "httpclient", Serializer.GSON));
+        androidClientLibraries().forEachRemaining(clients::add);
         clients.add(new AllOfClient("java-helidon-client", "mp", Serializer.JACKSON));
         clients.add(new AllOfClient("java-helidon-client", "se", Serializer.JACKSON));
         clients.add(new AllOfClient("java-micronaut-client", null, Serializer.JACKSON));
         clients.add(new AllOfClient("jaxrs-cxf-client", null, Serializer.JACKSON));
         return clients.iterator();
+    }
+
+    @DataProvider
+    public Iterator<AllOfClient> androidClientLibraries() {
+        return List.of(new AllOfClient("android", "volley", Serializer.GSON),
+                new AllOfClient("android", "httpclient", Serializer.GSON)).iterator();
     }
 
     private static final class AllOfClient {
@@ -4497,6 +4503,37 @@ public class JavaClientCodegenTest {
                 }
             }
             return new ObjectMapper().writeValueAsString(model);
+        }
+    }
+
+    @Test(dataProvider = "androidClientLibraries")
+    public void testAndroidDollarProperties(AllOfClient client) throws Exception {
+        Path output = compileAllOfModels(client.models("android-dollar-properties"), client, null);
+        try (URLClassLoader loader = modelLoader(output)) {
+            Class<?> plain = loader.loadClass("org.openapitools.client.model.PlainItem");
+            String json = "{\"$type\":\"plain\",\"type\":\"task\",\"foo$bar\":\"one\",\"nam$$e\":\"two\"}";
+            Object item = client.read(json, plain);
+            assertThat(plain.getMethod("get$Type").invoke(item)).isEqualTo("plain");
+            assertThat(plain.getMethod("getType").invoke(item)).isEqualTo("task");
+            assertThat(JsonParser.parseString(client.write(item))).isEqualTo(JsonParser.parseString(json));
+
+            Class<?> parent = loader.loadClass("org.openapitools.client.model.BaseWorkItem");
+            Class<?> child = loader.loadClass("org.openapitools.client.model.IssueWorkItem");
+            Class<?> type = loader.loadClass("org.openapitools.client.model.WorkItemType");
+            assertThat(child.getSuperclass()).isEqualTo(parent);
+            Object issue = child.getConstructor().newInstance();
+            parent.getMethod("set$Type", String.class).invoke(issue, "IssueWorkItem");
+            Object workType = type.getConstructor().newInstance();
+            type.getMethod("setName", String.class).invoke(workType, "Development");
+            child.getMethod("setType", type).invoke(issue, workType);
+
+            String serialized = client.write(issue);
+            assertThat(JsonParser.parseString(serialized)).isEqualTo(JsonParser.parseString(
+                    "{\"$type\":\"IssueWorkItem\",\"type\":{\"name\":\"Development\"}}"));
+            Object restored = client.read(serialized, child);
+            assertThat(parent.getMethod("get$Type").invoke(restored)).isEqualTo("IssueWorkItem");
+            assertThat(type.getMethod("getName").invoke(child.getMethod("getType").invoke(restored)))
+                    .isEqualTo("Development");
         }
     }
 

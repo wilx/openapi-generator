@@ -20,9 +20,52 @@ package org.openapitools.codegen.android;
 import org.openapitools.codegen.CodegenConstants;
 import org.openapitools.codegen.languages.AndroidClientCodegen;
 import org.testng.Assert;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 public class AndroidClientCodegenTest {
+
+    @DataProvider
+    public Object[][] variableNames() {
+        return new Object[][] {
+                {"name", "name"},
+                {"$name", "$name"},
+                {"$Name", "$name"},
+                {"foo$bar", "foo$bar"},
+                {"nam$$e", "nam$$e"},
+                {"$$field", "$$field"},
+                {"$123", "$123"},
+                {"$", "value"},
+                {"user-name", "userName"},
+                {"user_name", "userName"},
+                {"user.id", "userId"},
+                {"user@id", "userid"},
+                {"na$me?", "na$me"},
+                {"a\u2603b", "ab"},
+                {"NAME", "NAME"},
+                {"class", "_class"},
+                {"return", "_return"},
+                {"42items", "_42items"}
+        };
+    }
+
+    @Test(dataProvider = "variableNames")
+    public void testVariableAndParameterNames(String input, String expected) {
+        AndroidClientCodegen codegen = new AndroidClientCodegen();
+        Assert.assertEquals(codegen.toVarName(input), expected);
+        Assert.assertEquals(codegen.toParamName(input), expected);
+    }
+
+    @Test
+    public void testModelAndOperationNames() {
+        AndroidClientCodegen codegen = new AndroidClientCodegen();
+        Assert.assertEquals(codegen.toModelName("name"), "Name");
+        Assert.assertEquals(codegen.toModelName("$name"), "Name");
+        Assert.assertEquals(codegen.toModelName("nam#e"), "Name");
+        Assert.assertEquals(codegen.toModelName("$another-fake?"), "AnotherFake");
+        Assert.assertEquals(codegen.toOperationId("get$pet"), "getpet");
+        Assert.assertEquals(codegen.toOperationId("class"), "callClass");
+    }
 
     @Test
     public void testInitialConfigValues() throws Exception {
