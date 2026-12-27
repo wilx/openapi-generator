@@ -4388,6 +4388,14 @@ public class JavaClientCodegenTest {
             return generateFromSpec("src/test/resources/3_0/java/" + fixture + ".yaml", customize);
         }
 
+        Map<String, File> documentedModels(String fixture) {
+            return generateFromSpec("src/test/resources/" + fixture + ".yaml", config -> {
+                if (JAVA_GENERATOR.equals(generator)) {
+                    config.addAdditionalProperty(CodegenConstants.SERIALIZATION_LIBRARY, serializer.toString());
+                }
+            });
+        }
+
         Map<String, File> generateFromSpec(String inputSpec, Consumer<CodegenConfigurator> customize) {
             CodegenConfigurator config = new CodegenConfigurator()
                     .setGeneratorName(generator)
@@ -4688,27 +4696,106 @@ public class JavaClientCodegenTest {
     }
 
     @Test(dataProvider = "discriminatorClients")
-    public void testExampleOnlyPropertiesInAllOf_issue7980(AllOfClient client) {
-        Map<String, File> files = client.generateFromSpec("src/test/resources/2_0/java/issue_7980.yaml", config -> {
-            if (JAVA_GENERATOR.equals(client.generator)) {
-                config.addAdditionalProperty(CodegenConstants.SERIALIZATION_LIBRARY, client.serializer.toString());
-            }
-        });
+    public void testExampleOnlyPropertiesInAllOf_issue7980(AllOfClient client) throws Exception {
+        Map<String, File> files = client.documentedModels("2_0/java/issue_7980");
+        for (String field : List.of("id", "type", "sequence", "note", "active")) {
+            assertOnlyRootDeclares(client, files, field, "CaseEvent", "CaseStatusEvent");
+        }
+        Path output = compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
+                + "public class ModelUsage {\n"
+                + "  public static Integer update(CaseStatusEvent event, CaseEvent.TypeEnum type) {\n"
+                + "    CaseEvent parent = event;\n"
+                + "    parent.setId(51);\n"
+                + "    parent.setType(type);\n"
+                + "    event.setNewStatus(\"closed\");\n"
+                + "    return event.getId();\n"
+                + "  }\n"
+                + "}");
+        try (URLClassLoader loader = modelLoader(output)) {
+            Class<?> parent = loader.loadClass("org.openapitools.client.model.CaseEvent");
+            Class<?> child = loader.loadClass("org.openapitools.client.model.CaseStatusEvent");
+            Class<?> type = loader.loadClass(parent.getName() + "$TypeEnum");
+            Object status = Arrays.stream(type.getEnumConstants()).filter(v -> "CaseStatusEvent".equals(v.toString()))
+                    .findFirst().orElseThrow();
+            Object event = client.isMicronaut() ? child.getConstructor(type).newInstance(status)
+                    : child.getConstructor().newInstance();
+            assertThat(child.getDeclaredClasses()).extracting(Class::getSimpleName).doesNotContain("TypeEnum");
+            // An example neither initializes the id nor restricts the enum to that one value.
+            assertThat(child.getMethod("getId").invoke(event)).isNull();
+            Object note = Arrays.stream(type.getEnumConstants()).filter(v -> "CaseNoteEvent".equals(v.toString()))
+                    .findFirst().orElseThrow();
+            parent.getMethod("setType", type).invoke(event, note);
+            assertThat(child.getMethod("getType").invoke(event)).hasToString("CaseNoteEvent");
+            assertThat(loader.loadClass("ModelUsage").getMethod("update", child, type).invoke(null, event, status))
+                    .isEqualTo(51);
+            String json = client.write(event);
+            assertThat(json).containsOnlyOnce("\"id\"").containsOnlyOnce("\"type\"");
+            assertThat(new ObjectMapper().readTree(json).path("type").asText()).isEqualTo("CaseStatusEvent");
+            // Plain Jackson cannot invoke Micronaut's introspected required-argument constructor.
+            Object restored = client.isMicronaut()
+                    ? new ObjectMapper().readerForUpdating(child.getConstructor(type).newInstance(status)).readValue(json)
+                    : client.readSubtype(json, parent, child);
+            assertThat(restored).isExactlyInstanceOf(child);
+            assertThat(parent.getMethod("getId").invoke(restored)).isEqualTo(51);
+            assertThat(child.getMethod("getType").invoke(restored)).hasToString("CaseStatusEvent");
+            assertThat(child.getMethod("getNewStatus").invoke(restored)).isEqualTo("closed");
+        }
+    }
 
-        // The child supplies examples for the inherited fields and introduces only newStatus.
-        Assertions.assertAll(client + " " + client.serializer,
-                () -> assertOnlyRootDeclares(client, files, "id", "CaseEvent", "CaseStatusEvent"),
-                () -> assertOnlyRootDeclares(client, files, "type", "CaseEvent", "CaseStatusEvent"),
-                () -> compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
-                        + "class ModelUsage {\n"
-                        + "  Integer update(CaseStatusEvent event, CaseEvent.TypeEnum type) {\n"
-                        + "    CaseEvent parent = event;\n"
-                        + "    parent.setId(51);\n"
-                        + "    parent.setType(type);\n"
-                        + "    event.setNewStatus(\"closed\");\n"
-                        + "    return event.getId();\n"
-                        + "  }\n"
-                        + "}"));
+    @Test(dataProvider = "discriminatorClients")
+    public void testFlattenedDocumentationInAllOf_issue7980(AllOfClient client) throws Exception {
+        Map<String, File> files = client.documentedModels("3_0/java/allof-documentation");
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            for (String name : List.of("FlatRecord", "ReverseRecord")) {
+                Class<?> record = loader.loadClass("org.openapitools.client.model." + name);
+                assertThat(record.getSuperclass()).isEqualTo(Object.class);
+                assertThat(record.getDeclaredField("number").getType()).isEqualTo(Long.class);
+                assertThat(record.getMethod("getName").getReturnType()).isEqualTo(String.class);
+                assertThat(record.getMethod("getDetails").getReturnType().getSimpleName()).isEqualTo("Details");
+                assertThat(record.getMethod("getTags").getGenericReturnType().getTypeName())
+                        .isEqualTo("java.util.List<java.lang.String>");
+            }
+        }
+    }
+
+    @Test
+    public void testDocumentedPropertyConstructorsAndBuilders_issue7980() throws Exception {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, WEBCLIENT, Serializer.JACKSON);
+        Map<String, File> files = client.generateFromSpec("src/test/resources/2_0/java/issue_7980.yaml", config ->
+                config.addAdditionalProperty(AbstractJavaCodegen.GENERATE_BUILDERS, true)
+                        .addAdditionalProperty(AbstractJavaCodegen.GENERATE_CONSTRUCTOR_WITH_ALL_ARGS, true));
+        Path output = compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
+                + "public class ModelUsage {\n"
+                + "  public static CaseStatusEvent build() {\n"
+                + "    return CaseStatusEvent.builder().id(51).newStatus(\"closed\").build();\n"
+                + "  }\n"
+                + "  public static CaseStatusEvent construct() {\n"
+                + "    return new CaseStatusEvent(51, CaseEvent.TypeEnum.CASE_STATUS_EVENT, 7L, \"note\", true, \"closed\");\n"
+                + "  }\n"
+                + "}");
+        try (URLClassLoader loader = modelLoader(output)) {
+            for (String method : List.of("build", "construct")) {
+                Object event = loader.loadClass("ModelUsage").getMethod(method).invoke(null);
+                assertThat(event.getClass().getMethod("getId").invoke(event)).isEqualTo(51);
+                assertThat(event.getClass().getMethod("getNewStatus").invoke(event)).isEqualTo("closed");
+            }
+        }
+    }
+
+    @Test(dataProvider = "discriminatorClients")
+    public void testInheritedDocumentationInAllOf_issue7980(AllOfClient client) throws Exception {
+        Map<String, File> files = client.documentedModels("3_1/java/allof-documentation");
+        assertOnlyRootDeclares(client, files, "id", "Entity", "Record", "DetailedRecord");
+        assertOnlyRootDeclares(client, files, "label", "Record", "DetailedRecord");
+        assertOnlyRootDeclares(client, files, "tags", "Record", "DetailedRecord");
+        compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
+                + "class ModelUsage {\n"
+                + "  Integer update(DetailedRecord record) {\n"
+                + (client.hasFluentMethods() ? "    DetailedRecord updated = record.label(\"new\").addTagsItem(\"one\");\n"
+                                             : "    record.setLabel(\"new\");\n")
+                + "    return record.getId();\n"
+                + "  }\n"
+                + "}");
     }
 
     @Test(dataProvider = "discriminatorClients")

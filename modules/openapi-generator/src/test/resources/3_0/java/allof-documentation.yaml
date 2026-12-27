@@ -1,0 +1,33 @@
+openapi: 3.0.4
+info: { title: Documentation on flattened properties, version: '1' }
+paths: {}
+components:
+  schemas:
+    Details:
+      type: object
+      properties:
+        text: { type: string }
+    BaseRecord:
+      type: object
+      required: [number]
+      properties:
+        number: { type: integer, format: int64, minimum: 1, maximum: 100, title: Number, example: 1 }
+        name: { type: string, nullable: true, minLength: 2, description: Original name }
+        details: { $ref: '#/components/schemas/Details' }
+        tags: { type: array, items: { type: string } }
+    FlatRecord:
+      allOf:
+        - $ref: '#/components/schemas/BaseRecord'
+        - type: object
+          properties:
+            number: { type: integer, title: Sequence, description: Local number, example: 50 }
+            name: { description: Local name }
+            details: { title: Record details }
+            tags: { example: [one, two] }
+    ReverseRecord:
+      allOf:
+        - type: object
+          properties:
+            number: { example: 60 }
+            name: { title: Display name }
+        - $ref: '#/components/schemas/BaseRecord'

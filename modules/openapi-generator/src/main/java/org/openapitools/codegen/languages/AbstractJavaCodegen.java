@@ -468,6 +468,9 @@ public abstract class AbstractJavaCodegen extends DefaultCodegen implements Code
     public void processOpts() {
         useCodegenAsMustacheParentContext();
         super.processOpts();
+        if (modelInheritance != null && getTag() == CodegenType.CLIENT) {
+            modelInheritance.swaggerProperties = JavaAllOfDocumentation.swaggerProperties(openAPI);
+        }
 
         if (null != defaultDocumentationProvider()) {
             documentationProvider = DocumentationProvider.ofCliOption(
@@ -2914,6 +2917,16 @@ public abstract class AbstractJavaCodegen extends DefaultCodegen implements Code
         }
 
         return operationId;
+    }
+
+    @Override
+    protected void addVars(CodegenModel model, Map<String, Schema> properties, List<String> required,
+                           Map<String, Schema> allProperties, List<String> allRequired) {
+        if (modelInheritance != null && getTag() == CodegenType.CLIENT && allProperties != null) {
+            new JavaAllOfDocumentation(openAPI, modelInheritance.swaggerProperties)
+                    .resolve(model, properties, required, allProperties, allRequired);
+        }
+        super.addVars(model, properties, required, allProperties, allRequired);
     }
 
     @Override

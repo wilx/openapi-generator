@@ -25,7 +25,6 @@ import org.openapitools.codegen.model.EnumVarMap;
 import org.openapitools.codegen.utils.EnumUtils;
 
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -59,7 +58,7 @@ final class JavaEnumDiscriminator {
 
     static JavaEnumDiscriminator find(CodegenModel model, CodegenConfig codegen) {
         for (CodegenProperty property : model.vars) {
-            if (!inlineEnum(property)) {
+            if (!inlineEnum(property) || JavaAllOfDocumentation.inheritsField(property)) {
                 continue;
             }
             CodegenProperty declaration = property;
@@ -188,11 +187,6 @@ final class JavaEnumDiscriminator {
             narrowed.put("initial", expression);
         }
         pojo.put("narrowedDiscriminator", narrowed);
-        // The child's declaration initially excluded the discriminator from parentVars.
-        // Match the parent's constructor order and also expose the inherited builder method.
-        List<CodegenProperty> parentVars = new ArrayList<>(model.parentModel.vars);
-        parentVars.addAll(model.parentModel.parentVars);
-        pojo.put("parentVars", parentVars);
         if (codegen instanceof JavaMicronautAbstractCodegen) {
             boolean hasParameter = JavaModelInheritance.findProperty(model.requiredVars, property.baseName) != null;
             narrowed.put("requiredParameter", hasParameter);

@@ -15,6 +15,9 @@ definitions:
       type:
         type: string
         enum: [CaseNoteEvent, CaseStatusEvent]
+      sequence: { type: integer, format: int64 }
+      note: { type: string }
+      active: { type: boolean }
   CaseStatusEvent:
     allOf:
       - $ref: '#/definitions/CaseEvent'
@@ -24,5 +27,8 @@ definitions:
             example: 50
           type:
             example: CaseStatusEvent
+          sequence: { title: Sequence number }
+          note: { description: Status note }
+          active: { type: boolean, title: Active, description: Current state, example: true }
           newStatus:
             type: string

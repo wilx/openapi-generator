@@ -16,6 +16,7 @@
 
 package org.openapitools.codegen.languages;
 
+import io.swagger.v3.oas.models.media.Schema;
 import org.openapitools.codegen.CodegenConfig;
 import org.openapitools.codegen.CodegenModel;
 import org.openapitools.codegen.CodegenOperation;
@@ -48,6 +49,7 @@ final class JavaModelInheritance {
     // Match a model type on its own or inside a container, leaving already bound types alone.
     private static final Pattern TYPE_NAME = Pattern.compile("(?<!\\p{javaJavaIdentifierPart})\\p{javaJavaIdentifierPart}++(?=>|$)");
     private final Map<String, String> wildcards = new HashMap<>();
+    Map<Schema, Map<String, Schema>> swaggerProperties = Collections.emptyMap();
 
     private static final class TypeParameter {
         final CodegenProperty property;
@@ -172,6 +174,12 @@ final class JavaModelInheritance {
             Map<String, TypeParameter> inherited = bounds.getOrDefault(model.parent, Collections.emptyMap());
             Set<String> inheritedFields = new HashSet<>();
             for (CodegenProperty property : model.vars) {
+                // These templates need the enum's wire value for Jackson even when
+                // the subclass inherits the whole discriminator enum.
+                if (model.hasChildren && property.isDiscriminator && property.isEnum
+                        && (codegen instanceof JavaCXFClientCodegen || codegen instanceof JavaHelidonClientCodegen)) {
+                    property.vendorExtensions.put("x-java-shared-discriminator", true);
+                }
                 if (inheritsField(model, property)) {
                     inheritedFields.add(property.baseName);
                 }
@@ -212,6 +220,11 @@ final class JavaModelInheritance {
         for (CodegenModel parent = model.parentModel; parent != null && rendersAsPojo(parent); parent = parent.parentModel) {
             CodegenProperty inherited = findProperty(parent.vars, property.baseName);
             if (inherited != null) {
+                if (JavaAllOfDocumentation.inheritsField(property)) {
+                    // A documentation-only redeclaration uses the ancestor's contract. The
+                    // model-specific discriminator default may legitimately differ.
+                    return Objects.equals(property.datatypeWithEnum, inherited.datatypeWithEnum);
+                }
                 // jsonSchema includes constraints and extensions, but requiredness
                 // belongs to the enclosing schema and Java types can be remapped.
                 return property.jsonSchema != null && property.jsonSchema.equals(inherited.jsonSchema)
@@ -343,6 +356,14 @@ final class JavaModelInheritance {
                 arguments.add(parameters.getOrDefault(bound.baseName, parameterize(argument)));
             }
             pojo.put("parent", model.parent + arguments);
+        }
+
+        // Redeclarations initially excluded these properties from parentVars. Forward them
+        // in parent constructor order and expose the inherited builder methods.
+        if (discriminator != null || (model.parentModel != null && model.vars.stream().anyMatch(JavaAllOfDocumentation::inheritsField))) {
+            List<CodegenProperty> parentVars = new ArrayList<>(model.parentModel.vars);
+            parentVars.addAll(model.parentModel.parentVars);
+            pojo.put("parentVars", parentVars);
         }
 
         List<CodegenProperty> fields = new ArrayList<>();

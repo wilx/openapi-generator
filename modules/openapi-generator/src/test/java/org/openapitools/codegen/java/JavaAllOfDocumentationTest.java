@@ -1,0 +1,182 @@
+/*
+ * Copyright 2026 OpenAPI-Generator Contributors (https://openapi-generator.tech)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.openapitools.codegen.java;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import io.swagger.v3.core.util.Json;
+import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.media.ComposedSchema;
+import io.swagger.v3.oas.models.media.ObjectSchema;
+import io.swagger.v3.oas.models.media.Schema;
+import org.openapitools.codegen.ClientOptInput;
+import org.openapitools.codegen.CodegenModel;
+import org.openapitools.codegen.CodegenProperty;
+import org.openapitools.codegen.DefaultGenerator;
+import org.openapitools.codegen.TestUtils;
+import org.openapitools.codegen.languages.JavaClientCodegen;
+import org.openapitools.codegen.model.ModelsMap;
+import org.testng.annotations.DataProvider;
+import org.testng.annotations.Test;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.openapitools.codegen.CodegenConstants.MODELS;
+
+/** Check the metadata visible to templates, independently of the generated Java API (#7980). */
+public class JavaAllOfDocumentationTest {
+    private static Map<String, CodegenModel> generate(OpenAPI api) {
+        Map<String, CodegenModel> result = new HashMap<>();
+        JavaClientCodegen codegen = new JavaClientCodegen() {
+            @Override
+            public Map<String, ModelsMap> postProcessAllModels(Map<String, ModelsMap> models) {
+                models = super.postProcessAllModels(models);
+                result.putAll(getAllModels(models));
+                return models;
+            }
+        };
+        codegen.setOutputDir(TestUtils.newTempFolder().toString());
+        DefaultGenerator generator = new DefaultGenerator();
+        generator.setGeneratorPropertyDefault(MODELS, "true");
+        generator.opts(new ClientOptInput().openAPI(api).config(codegen)).generate();
+        return result;
+    }
+
+    private static CodegenProperty property(CodegenModel model, String name) {
+        return model.allVars.stream().filter(p -> name.equals(p.baseName)).findFirst().orElseThrow();
+    }
+
+    private static JsonNode examples(CodegenProperty property) {
+        return Json.mapper().valueToTree(property.vendorExtensions.get("x-java-examples"));
+    }
+
+    @Test
+    public void swaggerDocumentationStaysLocalToTheChild() {
+        OpenAPI api = TestUtils.parseSpec("src/test/resources/2_0/java/issue_7980.yaml");
+        Map<String, CodegenModel> models = generate(api);
+        CodegenModel child = models.get("CaseStatusEvent");
+        assertThat(property(child, "id").example).isEqualTo("50");
+        assertThat(property(child, "id").vendorExtensions).containsEntry("x-java-inherited-field", true);
+        assertThat(property(child, "sequence").title).isEqualTo("Sequence number");
+        assertThat(property(child, "note").description).isEqualTo("Status note");
+        assertThat(property(child, "active").example).isEqualTo("true");
+        assertThat(property(child, "type").required).isTrue();
+        assertThat(property(child, "type")._enum).containsExactly("CaseNoteEvent", "CaseStatusEvent");
+        assertThat(property(models.get("CaseEvent"), "id").example).isEqualTo("1");
+        Schema<?> parent = api.getComponents().getSchemas().get("CaseEvent");
+        assertThat(parent.getProperties().get("id").getExample()).hasToString("1");
+        assertThat(parent.getProperties().get("sequence").getTitle()).isNull();
+    }
+
+    @Test
+    public void aDocumentedChildDoesNotChangeInheritedMethodsOnItsSibling() {
+        OpenAPI api = TestUtils.parseSpec("src/test/resources/2_0/java/issue_7980.yaml");
+        Schema<?> sibling = new ComposedSchema()
+                .addAllOfItem(new Schema<>().$ref("#/components/schemas/CaseEvent"))
+                .addAllOfItem(new ObjectSchema().addProperty("text", new Schema<>().type("string")));
+        api.getComponents().addSchemas("Sibling", sibling);
+        JavaClientCodegen codegen = new JavaClientCodegen();
+        codegen.setOpenAPI(api);
+        codegen.fromModel("CaseStatusEvent", api.getComponents().getSchemas().get("CaseStatusEvent"));
+        CodegenModel model = codegen.fromModel("Sibling", sibling);
+        assertThat(property(model, "id").example).isEqualTo("1");
+        assertThat(property(model, "id").isOverridden).isTrue();
+        assertThat(property(model, "type").isOverridden).isTrue();
+    }
+
+    @Test
+    public void requirednessChangesAreSeparateFromDocumentation() {
+        OpenAPI api = TestUtils.parseSpec("src/test/resources/2_0/java/issue_7980.yaml");
+        Schema<?> child = api.getComponents().getSchemas().get("CaseStatusEvent");
+        child.getAllOf().get(1).addRequiredItem("id");
+        JavaClientCodegen codegen = new JavaClientCodegen();
+        codegen.setOpenAPI(api);
+        CodegenProperty id = property(codegen.fromModel("CaseStatusEvent", child), "id");
+        assertThat(id.required).isTrue();
+        assertThat(id.vendorExtensions).doesNotContainKey("x-java-inherited-field");
+    }
+
+    @Test
+    public void flattenedPropertiesKeepConstraintsAndIndependentDocumentation() {
+        Map<String, CodegenModel> models = generate(TestUtils.parseSpec("src/test/resources/3_0/java/allof-documentation.yaml"));
+        CodegenModel flat = models.get("FlatRecord");
+        CodegenModel reverse = models.get("ReverseRecord");
+        for (CodegenModel model : List.of(flat, reverse)) {
+            CodegenProperty number = property(model, "number");
+            assertThat(number.required).isTrue();
+            assertThat(number.getFormat()).isEqualTo("int64");
+            assertThat(number.minimum).isEqualTo("1");
+            assertThat(number.maximum).isEqualTo("100");
+            assertThat(property(model, "name").isNullable).isTrue();
+            assertThat(property(model, "name").minLength).isEqualTo(2);
+        }
+        assertThat(property(flat, "number").title).isEqualTo("Sequence");
+        assertThat(property(flat, "number").description).isEqualTo("Local number");
+        assertThat(property(flat, "number").example).isEqualTo("50");
+        assertThat(property(flat, "details").title).isEqualTo("Record details");
+        assertThat(property(reverse, "number").title).isEqualTo("Number");
+        assertThat(property(reverse, "number").example).isEqualTo("60");
+        assertThat(property(reverse, "name").description).isEqualTo("Original name");
+        assertThat(property(models.get("BaseRecord"), "number").example).isEqualTo("1");
+    }
+
+    @Test
+    public void collectExamplesWithoutFlatteningArrayValues() {
+        Map<String, CodegenModel> models = generate(TestUtils.parseSpec("src/test/resources/3_1/java/allof-documentation.yaml"));
+        CodegenModel child = models.get("DetailedRecord");
+        CodegenProperty id = property(child, "id");
+        assertThat(id.isReadOnly).isTrue();
+        assertThat(id.title).isEqualTo("Identifier");
+        assertThat(id.description).isEqualTo("Record identifier");
+        assertThat(examples(id)).isEqualTo(Json.mapper().valueToTree(List.of(1, 2, 50, 60)));
+        assertThat(examples(property(child, "tags")))
+                .isEqualTo(Json.mapper().valueToTree(List.of(List.of("one"), List.of("two"), List.of("three", "four"))));
+        CodegenProperty label = property(child, "label");
+        assertThat(label.isNullable).isTrue();
+        assertThat(label.maxLength).isEqualTo(50);
+        assertThat(label.title).isEqualTo("Display label");
+        assertThat(label.description).isEqualTo("Detailed label");
+        assertThat(label.example).isEqualTo("Special");
+        assertThat(examples(label)).isEqualTo(Json.mapper().valueToTree(List.of("A", "B")));
+        assertThat(property(models.get("Record"), "label").example).isEqualTo("Basic");
+    }
+
+    @DataProvider
+    public Object[][] changedContracts() {
+        return new Object[][] {
+                {"minimum: 20"}, {"minimum: 5"}, {"maximum: 2"}, {"type: string"}, {"type: object"},
+                {"type: integer, nullable: true"}, {"default: 20"}, {"readOnly: true"}, {"writeOnly: true"},
+                {"type: integer, format: int64"}, {"x-field-extra-annotation: '@Deprecated'"}
+        };
+    }
+
+    @Test(dataProvider = "changedContracts")
+    public void documentationDoesNotHideAChangedContract(String keywords) {
+        OpenAPI api = TestUtils.parseContent("openapi: 3.0.4\ninfo: {title: Test, version: '1'}\npaths: {}\n"
+                + "components:\n  schemas:\n    Parent:\n      type: object\n      discriminator: {propertyName: kind}\n"
+                + "      required: [kind]\n      properties:\n        kind: {type: string}\n"
+                + "        value: {type: integer, minimum: 10}\n"
+                + "    Child:\n      allOf:\n        - $ref: '#/components/schemas/Parent'\n"
+                + "        - type: object\n          properties:\n            value: {description: Changed, " + keywords + "}\n");
+        JavaClientCodegen codegen = new JavaClientCodegen();
+        codegen.setOpenAPI(api);
+        CodegenModel child = codegen.fromModel("Child", api.getComponents().getSchemas().get("Child"));
+        assertThat(property(child, "value").vendorExtensions).doesNotContainKey("x-java-inherited-field");
+    }
+}

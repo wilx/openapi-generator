@@ -79,6 +79,16 @@ public class AndroidClientCodegen extends DefaultCodegen implements CodegenConfi
     private final JavaModelInheritance modelInheritance = new JavaModelInheritance();
 
     @Override
+    protected void addVars(CodegenModel model, Map<String, Schema> properties, List<String> required,
+                           Map<String, Schema> allProperties, List<String> allRequired) {
+        if (allProperties != null) {
+            new JavaAllOfDocumentation(openAPI, modelInheritance.swaggerProperties)
+                    .resolve(model, properties, required, allProperties, allRequired);
+        }
+        super.addVars(model, properties, required, allProperties, allRequired);
+    }
+
+    @Override
     public Map<String, ModelsMap> postProcessAllModels(Map<String, ModelsMap> objs) {
         objs = super.postProcessAllModels(objs);
         modelInheritance.configure(getAllModels(objs), this, true);
@@ -434,6 +444,7 @@ public class AndroidClientCodegen extends DefaultCodegen implements CodegenConfi
     @Override
     public void processOpts() {
         super.processOpts();
+        modelInheritance.swaggerProperties = JavaAllOfDocumentation.swaggerProperties(openAPI);
 
         if (additionalProperties.containsKey(CodegenConstants.INVOKER_PACKAGE)) {
             this.setInvokerPackage((String) additionalProperties.get(CodegenConstants.INVOKER_PACKAGE));

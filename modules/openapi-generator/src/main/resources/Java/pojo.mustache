@@ -113,7 +113,7 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
     {{#discriminator}}
     {{^sharedDiscriminator}}
     {{#discriminator.isEnum}}
-    this.{{{discriminatorName}}} = this.getClass().getSimpleName();
+{{>discriminator_init}}
     {{/discriminator.isEnum}}
     {{/sharedDiscriminator}}
     {{/discriminator}}
