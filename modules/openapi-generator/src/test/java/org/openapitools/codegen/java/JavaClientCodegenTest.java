@@ -5674,7 +5674,14 @@ public class JavaClientCodegenTest {
     }
 
     private static Map<String, File> unconstrainedValueModels(AllOfClient client, String fixture) {
+        return refinementModels(client, fixture, false);
+    }
+
+    private static Map<String, File> refinementModels(AllOfClient client, String fixture, boolean refAsParent) {
         return client.generateFromSpec("src/test/resources/" + fixture + ".yaml", config -> {
+            if (refAsParent) {
+                config.addOpenapiNormalizer("REF_AS_PARENT_IN_ALLOF", "true");
+            }
             if (client.hasGeneratedGsonMethods()) {
                 configureOkhttpGson(client, config);
             } else if (JAVA_GENERATOR.equals(client.generator)) {
@@ -6082,6 +6089,108 @@ public class JavaClientCodegenTest {
             assertThat(value).isExactlyInstanceOf(loader.loadClass(model + property.getValue()));
             assertThat(child.getMethod(getter).invoke(restored)).isSameAs(value);
         }
+    }
+
+    @Test(dataProvider = "nullableClients")
+    public void testNarrowedFreeFormListItems(AllOfClient client) throws Exception {
+        Map<String, File> files = refinementModels(client, "2_0/java/allof-free-form-list-items", true);
+        Path output = compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
+                + "import java.util.*;\n"
+                + "public class ModelUsage {\n"
+                + "  public static CollectionDocument<ApiError> update(ErrorDocument child) {\n"
+                + "    CollectionDocument<ApiError> parent = child;\n"
+                + "    List<ApiError> errors = parent.getErrors();\n"
+                + "    ApiError item = errors.get(0);\n"
+                + "    child.setErrors(List.of());\n"
+                + "    if (!parent.getErrors().isEmpty()) throw new AssertionError(\"child.setErrors\");\n"
+                + "    parent.setErrors(List.of(item));\n"
+                + "    List<ApiError> fromChild = child.getErrors();\n"
+                + "    if (fromChild.get(0) != item) throw new AssertionError(\"parent.setErrors\");\n"
+                + (client.hasFluentMethods()
+                ? "    ErrorDocument updated = child.errors(new ArrayList<>()).addErrorsItem(item);\n"
+                + "    if (updated != child) throw new AssertionError(\"addErrorsItem\");\n" : "")
+                + "    return parent;\n"
+                + "  }\n"
+                + "  public static CollectionDocument<ApiWarning> update(WarningDocument child) {\n"
+                + "    CollectionDocument<ApiWarning> parent = child;\n"
+                + "    List<ApiWarning> warnings = child.getErrors();\n"
+                + "    parent.setErrors(warnings);\n"
+                + "    child.setErrors(parent.getErrors());\n"
+                + "    return parent;\n"
+                + "  }\n"
+                + "}\n");
+        assertOnlyRootDeclares(client, files, "errors", "CollectionDocument", "ErrorDocument", "WarningDocument");
+        assertIncompatibleModelUsage(output,
+                "void set(ErrorDocument doc, java.util.List<ApiWarning> warnings) { doc.setErrors(warnings); }", "ApiError");
+        assertIncompatibleModelUsage(output,
+                "void set(CollectionDocument<ApiError> doc, java.util.List<ApiWarning> warnings) { doc.setErrors(warnings); }",
+                "ApiError");
+        assertIncompatibleModelUsage(output, client.hasFluentMethods()
+                ? "void add(ErrorDocument doc, ApiWarning warning) { doc.addErrorsItem(warning); }"
+                : "void add(ErrorDocument doc, ApiWarning warning) { doc.getErrors().add(warning); }", "ApiError");
+
+        try (URLClassLoader loader = modelLoader(output)) {
+            assertDocumentRoundTrip(client, loader, "ErrorDocument", "ApiError", List.class,
+                    "{\"href\":\"/errors\",\"errors\":[{\"message\":\"missing\"}]}");
+            assertDocumentRoundTrip(client, loader, "WarningDocument", "ApiWarning", List.class,
+                    "{\"href\":\"/warnings\",\"errors\":[{\"severity\":\"low\"}]}");
+        }
+    }
+
+    @Test(dataProvider = "nullableClients")
+    public void testNarrowedFreeFormSetItems(AllOfClient client) throws Exception {
+        Map<String, File> files = refinementModels(client, "3_0/java/allof-free-form-set-items", true);
+        Path output = compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
+                + "import java.util.*;\n"
+                + "public class ModelUsage {\n"
+                + "  public static CollectionDocument<ApiError> update(ErrorDocument child) {\n"
+                + "    LabeledDocument<ApiError> middle = child;\n"
+                + "    CollectionDocument<ApiError> parent = middle;\n"
+                + "    Set<ApiError> errors = parent.getErrors();\n"
+                + "    ApiError item = errors.iterator().next();\n"
+                + "    child.setErrors(Set.of());\n"
+                + "    if (!parent.getErrors().isEmpty()) throw new AssertionError(\"child.setErrors\");\n"
+                + "    parent.setErrors(Set.of(item));\n"
+                + "    Set<ApiError> fromChild = child.getErrors();\n"
+                + "    if (fromChild.iterator().next() != item) throw new AssertionError(\"parent.setErrors\");\n"
+                + (client.hasFluentMethods()
+                ? "    ErrorDocument updated = child.errors(new HashSet<>()).addErrorsItem(item);\n"
+                + "    if (updated != child) throw new AssertionError(\"addErrorsItem\");\n" : "")
+                + "    return parent;\n"
+                + "  }\n"
+                + "}\n");
+        assertOnlyRootDeclares(client, files, "errors", "CollectionDocument", "LabeledDocument", "ErrorDocument");
+        assertIncompatibleModelUsage(output,
+                "void set(ErrorDocument doc, java.util.Set<Object> errors) { doc.setErrors(errors); }", "ApiError");
+        try (URLClassLoader loader = modelLoader(output)) {
+            assertDocumentRoundTrip(client, loader, "ErrorDocument", "ApiError", Set.class,
+                    "{\"href\":\"/errors\",\"label\":\"unique\",\"errors\":[{\"message\":\"missing\"}]}");
+        }
+    }
+
+    private static void assertDocumentRoundTrip(AllOfClient client, ClassLoader loader, String document,
+                                                String element, Class<?> collection, String json) throws Exception {
+        String pkg = "org.openapitools.client.model.";
+        Class<?> child = loader.loadClass(pkg + document);
+        Class<?> parent = loader.loadClass(pkg + "CollectionDocument");
+        Method update = loader.loadClass("ModelUsage").getMethod("update", child);
+        // There is no discriminator. Bind the concrete child before accessing it through the typed parent.
+        String serialized = client.write(client.read(json, child));
+        assertThat(serialized).containsOnlyOnce("\"errors\"");
+        assertThat(JsonParser.parseString(serialized)).isEqualTo(JsonParser.parseString(json));
+
+        Object restored = client.read(serialized, child);
+        assertThat(restored).isExactlyInstanceOf(child);
+        Object errors = parent.getMethod("getErrors").invoke(restored);
+        assertThat(errors).isInstanceOf(collection);
+        assertThat(child.getMethod("getErrors").invoke(restored)).isSameAs(errors);
+        assertThat((Collection<?>) errors).singleElement().isExactlyInstanceOf(loader.loadClass(pkg + element));
+
+        Object throughParent = update.invoke(null, restored);
+        assertThat(throughParent).isSameAs(restored);
+        String updated = client.write(throughParent);
+        assertThat(updated).containsOnlyOnce("\"errors\"");
+        assertThat(JsonParser.parseString(updated)).isEqualTo(JsonParser.parseString(json));
     }
 
     @Test(dataProvider = "allOfClientLibraries")

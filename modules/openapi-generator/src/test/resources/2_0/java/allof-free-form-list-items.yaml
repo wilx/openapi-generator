@@ -1,0 +1,37 @@
+swagger: '2.0'
+info: { title: Narrowing free-form list items, version: '1' }
+paths: {}
+definitions:
+  # Reduced from NPR Identity v2. The parent accepts any object as an array item.
+  CollectionDocument:
+    type: object
+    required: [href, errors]
+    properties:
+      href: { type: string }
+      errors:
+        type: array
+        items: { type: object }
+  ErrorDocument:
+    allOf:
+      - $ref: '#/definitions/CollectionDocument'
+      - type: object
+        properties:
+          errors:
+            type: array
+            items: { $ref: '#/definitions/ApiError' }
+  WarningDocument:
+    allOf:
+      - $ref: '#/definitions/CollectionDocument'
+      - type: object
+        properties:
+          errors:
+            type: array
+            items: { $ref: '#/definitions/ApiWarning' }
+  ApiError:
+    type: object
+    properties:
+      message: { type: string }
+  ApiWarning:
+    type: object
+    properties:
+      severity: { type: string }

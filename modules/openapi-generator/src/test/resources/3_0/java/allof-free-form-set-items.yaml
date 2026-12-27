@@ -1,0 +1,32 @@
+openapi: 3.0.3
+info: { title: Narrowing free-form set items through an intermediate model, version: '1' }
+paths: {}
+components:
+  schemas:
+    CollectionDocument:
+      type: object
+      properties:
+        href: { type: string }
+        errors:
+          type: array
+          uniqueItems: true
+          items: { type: object }
+    LabeledDocument:
+      allOf:
+        - $ref: '#/components/schemas/CollectionDocument'
+        - type: object
+          properties:
+            label: { type: string }
+    ErrorDocument:
+      allOf:
+        - $ref: '#/components/schemas/LabeledDocument'
+        - type: object
+          properties:
+            errors:
+              type: array
+              uniqueItems: true
+              items: { $ref: '#/components/schemas/ApiError' }
+    ApiError:
+      type: object
+      properties:
+        message: { type: string }
