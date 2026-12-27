@@ -4688,6 +4688,30 @@ public class JavaClientCodegenTest {
     }
 
     @Test(dataProvider = "discriminatorClients")
+    public void testExampleOnlyPropertiesInAllOf_issue7980(AllOfClient client) {
+        Map<String, File> files = client.generateFromSpec("src/test/resources/2_0/java/issue_7980.yaml", config -> {
+            if (JAVA_GENERATOR.equals(client.generator)) {
+                config.addAdditionalProperty(CodegenConstants.SERIALIZATION_LIBRARY, client.serializer.toString());
+            }
+        });
+
+        // The child supplies examples for the inherited fields and introduces only newStatus.
+        Assertions.assertAll(client + " " + client.serializer,
+                () -> assertOnlyRootDeclares(client, files, "id", "CaseEvent", "CaseStatusEvent"),
+                () -> assertOnlyRootDeclares(client, files, "type", "CaseEvent", "CaseStatusEvent"),
+                () -> compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
+                        + "class ModelUsage {\n"
+                        + "  Integer update(CaseStatusEvent event, CaseEvent.TypeEnum type) {\n"
+                        + "    CaseEvent parent = event;\n"
+                        + "    parent.setId(51);\n"
+                        + "    parent.setType(type);\n"
+                        + "    event.setNewStatus(\"closed\");\n"
+                        + "    return event.getId();\n"
+                        + "  }\n"
+                        + "}"));
+    }
+
+    @Test(dataProvider = "discriminatorClients")
     public void testNarrowedDiscriminatorEnumInAllOf_issue25429(AllOfClient client) throws Exception {
         Map<String, File> files = client.generateFromSpec("src/test/resources/3_1/java/issue_25429.yaml", config -> {
             if (JAVA_GENERATOR.equals(client.generator)) {
