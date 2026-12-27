@@ -1,0 +1,19 @@
+openapi: 3.1.0
+info: { title: Required and nullable inherited properties, version: "1" }
+paths: {}
+components:
+  schemas:
+    Base:
+      type: object
+      x-parent: true
+      required: [id]
+      properties:
+        id: { type: integer }
+        name: { type: [string, "null"], maxLength: 20, examples: [original] }
+    Derived:
+      allOf:
+        - $ref: '#/components/schemas/Base'
+        - required: [name]
+        - properties:
+            id: { type: integer }
+            name: { description: Local, examples: [updated] }

@@ -4653,7 +4653,7 @@ public class JavaClientCodegenTest {
     }
 
     @Test(dataProvider = "allOfClientLibraries")
-    public void testRedeclaredPropertiesWithDifferentContracts(AllOfClient client) {
+    public void testRedeclaredPropertiesWithDifferentContracts(AllOfClient client) throws IOException {
         Map<String, File> files = client.models("allof-inherited-properties");
         JavaFileAssert ranked = JavaFileAssert.assertThat(files.get("RankedFolder.java"));
         // Android does not quote string defaults. A different contract must still be retained.
@@ -4662,7 +4662,7 @@ public class JavaClientCodegenTest {
         } else {
             ranked.assertMethod("getLabel");
         }
-        ranked.assertMethod("getRank");
+        assertOnlyRootDeclares(client, files, "rank", "Folder", "RankedFolder");
         if (JAVA_GENERATOR.equals(client.generator) && client.serializer != Serializer.JSONB) {
             String annotations = JERSEY3.equals(client.library) || RESTCLIENT.equals(client.library) ? "jakarta" : "javax";
             ranked.assertMethod("getRank").hasAnnotation(annotations + ".annotation.Nonnull");
@@ -4796,6 +4796,130 @@ public class JavaClientCodegenTest {
                 + "    return record.getId();\n"
                 + "  }\n"
                 + "}");
+    }
+
+    @Test(dataProvider = "discriminatorClients")
+    public void testRequiredInheritedProperties_issue13158(AllOfClient client) throws Exception {
+        Map<String, File> files = client.documentedModels("3_0/java/issue_13158");
+        assertOnlyRootDeclares(client, files, "param", "BaseValue", "RequiredValue", "RepeatedValue",
+                "DocumentedValue", "IntermediateValue", "RankedValue", "OptionalValue");
+        assertOnlyRootDeclares(client, files, "rank", "IntermediateValue", "RankedValue");
+        Path output = compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
+                + "public class ModelUsage {\n"
+                + "  public static String update(RepeatedValue value) {\n"
+                + "    BaseValue parent = value; parent.setParam(\"first\");\n"
+                + "    if (!\"first\".equals(value.getParam())) throw new AssertionError();\n"
+                + (client.hasFluentMethods() ? "    value = value.param(\"second\");\n" : "    value.setParam(\"second\");\n")
+                + "    return parent.getParam();\n"
+                + "  }\n"
+                + "  public static Attributes.StateEnum state(RequiredAttributes value) { return value.getState(); }\n"
+                + "}");
+        try (URLClassLoader loader = modelLoader(output)) {
+            String pkg = "org.openapitools.client.model.";
+            Class<?> parent = loader.loadClass(pkg + "BaseValue");
+            Field field = parent.getDeclaredField("param");
+            field.setAccessible(true);
+            for (String name : List.of("RequiredValue", "RepeatedValue", "DocumentedValue")) {
+                Class<?> child = loader.loadClass(pkg + name);
+                assertThat(child.getSuperclass()).isEqualTo(parent);
+                Object value;
+                if (client.isMicronaut()) {
+                    value = child.getConstructor(String.class).newInstance("initial");
+                    assertThat(field.get(value)).isEqualTo("initial");
+                } else {
+                    value = child.getConstructor().newInstance();
+                }
+                if ("RepeatedValue".equals(name)) {
+                    assertThat(loader.loadClass("ModelUsage").getMethod("update", child).invoke(null, value)).isEqualTo("second");
+                }
+                child.getMethod("setParam", String.class).invoke(value, "updated");
+                assertThat(field.get(value)).isEqualTo("updated");
+                String json = client.write(value);
+                assertThat(json).containsOnlyOnce("\"param\"");
+                Object restored = client.isMicronaut()
+                        ? new ObjectMapper().readerForUpdating(child.getConstructor(String.class).newInstance("old")).readValue(json)
+                        : client.read(json, child);
+                assertThat(field.get(restored)).isEqualTo("updated");
+                if (client.hasGeneratedGsonMethods() || (OKHTTP.equals(client.library) && client.serializer == Serializer.JSONB)) {
+                    assertThatThrownBy(() -> client.read("{}", child)).hasStackTraceContaining("param");
+                }
+            }
+            Class<?> flat = loader.loadClass(pkg + "FlatValue");
+            assertThat(flat.getSuperclass()).isEqualTo(Object.class);
+            assertThat(flat.getDeclaredField("param").getType()).isEqualTo(String.class);
+            Class<?> ranked = loader.loadClass(pkg + "RankedValue");
+            assertThat(ranked.getSuperclass().getSimpleName()).isEqualTo("IntermediateValue");
+            assertThat(ranked.getMethods()).extracting(Method::getName).doesNotContain("setRank");
+            if (client.hasReadOnlyConstructor()) {
+                Object value = ranked.getConstructor(Integer.class).newInstance(17);
+                assertThat(ranked.getMethod("getRank").invoke(value)).isEqualTo(17);
+            }
+            if (client.hasGeneratedGsonMethods() || (OKHTTP.equals(client.library) && client.serializer == Serializer.JSONB)) {
+                Class<?> attributes = loader.loadClass(pkg + "RequiredAttributes");
+                // A response may omit the write-only secret. A nullable property still needs a key.
+                client.read("{\"note\":null,\"sequence\":2,\"state\":\"open\"}", attributes);
+                assertThatThrownBy(() -> client.read("{\"sequence\":2,\"state\":\"open\"}", attributes))
+                        .hasStackTraceContaining("note");
+                assertThatThrownBy(() -> client.read("{\"param\":\"ok\"}", ranked)).hasStackTraceContaining("rank");
+                assertThatThrownBy(() -> client.read("{}", flat)).hasStackTraceContaining("param");
+                client.read("{}", loader.loadClass(pkg + "OptionalValue"));
+            }
+        }
+    }
+
+    @Test
+    public void testInheritedRequiredConstructor_issue13158() throws Exception {
+        AllOfClient client = new AllOfClient("java-micronaut-client", null, Serializer.JACKSON);
+        Map<String, File> files = client.constructorModels("issue_13158");
+        files.keySet().retainAll(List.of("BaseValue.java", "RequiredValue.java"));
+        // Test the required-only path independently of the repeated declarations.
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            Class<?> type = loader.loadClass("org.openapitools.client.model.RequiredValue");
+            Object value = type.getConstructor(String.class).newInstance("provided");
+            assertThat(type.getMethod("getParam").invoke(value)).isEqualTo("provided");
+        }
+    }
+
+    @Test
+    public void testRequiredAccessorAnnotations_issue13158() throws IOException {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, NATIVE, Serializer.JACKSON);
+        Map<String, File> files = client.generate("issue_13158", config -> config
+                .addAdditionalProperty(BeanValidationFeatures.USE_BEANVALIDATION, true)
+                .addAdditionalProperty(JavaClientCodegen.OPENAPI_NULLABLE, true));
+        for (String name : List.of("RequiredValue", "RepeatedValue", "DocumentedValue", "IntermediateValue")) {
+            JavaFileAssert.assertThat(files.get(name + ".java")).assertMethod("getParam").hasAnnotation("NotNull");
+            assertThat(readGenerated(files, name + ".java")).contains("@JsonProperty(value = JSON_PROPERTY_PARAM, required = true)");
+        }
+        assertThat(readGenerated(files, "OptionalValue.java")).doesNotContain("@NotNull");
+        assertThat(readGenerated(files, "BaseValue.java")).contains("@Size(min=2)").doesNotContain("@NotNull");
+        assertThat(readGenerated(files, "Attributes.java")).contains("JsonNullable<String> note");
+        String attributes = readGenerated(files, "RequiredAttributes.java");
+        assertThat(attributes).doesNotContain("private JsonNullable", "private String note");
+        JavaFileAssert.assertThat(files.get("RequiredAttributes.java")).assertMethod("getSecret").hasAnnotation("NotNull");
+        for (MethodDeclaration method : StaticJavaParser.parse(files.get("RequiredAttributes.java")).getType(0).getMethodsByName("getNote")) {
+            assertThat(method.getAnnotationByName("NotNull")).isEmpty();
+        }
+    }
+
+    @Test
+    public void testRequiredBuilderAndConstructor_issue13158() throws Exception {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, WEBCLIENT, Serializer.JACKSON);
+        Map<String, File> files = client.generate("issue_13158", config -> config
+                .addAdditionalProperty(AbstractJavaCodegen.GENERATE_BUILDERS, true)
+                .addAdditionalProperty(AbstractJavaCodegen.GENERATE_CONSTRUCTOR_WITH_ALL_ARGS, true));
+        files.keySet().retainAll(List.of("BaseValue.java", "RepeatedValue.java"));
+        Path output = compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
+                + "public class ModelUsage {\n"
+                + "  public static RepeatedValue build() { return RepeatedValue.builder().param(\"built\").build(); }\n"
+                + "  public static RepeatedValue construct() { return new RepeatedValue(\"built\"); }\n"
+                + "}");
+        try (URLClassLoader loader = modelLoader(output)) {
+            Field field = loader.loadClass("org.openapitools.client.model.BaseValue").getDeclaredField("param");
+            field.setAccessible(true);
+            for (String method : List.of("build", "construct")) {
+                assertThat(field.get(loader.loadClass("ModelUsage").getMethod(method).invoke(null))).isEqualTo("built");
+            }
+        }
     }
 
     @Test(dataProvider = "discriminatorClients")

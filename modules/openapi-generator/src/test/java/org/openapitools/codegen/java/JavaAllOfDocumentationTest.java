@@ -101,15 +101,62 @@ public class JavaAllOfDocumentationTest {
     }
 
     @Test
-    public void requirednessChangesAreSeparateFromDocumentation() {
+    public void requirednessAndDocumentationAreIndependent_issue13158() {
         OpenAPI api = TestUtils.parseSpec("src/test/resources/2_0/java/issue_7980.yaml");
         Schema<?> child = api.getComponents().getSchemas().get("CaseStatusEvent");
         child.getAllOf().get(1).addRequiredItem("id");
-        JavaClientCodegen codegen = new JavaClientCodegen();
-        codegen.setOpenAPI(api);
-        CodegenProperty id = property(codegen.fromModel("CaseStatusEvent", child), "id");
+        Map<String, CodegenModel> models = generate(api);
+        CodegenProperty id = property(models.get("CaseStatusEvent"), "id");
         assertThat(id.required).isTrue();
-        assertThat(id.vendorExtensions).doesNotContainKey("x-java-inherited-field");
+        assertThat(id.datatypeWithEnum).isEqualTo("Integer");
+        assertThat(id.example).isEqualTo("50");
+        assertThat(id.vendorExtensions).containsEntry("x-java-inherited-field", true);
+        assertThat(property(models.get("CaseEvent"), "id").required).isFalse();
+    }
+
+    @Test
+    public void requiredPropertiesKeepTheirContracts_issue13158() {
+        Map<String, CodegenModel> models = generate(TestUtils.parseSpec("src/test/resources/3_0/java/issue_13158.yaml"));
+        for (String name : List.of("RequiredValue", "RepeatedValue", "DocumentedValue", "IntermediateValue",
+                "RankedValue", "FlatValue")) {
+            CodegenModel model = models.get(name);
+            assertThat(property(model, "param").required).as(name).isTrue();
+            assertThat(property(model, "param").dataType).isEqualTo("String");
+            assertThat(model.allMandatory).contains("param");
+            assertThat(model.requiredVars).extracting(p -> p.baseName).containsOnlyOnce("param");
+            assertThat(model.optionalVars).extracting(p -> p.baseName).doesNotContain("param");
+        }
+        assertThat(property(models.get("DocumentedValue"), "param").example).isEqualTo("updated");
+        assertThat(property(models.get("DocumentedValue"), "param").minLength).isEqualTo(2);
+        for (String name : List.of("BaseValue", "OptionalValue")) {
+            CodegenProperty param = property(models.get(name), "param");
+            assertThat(param.required).isFalse();
+            assertThat(param.example).isEqualTo("original");
+        }
+        CodegenModel ranked = models.get("RankedValue");
+        assertThat(ranked.requiredVars).extracting(p -> p.baseName).containsExactlyInAnyOrder("param", "rank");
+        assertThat(property(ranked, "rank").isReadOnly).isTrue();
+        CodegenModel attributes = models.get("RequiredAttributes");
+        assertThat(attributes.requiredVars).extracting(p -> p.baseName)
+                .containsExactlyInAnyOrder("note", "secret", "sequence", "state");
+        assertThat(property(attributes, "note").isNullable).isTrue();
+        assertThat(property(attributes, "secret").isWriteOnly).isTrue();
+        assertThat(property(attributes, "state")._enum).containsExactly("open", "closed");
+        assertThat(property(attributes, "sequence").minimum).isEqualTo("1");
+        assertThat(property(attributes, "sequence").defaultValue).isEqualTo("42L");
+    }
+
+    @Test
+    public void requiredAndNullableInOpenApi31_issue13158() {
+        Map<String, CodegenModel> models = generate(TestUtils.parseSpec("src/test/resources/3_1/java/issue_13158.yaml"));
+        CodegenModel derived = models.get("Derived");
+        assertThat(derived.requiredVars).extracting(p -> p.baseName).containsExactlyInAnyOrder("id", "name");
+        CodegenProperty name = property(derived, "name");
+        assertThat(name.isNullable).isTrue();
+        assertThat(name.maxLength).isEqualTo(20);
+        assertThat(name.description).isEqualTo("Local");
+        assertThat(examples(name)).isEqualTo(Json.mapper().valueToTree(List.of("original", "updated")));
+        assertThat(property(models.get("Base"), "name").required).isFalse();
     }
 
     @Test

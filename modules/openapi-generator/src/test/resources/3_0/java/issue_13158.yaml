@@ -1,0 +1,69 @@
+openapi: 3.0.4
+info: { title: Required inherited properties, version: "1" }
+paths: {}
+components:
+  schemas:
+    BaseValue:
+      type: object
+      x-parent: true
+      properties:
+        param: { type: string, minLength: 2, example: original }
+    RequiredValue:
+      allOf:
+        - $ref: '#/components/schemas/BaseValue'
+        - type: object
+          required: [param]
+    RepeatedValue:
+      allOf:
+        - $ref: '#/components/schemas/BaseValue'
+        - type: object
+          required: [param]
+          properties:
+            param: { type: string, minLength: 2, example: original }
+    DocumentedValue:
+      allOf:
+        - required: [param]
+          properties:
+            param: { example: updated }
+        - $ref: '#/components/schemas/BaseValue'
+    IntermediateValue:
+      x-parent: true
+      required: [param]
+      allOf:
+        - $ref: '#/components/schemas/BaseValue'
+        - type: object
+          properties:
+            rank: { type: integer, readOnly: true }
+    RankedValue:
+      allOf:
+        - $ref: '#/components/schemas/IntermediateValue'
+        - type: object
+          required: [rank]
+          properties:
+            param: { type: string, minLength: 2, example: original }
+            rank: { type: integer, readOnly: true }
+    OptionalValue:
+      allOf:
+        - $ref: '#/components/schemas/BaseValue'
+        - type: object
+    Attributes:
+      type: object
+      x-parent: true
+      properties:
+        note: { type: string, nullable: true }
+        secret: { type: string, writeOnly: true }
+        sequence: { type: integer, format: int64, default: 42, minimum: 1 }
+        state: { type: string, enum: [open, closed] }
+    RequiredAttributes:
+      allOf:
+        - $ref: '#/components/schemas/Attributes'
+        - type: object
+          required: [note, secret, sequence, state]
+    FlatBase:
+      type: object
+      properties:
+        param: { type: string }
+    FlatValue:
+      allOf:
+        - required: [param]
+        - $ref: '#/components/schemas/FlatBase'
