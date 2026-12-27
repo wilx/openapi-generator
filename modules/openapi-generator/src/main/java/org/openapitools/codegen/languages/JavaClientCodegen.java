@@ -1631,6 +1631,30 @@ public class JavaClientCodegen extends AbstractJavaCodegen
         model.vendorExtensions.put("x-jackson-oneof-coercion", needsCoercion);
     }
 
+    private void configureOkHttpJsonbMappings(Map<String, ModelsMap> models) {
+        Map<String, CodegenModel> byClassname = getAllModels(models);
+        for (ModelsMap group : models.values()) {
+            for (ModelMap item : group.getModels()) {
+                CodegenModel model = item.getModel();
+                if (!model.hasChildren || !rendersAsPojo(model) || model.discriminator == null
+                        || model.discriminator.getMappedModels() == null) {
+                    continue;
+                }
+                // An intermediate POJO inherits mappings for ancestors and siblings that its
+                // deserializer cannot return. Keep the full discriminator for other consumers.
+                List<CodegenDiscriminator.MappedModel> mappings = model.discriminator.getMappedModels().stream()
+                        .filter(mapping -> {
+                            CodegenModel target = byClassname.getOrDefault(mapping.getModelName(), mapping.getModel());
+                            // External types have no generated hierarchy to check.
+                            return target == null || model.classname.equals(target.classname)
+                                    || JavaModelInheritance.isSubtype(target, model.classname);
+                        })
+                        .collect(Collectors.toList());
+                item.put("jsonbMappedModels", mappings);
+            }
+        }
+    }
+
     // OkHttp validates incoming JSON separately from the constructor and field lists.
     // In OpenAPI 3.0 a write-only property is required only in requests.
     private void configureResponseValidation(Map<String, ModelsMap> models) {
@@ -1665,6 +1689,9 @@ public class JavaClientCodegen extends AbstractJavaCodegen
         objs = super.postProcessAllModels(objs);
         if (getTag() == CodegenType.CLIENT && (isLibrary(OKHTTP_GSON) || isLibrary(OKHTTP))) {
             configureResponseValidation(objs);
+        }
+        if (getTag() == CodegenType.CLIENT && isLibrary(OKHTTP) && SERIALIZATION_LIBRARY_JSONB.equals(getSerializationLibrary())) {
+            configureOkHttpJsonbMappings(objs);
         }
         if (getTag() == CodegenType.CLIENT && isLibrary(MICROPROFILE)
                 && Boolean.TRUE.equals(additionalProperties.get("jsonbPolymorphism"))) {
