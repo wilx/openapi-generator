@@ -5684,7 +5684,7 @@ public class JavaClientCodegenTest {
             }
             if (client.hasGeneratedGsonMethods()) {
                 configureOkhttpGson(client, config);
-            } else if (JAVA_GENERATOR.equals(client.generator)) {
+            } else if (JAVA_GENERATOR.equals(client.generator) || "java-helidon-client".equals(client.generator)) {
                 config.addAdditionalProperty(SERIALIZATION_LIBRARY, client.serializer.toString());
                 if (OKHTTP.equals(client.library) && client.serializer == Serializer.JSONB) {
                     config.addGlobalProperty(SUPPORTING_FILES, "JSON.java,AbstractOpenApiSchema.java");
@@ -6091,6 +6091,114 @@ public class JavaClientCodegenTest {
         }
     }
 
+    @DataProvider
+    public Iterator<AllOfClient> nprDocumentClients() {
+        List<AllOfClient> clients = new ArrayList<>();
+        discriminatorClients().forEachRemaining(clients::add);
+        clients.add(new AllOfClient("java-helidon-client", "mp", Serializer.JSONB));
+        clients.add(new AllOfClient("java-helidon-client", "se", Serializer.JSONB));
+        return withNullableVariants(clients.iterator());
+    }
+
+    private static final String NPR_DOCUMENTS = "2_0/java/allof-npr-documents";
+
+    @Test(dataProvider = "nprDocumentClients")
+    public void testNprDocumentFieldsDeclaredOnce(AllOfClient client) {
+        Map<String, File> files = refinementModels(client, NPR_DOCUMENTS, true);
+        Assertions.assertAll(client.toString(),
+                () -> assertOnlyRootDeclares(client, files, "attributes", "CollectionDocument", "ErrorDocument", "UserDocument"),
+                () -> assertOnlyRootDeclares(client, files, "links", "CollectionDocument", "ErrorDocument", "UserDocument"));
+    }
+
+    @Test(dataProvider = "nprDocumentClients")
+    public void testNprDocumentParentTypes(AllOfClient client) throws IOException {
+        Map<String, File> files = refinementModels(client, NPR_DOCUMENTS, true);
+        Path output = compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
+                + "class ModelUsage {\n"
+                + "  void update(UserDocument user, ErrorDocument error, UserData data, Object details) {\n"
+                + "    CollectionDocument<UserData> parent = user;\n"
+                + "    parent.setAttributes(data);\n"
+                + "    UserData fromChild = user.getAttributes();\n"
+                + "    user.setAttributes(fromChild);\n"
+                + "    UserData fromParent = parent.getAttributes();\n"
+                + "    CollectionDocument<Object> other = error;\n"
+                + "    other.setAttributes(details);\n"
+                + "    error.setAttributes(other.getAttributes());\n"
+                + "  }\n"
+                + "}\n");
+        assertIncompatibleModelUsage(output, "void set(UserDocument user) { user.setAttributes(new Object()); }", "UserData");
+        assertIncompatibleModelUsage(output,
+                "void set(CollectionDocument<UserData> parent) { parent.setAttributes(new Object()); }", "UserData");
+    }
+
+    @Test(dataProvider = "nprDocumentClients")
+    public void testNprDocumentJsonRoundTripAndParentAccess(AllOfClient client) throws Exception {
+        Map<String, File> files = refinementModels(client, NPR_DOCUMENTS, true);
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            Assertions.assertAll(client.toString(),
+                    () -> assertNprDocumentRoundTrip(client, loader, "ErrorDocument", "{\"detail\":\"missing\"}"),
+                    () -> assertNprDocumentRoundTrip(client, loader, "UserDocument", "{\"id\":\"alice\"}"));
+        }
+    }
+
+    private static void assertNprDocumentRoundTrip(AllOfClient client, ClassLoader loader, String name,
+                                                   String attributes) throws Exception {
+        String pkg = "org.openapitools.client.model.";
+        Class<?> parent = loader.loadClass(pkg + "CollectionDocument");
+        Class<?> child = loader.loadClass(pkg + name);
+        assertThat(child.getSuperclass()).isEqualTo(parent);
+        String json = "{\"href\":\"/doc\",\"attributes\":" + attributes + ",\"links\":{\"self\":\"/doc\"}}";
+        String wire = client.write(client.readResponse(json, child));
+        assertThat(wire).containsOnlyOnce("\"attributes\"").containsOnlyOnce("\"links\"");
+        assertThat(JsonParser.parseString(wire)).isEqualTo(JsonParser.parseString(json));
+        Object restored = client.readResponse(wire, child);
+        Object value = parent.getMethod("getAttributes").invoke(restored);
+        assertThat(child.getMethod("getAttributes").invoke(restored)).isNotNull().isSameAs(value);
+        assertThat(child.getMethod("getLinks").invoke(restored)).isNotNull().isSameAs(parent.getMethod("getLinks").invoke(restored));
+
+        // A covariant getter can hide a write to a second field by the parent's setAttributes(Object).
+        Object replacement = Map.of("detail", "updated");
+        if ("UserDocument".equals(name)) {
+            Class<?> data = loader.loadClass(pkg + "UserData");
+            assertThat(value).isExactlyInstanceOf(data);
+            assertThat(data.getMethod("getId").invoke(value)).isEqualTo("alice");
+            replacement = data.getConstructor().newInstance();
+            data.getMethod("setId", String.class).invoke(replacement, "bob");
+        }
+        parent.getMethod("setAttributes", Object.class).invoke(restored, replacement);
+        assertThat(child.getMethod("getAttributes").invoke(restored)).isSameAs(replacement);
+        assertThat(parent.getMethod("getAttributes").invoke(restored)).isSameAs(replacement);
+        Object links = Map.of("self", "/updated");
+        child.getMethod("setLinks", Object.class).invoke(restored, links);
+        assertThat(parent.getMethod("getLinks").invoke(restored)).isSameAs(links);
+
+        if (client.validatesRequiredFields()) {
+            for (String field : List.of("attributes", "links")) {
+                var missing = JsonParser.parseString(json).getAsJsonObject();
+                missing.remove(field);
+                assertThatThrownBy(() -> client.readResponse(missing.toString(), child))
+                        .hasStackTraceContaining("required field `" + field + "`");
+            }
+        }
+    }
+
+    @DataProvider
+    public Iterator<String> micronautSerializationLibraries() {
+        return Arrays.stream(JavaMicronautAbstractCodegen.SERIALIZATION_LIBRARY_TYPE.values()).map(Enum::name).iterator();
+    }
+
+    @Test(dataProvider = "micronautSerializationLibraries")
+    public void testNprDocumentRequiredConstructorsMicronaut(String serializer) throws IOException {
+        // The JSON tests disable Micronaut's required-argument constructor for plain Jackson.
+        // With it enabled, losing requiredness leaves attributes and links unbound in super(...).
+        AllOfClient client = new AllOfClient("java-micronaut-client", null, Serializer.JACKSON);
+        Map<String, File> files = client.generateFromSpec("src/test/resources/" + NPR_DOCUMENTS + ".yaml",
+                config -> config.addOpenapiNormalizer("REF_AS_PARENT_IN_ALLOF", "true")
+                        .addAdditionalProperty(SERIALIZATION_LIBRARY, serializer)
+                        .addAdditionalProperty(JavaMicronautAbstractCodegen.OPT_REQUIRED_PROPERTIES_IN_CONSTRUCTOR, true));
+        compileAllOfModels(files, client, null);
+    }
+
     @Test(dataProvider = "nullableClients")
     public void testNarrowedFreeFormListItems(AllOfClient client) throws Exception {
         Map<String, File> files = refinementModels(client, "2_0/java/allof-free-form-list-items", true);
@@ -6370,6 +6478,7 @@ public class JavaClientCodegenTest {
                     .replaceAll("(?m)^@(?:(?:javax|jakarta)\\.annotation\\.)?Generated\\([^\\n)]*\\)(?:\\R)?", "")
                     .replace("import javax.annotation.Generated;", "")
                     .replace("import io.micronaut.core.annotation.*;", "")
+                    .replace("@io.micronaut.serde.annotation.Serdeable", "")
                     .replace("@jakarta.annotation.Nullable", "@javax.annotation.Nullable")
                     .replace("@jakarta.annotation.Nonnull", "@javax.annotation.Nonnull");
             args.add(Files.writeString(output.resolve(name), source).toString());

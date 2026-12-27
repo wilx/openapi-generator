@@ -1,0 +1,38 @@
+swagger: '2.0'
+info: { title: Inherited NPR document properties, version: '1' }
+paths: {}
+definitions:
+  # Reduced from NPR Identity v2. Only the parent declares these keys required.
+  CollectionDocument:
+    type: object
+    required: [attributes, href, links]
+    properties:
+      attributes: { type: object }
+      href: { type: string }
+      links: { type: object }
+  ErrorDocument:
+    allOf:
+      - $ref: '#/definitions/CollectionDocument'
+      - type: object
+        properties:
+          attributes:
+            type: object
+            description: Empty for errors
+          links:
+            type: object
+            description: Empty for errors
+  UserDocument:
+    allOf:
+      - $ref: '#/definitions/CollectionDocument'
+      - type: object
+        properties:
+          attributes:
+            $ref: '#/definitions/UserData'
+          links:
+            type: object
+            description: Ignored on update
+  UserData:
+    type: object
+    required: [id]
+    properties:
+      id: { type: string }
