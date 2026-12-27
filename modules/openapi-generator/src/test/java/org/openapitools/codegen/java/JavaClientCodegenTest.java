@@ -55,6 +55,7 @@ import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.Assertions;
 import org.openapitools.codegen.*;
 import org.openapitools.codegen.config.CodegenConfigurator;
+import org.openapitools.codegen.config.GlobalSettings;
 import org.openapitools.codegen.java.assertions.JavaFileAssert;
 import org.openapitools.codegen.languages.AbstractJavaCodegen;
 import org.openapitools.codegen.languages.JavaClientCodegen;
@@ -4356,6 +4357,12 @@ public class JavaClientCodegenTest {
             return !isAndroid();
         }
 
+        boolean hasInheritedFluentOverrides() {
+            // These libraries already return the child type when the parent is visited first.
+            return JAVA_GENERATOR.equals(generator) && Set.of(APACHE, GOOGLE_API_CLIENT, NATIVE, REST_ASSURED,
+                    RESTCLIENT, RESTEASY, RESTTEMPLATE, RETROFIT_2, VERTX, WEBCLIENT).contains(library);
+        }
+
         boolean hasValueEquality() {
             return !"java-helidon-client".equals(generator);
         }
@@ -4390,7 +4397,11 @@ public class JavaClientCodegenTest {
         }
 
         Map<String, File> documentedModels(String fixture) {
-            return generateFromSpec("src/test/resources/" + fixture + ".yaml", config -> {
+            return generateModels(inputWithSerializer(fixture));
+        }
+
+        ClientOptInput inputWithSerializer(String fixture) {
+            return modelInput("src/test/resources/" + fixture + ".yaml", config -> {
                 if (JAVA_GENERATOR.equals(generator)) {
                     config.addAdditionalProperty(CodegenConstants.SERIALIZATION_LIBRARY, serializer.toString());
                 }
@@ -4398,6 +4409,10 @@ public class JavaClientCodegenTest {
         }
 
         Map<String, File> generateFromSpec(String inputSpec, Consumer<CodegenConfigurator> customize) {
+            return generateModels(modelInput(inputSpec, customize));
+        }
+
+        private ClientOptInput modelInput(String inputSpec, Consumer<CodegenConfigurator> customize) {
             CodegenConfigurator config = new CodegenConfigurator()
                     .setGeneratorName(generator)
                     .setInputSpec(inputSpec)
@@ -4417,7 +4432,11 @@ public class JavaClientCodegenTest {
                 config.addAdditionalProperty(MICROPROFILE_REST_CLIENT_VERSION, "3.0");
             }
             customize.accept(config);
-            return new DefaultGenerator().opts(config.toClientOptInput()).generate().stream()
+            return config.toClientOptInput();
+        }
+
+        Map<String, File> generateModels(ClientOptInput input) {
+            return new DefaultGenerator().opts(input).generate().stream()
                     // Vert.x also generates an RxJava wrapper with the same API file name.
                     .filter(file -> !"rxjava".equals(file.getParentFile().getName()))
                     .collect(Collectors.toMap(JavaClientCodegenTest::getUniqueName, Function.identity()));
@@ -4710,6 +4729,76 @@ public class JavaClientCodegenTest {
         clients.add(new AllOfClient(JAVA_GENERATOR, REST_ASSURED, Serializer.JACKSON));
         clients.add(new AllOfClient(JAVA_GENERATOR, RETROFIT_2, Serializer.JACKSON));
         return clients.iterator();
+    }
+
+    @DataProvider
+    public Iterator<Object[]> petComponentOrders() {
+        List<Object[]> cases = new ArrayList<>();
+        discriminatorClients().forEachRemaining(client -> {
+            cases.add(new Object[]{client, false});
+            cases.add(new Object[]{client, true});
+        });
+        return cases.iterator();
+    }
+
+    private static ClientOptInput petInput(AllOfClient client, boolean oneOfFirst) {
+        ClientOptInput input = client.inputWithSerializer("3_0/java/issue_24778");
+        Map<String, Schema> schemas = input.getOpenAPI().getComponents().getSchemas();
+        if (!oneOfFirst) {
+            // The control differs only in the position of the oneOf referencing both children.
+            schemas.put("MyPets", schemas.remove("MyPets"));
+        }
+        assertThat(schemas.keySet()).first().isEqualTo(oneOfFirst ? "MyPets" : "Pet");
+        return input;
+    }
+
+    @Test(dataProvider = "petComponentOrders")
+    public void testInheritedPropertyFlags_issue24778(AllOfClient client, boolean oneOfFirst) {
+        try {
+            ClientOptInput input = petInput(client, oneOfFirst);
+            CodegenConfig codegen = input.getConfig();
+            codegen.processOpts();
+            codegen.setOpenAPI(input.getOpenAPI());
+            Map<String, CodegenModel> models = new HashMap<>();
+            // Visit every component in declaration order. Generating Cat in isolation misses the bug.
+            input.getOpenAPI().getComponents().getSchemas().forEach((name, schema) ->
+                    models.put(name, codegen.fromModel(name, schema)));
+            SoftAssertions softly = new SoftAssertions();
+            for (String child : List.of("Cat", "Dog")) {
+                softly.assertThat(models.get(child).allVars)
+                        .as("%s (%s) inherited properties of %s, MyPets first = %s", client, client.serializer, child, oneOfFirst)
+                        .filteredOn(p -> Boolean.TRUE.equals(p.isOverridden))
+                        .extracting(p -> p.baseName).containsExactly("petType");
+            }
+            softly.assertAll();
+        } finally {
+            GlobalSettings.reset();
+        }
+    }
+
+    @Test(dataProvider = "petComponentOrders")
+    public void testInheritedFluentSetterComponentOrder_issue24778(AllOfClient client, boolean oneOfFirst) throws IOException {
+        Map<String, File> files = client.generateModels(petInput(client, oneOfFirst));
+        // Generate MyPets to trigger the traversal, but its wrapper needs the full client runtime.
+        files.remove("MyPets.java");
+        String setters;
+        if (!client.hasFluentMethods()) {
+            setters = "    cat.setPetType(\"Cat\"); cat.setName(\"Milo\");\n"
+                    + "    dog.setPetType(\"Dog\"); dog.setBark(\"Woof\");\n";
+        } else if (client.hasInheritedFluentOverrides()) {
+            setters = "    cat = cat.petType(\"Cat\").name(\"Milo\");\n"
+                    + "    dog = dog.petType(\"Dog\").bark(\"Woof\");\n";
+        } else {
+            // Some libraries return Pet even in the parent-first control (#1904).
+            setters = "    cat.petType(\"Cat\"); cat.name(\"Milo\");\n"
+                    + "    dog.petType(\"Dog\"); dog.bark(\"Woof\");\n";
+        }
+        compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
+                + "public class ModelUsage {\n"
+                + "  public static void update(Cat cat, Dog dog) {\n"
+                + setters
+                + "  }\n"
+                + "}");
     }
 
     @Test(dataProvider = "discriminatorClients")
