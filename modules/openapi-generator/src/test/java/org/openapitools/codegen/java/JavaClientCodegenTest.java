@@ -4585,6 +4585,27 @@ public class JavaClientCodegenTest {
     }
 
     @Test(dataProvider = "androidClientLibraries")
+    public void testAndroidJsonUtilWithErrorModel(AllOfClient client) throws Exception {
+        Map<String, File> files = client.generateFromSpec("src/test/resources/2_0/java/android-npr-error.yaml",
+                config -> config.addGlobalProperty(SUPPORTING_FILES, "JsonUtil.java"));
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            Class<?> error = loader.loadClass("org.openapitools.client.model.Error");
+            Class<?> jsonUtil = loader.loadClass("org.openapitools.client.JsonUtil");
+            String json = "{\"code\":400,\"text\":\"Bad request\"}";
+            Object value = jsonUtil.getMethod("deserializeToObject", String.class, Class.class).invoke(null, json, error);
+            assertThat(value).isInstanceOf(error);
+
+            String serialized = (String) jsonUtil.getMethod("serialize", Object.class).invoke(null, value);
+            assertThat(JsonParser.parseString(serialized)).isEqualTo(JsonParser.parseString(json));
+            List<?> errors = (List<?>) jsonUtil.getMethod("deserializeToList", String.class, Class.class)
+                    .invoke(null, "[" + serialized + "]", error);
+            assertThat(errors).hasSize(1);
+            assertThat(errors.get(0)).isInstanceOf(error);
+            assertThat(error.getMethod("getCode").invoke(errors.get(0))).isEqualTo(400);
+        }
+    }
+
+    @Test(dataProvider = "androidClientLibraries")
     public void testAndroidStringDefaults(AllOfClient client) throws Exception {
         Path output = compileAllOfModels(client.models("android-string-defaults"), client, null);
         try (URLClassLoader loader = modelLoader(output)) {
