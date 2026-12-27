@@ -5737,14 +5737,16 @@ public class JavaClientCodegenTest {
                     .replace("@jakarta.annotation.Nonnull", "@javax.annotation.Nonnull");
             args.add(Files.writeString(output.resolve(name), source).toString());
         }
-        args.add(Files.writeString(output.resolve("JSON.java"),
-                "package org.openapitools.client;\n"
-                + "public class JSON {\n"
-                + "  public static com.google.gson.Gson getGson() { return new com.google.gson.Gson(); }\n"
-                + "  public static jakarta.json.bind.Jsonb getJsonb() { return jakarta.json.bind.JsonbBuilder.create(); }\n"
-                + "  public static jakarta.json.bind.Jsonb getPlainJsonb() { return getJsonb(); }\n"
-                + "  public static void registerDiscriminator(Class<?> type, String property, java.util.Map<String, Class<?>> mappings) {}\n"
-                + "}\n").toString());
+        if (!files.containsKey("JSON.java")) {
+            args.add(Files.writeString(output.resolve("JSON.java"),
+                    "package org.openapitools.client;\n"
+                    + "public class JSON {\n"
+                    + "  public static com.google.gson.Gson getGson() { return new com.google.gson.Gson(); }\n"
+                    + "  public static jakarta.json.bind.Jsonb getJsonb() { return jakarta.json.bind.JsonbBuilder.create(); }\n"
+                    + "  public static jakarta.json.bind.Jsonb getPlainJsonb() { return getJsonb(); }\n"
+                    + "  public static void registerDiscriminator(Class<?> type, String property, java.util.Map<String, Class<?>> mappings) {}\n"
+                    + "}\n").toString());
+        }
 
         if (usage != null) {
             args.add(Files.writeString(output.resolve("ModelUsage.java"), usage).toString());
@@ -8719,6 +8721,52 @@ public class JavaClientCodegenTest {
 
         assertThat(files).containsKeys("RFC3339JavaTimeModule.java", "RFC3339InstantDeserializer.java");
         assertThat(files.get("JSON.java")).content().contains("new RFC3339JavaTimeModule()");
+    }
+
+    @Test
+    public void testOkhttpJsonbInheritedDiscriminatorRoundTrip() throws Exception {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, OKHTTP, Serializer.JSONB);
+        Map<String, File> files = client.generate("okhttp-jsonb-inherited-discriminator", config -> config
+                .addAdditionalProperty(SERIALIZATION_LIBRARY, SERIALIZATION_LIBRARY_JSONB)
+                // Match the Java field to get$Type() so Yasson honors @JsonbProperty("$type").
+                .addAdditionalProperty(AbstractJavaCodegen.CAMEL_CASE_DOLLAR_SIGN, true)
+                .addGlobalProperty(SUPPORTING_FILES, "JSON.java,AbstractOpenApiSchema.java"));
+        // WatchFolder has its own deserializer because it has a child. Only IssueFolder's
+        // deserializer can also return IssueFolder itself or its other child, Project.
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            Class<?> folder = loader.loadClass("org.openapitools.client.model.IssueFolder");
+            Class<?> watch = loader.loadClass("org.openapitools.client.model.WatchFolder");
+            Class<?> star = loader.loadClass("org.openapitools.client.model.StarWatchFolder");
+            Class<?> project = loader.loadClass("org.openapitools.client.model.Project");
+            Class<?> json = loader.loadClass("org.openapitools.client.JSON");
+            String watchJson = "{\"$type\":\"WatchFolder\",\"id\":\"W\",\"owner\":\"alice\"}";
+            String starJson = "{\"$type\":\"StarWatchFolder\",\"id\":\"S\",\"owner\":\"bob\",\"color\":\"blue\"}";
+            try (Jsonb plain = (Jsonb) json.getMethod("getPlainJsonb").invoke(null);
+                 Jsonb jsonb = (Jsonb) json.getMethod("getJsonb").invoke(null)) {
+                assertOkhttpJsonbRoundTrip(jsonb, folder, folder, "{\"$type\":\"IssueFolder\",\"id\":\"F\"}");
+                assertOkhttpJsonbRoundTrip(jsonb, folder, watch, watchJson);
+                assertOkhttpJsonbRoundTrip(jsonb, watch, watch, watchJson);
+                assertOkhttpJsonbRoundTrip(jsonb, folder, star, starJson);
+                assertOkhttpJsonbRoundTrip(jsonb, watch, star, starJson);
+                assertOkhttpJsonbRoundTrip(jsonb, folder, project, "{\"$type\":\"Project\",\"id\":\"P\",\"key\":\"API\"}");
+            }
+        }
+    }
+
+    private static void assertOkhttpJsonbRoundTrip(Jsonb jsonb, Class<?> declared, Class<?> concrete, String json)
+            throws Exception {
+        Object original = jsonb.fromJson(json, declared);
+        assertThat(original).isExactlyInstanceOf(concrete);
+        String serialized = jsonb.toJson(original, declared);
+        assertThat(serialized).containsOnlyOnce("\"$type\"");
+        ObjectMapper mapper = new ObjectMapper();
+        JsonNode expected = mapper.readTree(json);
+        assertThat(mapper.readTree(serialized)).isEqualTo(expected);
+
+        Object restored = jsonb.fromJson(serialized, declared);
+        assertThat(restored).isExactlyInstanceOf(concrete).isEqualTo(original);
+        assertThat(declared.getMethod("get$Type").invoke(restored)).isEqualTo(expected.get("$type").asText());
+        assertThat(declared.getMethod("getId").invoke(restored)).isEqualTo(expected.get("id").asText());
     }
 
     @Test(description = "JSON-B has no workable native polymorphism for discriminators that are "
