@@ -27,6 +27,12 @@ definitions:
           errors:
             type: array
             items: { $ref: '#/definitions/ApiWarning' }
+  PlainDocument:
+    allOf:
+      - $ref: '#/definitions/CollectionDocument'
+      - type: object
+        properties:
+          note: { type: string }
   ApiError:
     type: object
     properties:

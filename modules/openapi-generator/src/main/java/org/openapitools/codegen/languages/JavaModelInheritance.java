@@ -368,6 +368,10 @@ final class JavaModelInheritance {
                 && !property.isDiscriminator && "Object".equals(property.dataType);
     }
 
+    private static boolean isObjectModel(CodegenModel model) {
+        return rendersAsPojo(model) && !model.isAlias && !model.isArray && !model.isMap;
+    }
+
     // isAnyType also includes typeless assertions such as {not: {}} and {minLength: 3}.
     // Only annotations can be ignored when deciding whether every value is allowed.
     private static final Set<String> ANNOTATIONS = Set.of("title", "description", "example", "examples",
@@ -416,7 +420,16 @@ final class JavaModelInheritance {
         }
         String bound = modelType(inherited);
         if (property.isContainer) {
-            return bound != null && property.containerType.equals(inherited.containerType) && isSubtype(subtype, bound);
+            if (!property.containerType.equals(inherited.containerType)) {
+                return false;
+            }
+            if (bound != null) {
+                return isSubtype(subtype, bound);
+            }
+            // The schema pass distinguishes explicit object items from items: {}
+            // even when both are represented by Object after Swagger 2 conversion.
+            return JavaAllOfProperties.inheritsField(property) && inherited.items != null
+                    && isFreeFormObject(inherited.items) && isObjectModel(subtype);
         }
         if (!sameContractExceptReadOnly(property, inherited)) {
             return false;
@@ -424,7 +437,7 @@ final class JavaModelInheritance {
         if (isFreeFormObject(inherited)) {
             // Only a concrete model can refine a free-form object here. A child may
             // introduce a setter, but cannot take away a public one from its parent.
-            return property.isModel && rendersAsPojo(subtype) && !subtype.isAlias && !subtype.isArray && !subtype.isMap
+            return property.isModel && isObjectModel(subtype)
                     && (inherited.isReadOnly || !property.isReadOnly);
         }
         return bound != null && property.isReadOnly == inherited.isReadOnly && isSubtype(subtype, bound);
@@ -602,7 +615,7 @@ final class JavaModelInheritance {
                 .map(p -> substitute(p, parameters)).collect(Collectors.toList()));
         boolean jsonb = Boolean.TRUE.equals(codegen.additionalProperties().get("isJsonb"));
         pojo.put("allVars", model.allVars.stream()
-                .map(p -> jsonb ? jsonbProperty(model, p, parameters) : substitute(p, parameters)).collect(Collectors.toList()));
+                .map(p -> jsonb ? jsonbProperty(model, p, parameters, models) : substitute(p, parameters)).collect(Collectors.toList()));
     }
 
     private static String refinementArgument(CodegenProperty property, CodegenProperty bound, CodegenModel model,
@@ -628,14 +641,15 @@ final class JavaModelInheritance {
         return property.datatypeWithEnum.replace(name, model.classname + "." + name);
     }
 
-    private CodegenProperty jsonbProperty(CodegenModel model, CodegenProperty property, Map<String, String> parameters) {
+    private CodegenProperty jsonbProperty(CodegenModel model, CodegenProperty property, Map<String, String> parameters,
+                                          Map<String, CodegenModel> models) {
         CodegenProperty typed = substitute(property, parameters);
         // OkHttp's JSON-B deserializer normally reflects on the field. Its generic
-        // type can still be T several levels below the original declaration.
+        // type can still be T, List<T> or Set<T> several levels below the declaration.
         for (CodegenModel parent = model.parentModel; parent != null; parent = parent.parentModel) {
             if (wildcards.containsKey(parent.classname)) {
                 CodegenProperty field = findProperty(parent.vars, property.baseName);
-                if (field != null && unconstrained(field)) {
+                if (field != null && (unconstrained(field) || (field.isArray && narrows(property, field, models)))) {
                     boolean enumMap = property.isMap && property.isEnum && !property.isEnumRef;
                     CodegenProperty result = typed.clone();
                     result.vendorExtensions.put("x-java-refined-type", enumMap ? property.dataType : parameterize(property.datatypeWithEnum));

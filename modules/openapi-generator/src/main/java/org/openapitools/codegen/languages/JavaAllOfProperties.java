@@ -112,6 +112,11 @@ final class JavaAllOfProperties {
             boolean changesRequired = allRequired.contains(name)
                     && (!required.contains(name) || !parentRequired.contains(name));
             Schema contract = contract(schemas, changesRequired);
+            if (contract == null && inherited.contains(name) && refinesObjectItems(schemas.get(0), properties.get(name))) {
+                // Keep the child's concrete item schema and the ancestor's requiredness.
+                // JavaModelInheritance verifies that the referenced type is a POJO.
+                contract = properties.get(name);
+            }
             if (contract == null) {
                 return;
             }
@@ -130,6 +135,19 @@ final class JavaAllOfProperties {
                 }
             }
         });
+    }
+
+    private boolean refinesObjectItems(Schema<?> parent, Schema<?> child) {
+        if (!ModelUtils.isArraySchema(parent) || !ModelUtils.isArraySchema(child)
+                || ModelUtils.isSet(parent) != ModelUtils.isSet(child)
+                || child.getItems() == null || child.getItems().get$ref() == null) {
+            return false;
+        }
+        Schema<?> items = parent.getItems();
+        // Swagger 2 conversion supplies type: object even for items: {}. The
+        // original item declaration distinguishes the two before code generation.
+        return items != null && ModelUtils.isFreeFormObject(items, api)
+                && (!isSwagger2(api) || items.getJsonSchema() == null || items.getJsonSchema().containsKey("type"));
     }
 
     private void collect(Schema<?> schema, boolean parent) {

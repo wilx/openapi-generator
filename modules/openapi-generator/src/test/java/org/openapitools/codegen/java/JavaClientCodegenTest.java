@@ -6118,8 +6118,13 @@ public class JavaClientCodegenTest {
                 + "    child.setErrors(parent.getErrors());\n"
                 + "    return parent;\n"
                 + "  }\n"
+                + "  List<Object> plain(PlainDocument child, List<Object> errors) {\n"
+                + "    CollectionDocument<Object> parent = child;\n"
+                + "    parent.setErrors(errors);\n"
+                + "    return child.getErrors();\n"
+                + "  }\n"
                 + "}\n");
-        assertOnlyRootDeclares(client, files, "errors", "CollectionDocument", "ErrorDocument", "WarningDocument");
+        assertOnlyRootDeclares(client, files, "errors", "CollectionDocument", "ErrorDocument", "WarningDocument", "PlainDocument");
         assertIncompatibleModelUsage(output,
                 "void set(ErrorDocument doc, java.util.List<ApiWarning> warnings) { doc.setErrors(warnings); }", "ApiError");
         assertIncompatibleModelUsage(output,
@@ -6134,6 +6139,16 @@ public class JavaClientCodegenTest {
                     "{\"href\":\"/errors\",\"errors\":[{\"message\":\"missing\"}]}");
             assertDocumentRoundTrip(client, loader, "WarningDocument", "ApiWarning", List.class,
                     "{\"href\":\"/warnings\",\"errors\":[{\"severity\":\"low\"}]}");
+            // Only CollectionDocument declares errors required. Clients that check
+            // response keys must distinguish an empty array from an absent key.
+            Class<?> child = loader.loadClass("org.openapitools.client.model.ErrorDocument");
+            client.readResponse("{\"href\":\"/doc\",\"errors\":[]}", child);
+            String missing = "{\"href\":\"/doc\"}";
+            if (client.validatesRequiredFields()) {
+                assertThatThrownBy(() -> client.readResponse(missing, child)).hasStackTraceContaining("errors");
+            } else {
+                client.readResponse(missing, child);
+            }
         }
     }
 
@@ -6165,6 +6180,43 @@ public class JavaClientCodegenTest {
         try (URLClassLoader loader = modelLoader(output)) {
             assertDocumentRoundTrip(client, loader, "ErrorDocument", "ApiError", Set.class,
                     "{\"href\":\"/errors\",\"label\":\"unique\",\"errors\":[{\"message\":\"missing\"}]}");
+            client.readResponse("{}", loader.loadClass("org.openapitools.client.model.ErrorDocument"));
+        }
+    }
+
+    @Test
+    public void testUnconstrainedItemsAreNotFreeFormObjects() throws IOException {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, NATIVE, Serializer.JACKSON);
+        // Change the input before parsing. Swagger 2 conversion supplies a synthetic
+        // object type for items: {}, even though scalar values are also permitted.
+        for (String fixture : List.of("2_0/java/allof-free-form-list-items.yaml", "3_0/java/allof-free-form-set-items.yaml")) {
+            String spec = Files.readString(Path.of("src/test/resources", fixture));
+            Path input = Files.writeString(newTempFolder().resolve("any-items.yaml"),
+                    spec.replace("items: { type: object }", "items: {}"));
+            Map<String, File> files = client.generateFromSpec(input.toString(),
+                    config -> config.addOpenapiNormalizer("REF_AS_PARENT_IN_ALLOF", "true"));
+            assertThat(readGenerated(files, "CollectionDocument.java")).as(fixture).doesNotContain("class CollectionDocument<");
+        }
+    }
+
+    @Test
+    public void testOkhttpJsonbNarrowedCollectionItems() throws Exception {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, OKHTTP, Serializer.JSONB);
+        Map<String, File> files = refinementModels(client, "3_0/java/allof-narrowed-collection-hierarchy", false);
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            String pkg = "org.openapitools.client.model.";
+            Class<?> item = loader.loadClass(pkg + "BlueItem");
+            // Reflecting on Box's fields alone loses the concrete element type in both descendants.
+            for (String name : List.of("BlueBox", "UniqueBox")) {
+                Class<?> box = loader.loadClass(pkg + name);
+                String property = name.equals("BlueBox") ? "values" : "entries";
+                String json = "{\"kind\":\"" + name + "\",\"" + property + "\":[{\"kind\":\"BlueItem\",\"shade\":\"navy\"}]}";
+                String wire = client.write(client.read(json, box));
+                assertThat(wire).containsOnlyOnce("\"" + property + "\"").contains("\"shade\":\"navy\"");
+                Object restored = client.read(wire, box);
+                Method getter = box.getMethod(name.equals("BlueBox") ? "getValues" : "getEntries");
+                assertThat((Collection<?>) getter.invoke(restored)).singleElement().isExactlyInstanceOf(item);
+            }
         }
     }
 
