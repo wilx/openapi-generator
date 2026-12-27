@@ -32,6 +32,7 @@ import com.fasterxml.jackson.annotation.JsonTypeName;
  * Bar
  */
 @JsonPropertyOrder({
+  Bar.JSON_PROPERTY_ID,
   Bar.JSON_PROPERTY_BAR_PROP_A,
   Bar.JSON_PROPERTY_FOO_PROP_B,
   Bar.JSON_PROPERTY_FOO

@@ -13,10 +13,11 @@
 @io.micronaut.serde.annotation.Serdeable
 {{/micronaut_serde_jackson}}
 {{#jackson}}
+{{! model.vars keeps redeclared properties in order even when they reuse inherited fields. }}
 @JsonPropertyOrder({
-  {{#vars}}
+  {{#model.vars}}
   {{classname}}.JSON_PROPERTY_{{nameInSnakeCase}}{{^-last}},{{/-last}}
-  {{/vars}}
+  {{/model.vars}}
 })
 @JsonTypeName("{{name}}")
 {{/jackson}}

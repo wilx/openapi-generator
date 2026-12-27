@@ -14,10 +14,11 @@
 {{/description}}
 {{/swagger2AnnotationLibrary}}
 {{#jackson}}
+{{! model.vars keeps redeclared properties in order even when they reuse inherited fields. }}
 @JsonPropertyOrder({
-{{#vars}}
+{{#model.vars}}
   {{classname}}.JSON_PROPERTY_{{nameInSnakeCase}}{{^-last}},{{/-last}}
-{{/vars}}
+{{/model.vars}}
 })
 {{#isClassnameSanitized}}
 @JsonTypeName("{{name}}")
