@@ -4357,12 +4357,6 @@ public class JavaClientCodegenTest {
             return !isAndroid();
         }
 
-        boolean hasInheritedFluentOverrides() {
-            // These libraries already return the child type when the parent is visited first.
-            return JAVA_GENERATOR.equals(generator) && Set.of(APACHE, GOOGLE_API_CLIENT, NATIVE, REST_ASSURED,
-                    RESTCLIENT, RESTEASY, RESTTEMPLATE, RETROFIT_2, VERTX, WEBCLIENT).contains(library);
-        }
-
         boolean hasValueEquality() {
             return !"java-helidon-client".equals(generator);
         }
@@ -4785,13 +4779,9 @@ public class JavaClientCodegenTest {
         if (!client.hasFluentMethods()) {
             setters = "    cat.setPetType(\"Cat\"); cat.setName(\"Milo\");\n"
                     + "    dog.setPetType(\"Dog\"); dog.setBark(\"Woof\");\n";
-        } else if (client.hasInheritedFluentOverrides()) {
+        } else {
             setters = "    cat = cat.petType(\"Cat\").name(\"Milo\");\n"
                     + "    dog = dog.petType(\"Dog\").bark(\"Woof\");\n";
-        } else {
-            // Some libraries return Pet even in the parent-first control (#1904).
-            setters = "    cat.petType(\"Cat\"); cat.name(\"Milo\");\n"
-                    + "    dog.petType(\"Dog\"); dog.bark(\"Woof\");\n";
         }
         compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
                 + "public class ModelUsage {\n"
@@ -4799,6 +4789,51 @@ public class JavaClientCodegenTest {
                 + setters
                 + "  }\n"
                 + "}");
+    }
+
+    @Test(dataProvider = "discriminatorClients")
+    public void testInheritedFluentMethods_issue1904(AllOfClient client) throws Exception {
+        Map<String, File> files = client.documentedModels("3_0/java/issue_1904");
+        String update = client.hasFluentMethods()
+                ? "    Bar bar = new Bar().a(\"a\").b(\"b\");\n"
+                + "    return value.a(bar.getA()).state(Foo.StateEnum.OPEN).note(null).b(bar.getB())\n"
+                + "        .tags(new ArrayList<>()).addTagsItem(\"red\")\n"
+                + "        .labels(new HashSet<>()).addLabelsItem(\"blue\")\n"
+                + "        .attributes(new HashMap<>()).putAttributesItem(\"key\", \"value\").c(\"c\");\n"
+                : "    value.setA(\"a\"); value.setState(Foo.StateEnum.OPEN); value.setNote(null);\n"
+                + "    value.setB(\"b\"); value.setTags(List.of(\"red\")); value.setLabels(Set.of(\"blue\"));\n"
+                + "    value.setAttributes(Map.of(\"key\", \"value\")); value.setC(\"c\"); return value;\n";
+        Path output = compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
+                + "import java.util.*;\n"
+                + "public class ModelUsage {\n"
+                + "  public static Baz update(Baz value) {\n" + update + "  }\n"
+                + "}");
+        try (URLClassLoader loader = modelLoader(output)) {
+            Class<?> foo = loader.loadClass("org.openapitools.client.model.Foo");
+            Class<?> bar = loader.loadClass("org.openapitools.client.model.Bar");
+            Class<?> baz = loader.loadClass("org.openapitools.client.model.Baz");
+            assertThat(baz.getSuperclass()).isEqualTo(bar);
+            assertThat(bar.getSuperclass()).isEqualTo(foo);
+            Object value = baz.getConstructor().newInstance();
+            assertThat(loader.loadClass("ModelUsage").getMethod("update", baz).invoke(null, value)).isSameAs(value);
+            // Android already declares setId on Foo. Neither child should introduce a writer.
+            for (Class<?> child : List.of(bar, baz)) {
+                assertThat(child.getDeclaredMethods()).extracting(Method::getName).doesNotContain("id", "setId");
+            }
+            if (client.hasFluentMethods() && foo.getMethod("note", String.class).isAnnotationPresent(Deprecated.class)) {
+                assertThat(baz.getMethod("note", String.class).isAnnotationPresent(Deprecated.class)).isTrue();
+            }
+            Object restored = client.read(client.write(value), baz);
+            for (Object instance : List.of(value, restored)) {
+                assertThat(foo.getMethod("getA").invoke(instance)).isEqualTo("a");
+                assertThat(foo.getMethod("getState").invoke(instance).toString()).isEqualTo("OPEN");
+                assertThat(bar.getMethod("getB").invoke(instance)).isEqualTo("b");
+                assertThat(bar.getMethod("getTags").invoke(instance)).isEqualTo(List.of("red"));
+                assertThat(bar.getMethod("getLabels").invoke(instance)).isEqualTo(Set.of("blue"));
+                assertThat(bar.getMethod("getAttributes").invoke(instance)).isEqualTo(Map.of("key", "value"));
+                assertThat(baz.getMethod("getC").invoke(instance)).isEqualTo("c");
+            }
+        }
     }
 
     @Test(dataProvider = "discriminatorClients")
@@ -5591,6 +5626,8 @@ public class JavaClientCodegenTest {
                 : "    BlueBox blue = new BlueBox(); blue.setValues(Collections.singletonList(item));\n";
         String addEntries = client.hasFluentMethods()
                 ? "    Shelf shelf = new Shelf().addBoxesItem(parent);\n"
+                + "    labeled = labeled.addValuesItem(item).label(\"box\");\n"
+                + "    blue = blue.label(\"blue\").addValuesItem(item);\n"
                 + "    UniqueBox unique = new UniqueBox().entries(new HashSet<>()).addEntriesItem(item);\n"
                 : "    Shelf shelf = new Shelf(); shelf.setBoxes(Collections.singletonList(parent));\n"
                 + "    UniqueBox unique = new UniqueBox(); unique.setEntries(Collections.singleton(item));\n";
