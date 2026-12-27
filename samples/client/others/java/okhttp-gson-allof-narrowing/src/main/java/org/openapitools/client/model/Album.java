@@ -284,8 +284,11 @@ public class Album<TCover extends MediaItem, TEntries extends MediaItem, TFavori
           throw new IllegalArgumentException(String.format(java.util.Locale.ROOT, "The required field(s) %s in Album is not found in the empty JSON string", Album.openapiRequiredFields.toString()));
         }
       }
-
-      String discriminatorValue = jsonElement.getAsJsonObject().get("kind").getAsString();
+      JsonElement discriminator = jsonElement.getAsJsonObject().get("kind");
+      if (discriminator == null || !discriminator.isJsonPrimitive()) {
+        throw new IllegalArgumentException("missing or invalid discriminator field: <kind>");
+      }
+      String discriminatorValue = discriminator.getAsString();
       switch (discriminatorValue) {
         case "NamedAlbum":
           NamedAlbum.validateJsonElement(jsonElement);
@@ -293,8 +296,10 @@ public class Album<TCover extends MediaItem, TEntries extends MediaItem, TFavori
         case "PhotoAlbum":
           PhotoAlbum.validateJsonElement(jsonElement);
           break;
+        case "Album":
+          break;
         default:
-          throw new IllegalArgumentException(String.format(java.util.Locale.ROOT, "The value of the `kind` field `%s` does not match any key defined in the discriminator's mapping.", discriminatorValue));
+          throw new IllegalArgumentException("Invalid discriminator value for Album: " + discriminatorValue);
       }
   }
 

@@ -64,59 +64,120 @@ public class JSON {
     @SuppressWarnings("unchecked")
     public static GsonBuilder createGson() {
         GsonFireBuilder fireBuilder = new GsonFireBuilder()
-                .registerTypeSelector(org.openapitools.client.model.Album.class, new TypeSelector<org.openapitools.client.model.Album>() {
-                    @Override
-                    public Class<? extends org.openapitools.client.model.Album> getClassForElement(JsonElement readElement) {
-                        Map<String, Class> classByDiscriminatorValue = new HashMap<String, Class>();
-                        classByDiscriminatorValue.put("NamedAlbum", org.openapitools.client.model.NamedAlbum.class);
-                        classByDiscriminatorValue.put("PhotoAlbum", org.openapitools.client.model.PhotoAlbum.class);
-                        classByDiscriminatorValue.put("Album", org.openapitools.client.model.Album.class);
-                        return getClassByDiscriminator(classByDiscriminatorValue,
-                                getDiscriminatorValue(readElement, "kind"));
-                    }
-          })
-                .registerTypeSelector(org.openapitools.client.model.MediaItem.class, new TypeSelector<org.openapitools.client.model.MediaItem>() {
-                    @Override
-                    public Class<? extends org.openapitools.client.model.MediaItem> getClassForElement(JsonElement readElement) {
-                        Map<String, Class> classByDiscriminatorValue = new HashMap<String, Class>();
-                        classByDiscriminatorValue.put("Photo", org.openapitools.client.model.Photo.class);
-                        classByDiscriminatorValue.put("MediaItem", org.openapitools.client.model.MediaItem.class);
-                        return getClassByDiscriminator(classByDiscriminatorValue,
-                                getDiscriminatorValue(readElement, "kind"));
-                    }
-          })
-                .registerTypeSelector(org.openapitools.client.model.NamedAlbum.class, new TypeSelector<org.openapitools.client.model.NamedAlbum>() {
-                    @Override
-                    public Class<? extends org.openapitools.client.model.NamedAlbum> getClassForElement(JsonElement readElement) {
-                        Map<String, Class> classByDiscriminatorValue = new HashMap<String, Class>();
-                        classByDiscriminatorValue.put("NamedAlbum", org.openapitools.client.model.NamedAlbum.class);
-                        classByDiscriminatorValue.put("PhotoAlbum", org.openapitools.client.model.PhotoAlbum.class);
-                        classByDiscriminatorValue.put("NamedAlbum", org.openapitools.client.model.NamedAlbum.class);
-                        return getClassByDiscriminator(classByDiscriminatorValue,
-                                getDiscriminatorValue(readElement, "kind"));
-                    }
-          })
-                .registerTypeSelector(org.openapitools.client.model.Photo.class, new TypeSelector<org.openapitools.client.model.Photo>() {
-                    @Override
-                    public Class<? extends org.openapitools.client.model.Photo> getClassForElement(JsonElement readElement) {
-                        Map<String, Class> classByDiscriminatorValue = new HashMap<String, Class>();
-                        classByDiscriminatorValue.put("Photo", org.openapitools.client.model.Photo.class);
-                        return getClassByDiscriminator(classByDiscriminatorValue,
-                                getDiscriminatorValue(readElement, "kind"));
-                    }
-          })
-                .registerTypeSelector(org.openapitools.client.model.PhotoAlbum.class, new TypeSelector<org.openapitools.client.model.PhotoAlbum>() {
-                    @Override
-                    public Class<? extends org.openapitools.client.model.PhotoAlbum> getClassForElement(JsonElement readElement) {
-                        Map<String, Class> classByDiscriminatorValue = new HashMap<String, Class>();
-                        classByDiscriminatorValue.put("PhotoAlbum", org.openapitools.client.model.PhotoAlbum.class);
-                        return getClassByDiscriminator(classByDiscriminatorValue,
-                                getDiscriminatorValue(readElement, "kind"));
-                    }
-          })
         ;
         GsonBuilder builder = fireBuilder.createGsonBuilder();
+        registerPojoDiscriminators(builder);
         return builder;
+    }
+
+    // GsonFire temporarily disables selectors when resolving a subtype. Gson may cache
+    // that plain adapter and skip the discriminator on every subsequent read of the type.
+    // Match exactly one declared class and bypass this factory only for its own delegate.
+    private abstract static class PojoDiscriminator implements com.google.gson.TypeAdapterFactory {
+        private final Class<?> model;
+        private final String field;
+
+        PojoDiscriminator(Class<?> model, String field) {
+            this.model = model;
+            this.field = field;
+        }
+
+        abstract Class<?> select(String value);
+
+        @Override
+        public <T> TypeAdapter<T> create(final Gson gson, final com.google.gson.reflect.TypeToken<T> type) {
+            if (type.getRawType() != model) {
+                return null;
+            }
+            final TypeAdapter<JsonElement> elements = gson.getAdapter(JsonElement.class);
+            return new TypeAdapter<T>() {
+                private volatile TypeAdapter<T> delegate;
+
+                // Resolve the declared class's fields only when binding that class. A read
+                // dispatched to a subtype must not require a reflective adapter for the base.
+                private TypeAdapter<T> delegate() {
+                    TypeAdapter<T> adapter = delegate;
+                    if (adapter == null) {
+                        adapter = gson.getDelegateAdapter(PojoDiscriminator.this, type);
+                        delegate = adapter;
+                    }
+                    return adapter;
+                }
+
+                @Override
+                @SuppressWarnings("unchecked")
+                public T read(JsonReader in) throws IOException {
+                    JsonElement json = elements.read(in);
+                    String value = getDiscriminatorValue(json, field);
+                    Class<?> target = select(value);
+                    if (target == null || !model.isAssignableFrom(target)) {
+                        throw new IllegalArgumentException("cannot determine model class of name: <" + value + ">");
+                    }
+                    return target == model ? delegate().fromJsonTree(json) : (T) gson.getAdapter(target).fromJsonTree(json);
+                }
+
+                @Override
+                public void write(JsonWriter out, T value) throws IOException {
+                    if (value.getClass() == model) {
+                        delegate().write(out, value);
+                    } else {
+                        gson.toJson(value, value.getClass(), out);
+                    }
+                }
+            }.nullSafe();
+        }
+    }
+
+    private static void registerPojoDiscriminators(GsonBuilder builder) {
+        builder.registerTypeAdapterFactory(new PojoDiscriminator(org.openapitools.client.model.Album.class, "kind") {
+            @Override
+            Class<?> select(String value) {
+                switch (value) {
+                    case "NamedAlbum": return org.openapitools.client.model.NamedAlbum.class;
+                    case "PhotoAlbum": return org.openapitools.client.model.PhotoAlbum.class;
+                    case "Album": return org.openapitools.client.model.Album.class;
+                    default: return null;
+                }
+            }
+        });
+        builder.registerTypeAdapterFactory(new PojoDiscriminator(org.openapitools.client.model.MediaItem.class, "kind") {
+            @Override
+            Class<?> select(String value) {
+                switch (value) {
+                    case "Photo": return org.openapitools.client.model.Photo.class;
+                    case "MediaItem": return org.openapitools.client.model.MediaItem.class;
+                    default: return null;
+                }
+            }
+        });
+        builder.registerTypeAdapterFactory(new PojoDiscriminator(org.openapitools.client.model.NamedAlbum.class, "kind") {
+            @Override
+            Class<?> select(String value) {
+                switch (value) {
+                    case "NamedAlbum": return org.openapitools.client.model.NamedAlbum.class;
+                    case "PhotoAlbum": return org.openapitools.client.model.PhotoAlbum.class;
+                    default: return null;
+                }
+            }
+        });
+        builder.registerTypeAdapterFactory(new PojoDiscriminator(org.openapitools.client.model.Photo.class, "kind") {
+            @Override
+            Class<?> select(String value) {
+                switch (value) {
+                    case "Photo": return org.openapitools.client.model.Photo.class;
+                    default: return null;
+                }
+            }
+        });
+        builder.registerTypeAdapterFactory(new PojoDiscriminator(org.openapitools.client.model.PhotoAlbum.class, "kind") {
+            @Override
+            Class<?> select(String value) {
+                switch (value) {
+                    case "PhotoAlbum": return org.openapitools.client.model.PhotoAlbum.class;
+                    default: return null;
+                }
+            }
+        });
     }
 
     private static String getDiscriminatorValue(JsonElement readElement, String discriminatorField) {

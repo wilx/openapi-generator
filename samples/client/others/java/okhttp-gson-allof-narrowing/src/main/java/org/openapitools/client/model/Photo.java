@@ -168,6 +168,20 @@ public class Photo extends MediaItem {
           throw new IllegalArgumentException(String.format(java.util.Locale.ROOT, "The required field `%s` is not found in the JSON string: %s", requiredField, jsonElement.toString()));
         }
       }
+      JsonElement discriminator = jsonElement.getAsJsonObject().get("kind");
+      if (discriminator == null) {
+        return;
+      }
+      if (!discriminator.isJsonPrimitive()) {
+        throw new IllegalArgumentException("missing or invalid discriminator field: <kind>");
+      }
+      String discriminatorValue = discriminator.getAsString();
+      switch (discriminatorValue) {
+        case "Photo":
+          break;
+        default:
+          throw new IllegalArgumentException("Invalid discriminator value for Photo: " + discriminatorValue);
+      }
   }
 
   public static class CustomTypeAdapterFactory implements TypeAdapterFactory {

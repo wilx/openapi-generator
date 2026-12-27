@@ -1,0 +1,32 @@
+      {{#gsonDiscriminator}}
+      JsonElement discriminator = jsonElement.getAsJsonObject().get("{{{field}}}");
+      {{^hasChildren}}
+      {{! For a leaf the required-field check above handles missing fields. }}
+      if (discriminator == null) {
+        return;
+      }
+      {{/hasChildren}}
+      if ({{#hasChildren}}discriminator == null || {{/hasChildren}}!discriminator.isJsonPrimitive()) {
+        throw new IllegalArgumentException("missing or invalid discriminator field: <{{{field}}}>");
+      }
+      String discriminatorValue = discriminator.getAsString();
+      switch (discriminatorValue{{^discriminatorCaseSensitive}}.toUpperCase(java.util.Locale.ROOT){{/discriminatorCaseSensitive}}) {
+        {{#mappings}}
+        case "{{{key}}}":
+          {{! Self mappings terminate locally. Calling validateJsonElement again would recurse forever. }}
+          {{^self}}
+          {{#external}}
+          if (!{{classname}}.class.isAssignableFrom({{target}}.class)) {
+            throw new IllegalArgumentException("Incompatible discriminator value: " + discriminatorValue);
+          }
+          {{/external}}
+          {{^external}}
+          {{target}}.validateJsonElement(jsonElement);
+          {{/external}}
+          {{/self}}
+          break;
+        {{/mappings}}
+        default:
+          throw new IllegalArgumentException("Invalid discriminator value for {{classname}}: " + discriminatorValue);
+      }
+      {{/gsonDiscriminator}}

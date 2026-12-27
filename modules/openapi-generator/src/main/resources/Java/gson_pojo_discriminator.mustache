@@ -1,0 +1,77 @@
+    // GsonFire temporarily disables selectors when resolving a subtype. Gson may cache
+    // that plain adapter and skip the discriminator on every subsequent read of the type.
+    // Match exactly one declared class and bypass this factory only for its own delegate.
+    private abstract static class PojoDiscriminator implements com.google.gson.TypeAdapterFactory {
+        private final Class<?> model;
+        private final String field;
+
+        PojoDiscriminator(Class<?> model, String field) {
+            this.model = model;
+            this.field = field;
+        }
+
+        abstract Class<?> select(String value);
+
+        @Override
+        public <T> TypeAdapter<T> create(final Gson gson, final com.google.gson.reflect.TypeToken<T> type) {
+            if (type.getRawType() != model) {
+                return null;
+            }
+            final TypeAdapter<JsonElement> elements = gson.getAdapter(JsonElement.class);
+            return new TypeAdapter<T>() {
+                private volatile TypeAdapter<T> delegate;
+
+                // Resolve the declared class's fields only when binding that class. A read
+                // dispatched to a subtype must not require a reflective adapter for the base.
+                private TypeAdapter<T> delegate() {
+                    TypeAdapter<T> adapter = delegate;
+                    if (adapter == null) {
+                        adapter = gson.getDelegateAdapter(PojoDiscriminator.this, type);
+                        delegate = adapter;
+                    }
+                    return adapter;
+                }
+
+                @Override
+                @SuppressWarnings("unchecked")
+                public T read(JsonReader in) throws IOException {
+                    JsonElement json = elements.read(in);
+                    String value = getDiscriminatorValue(json, field);
+                    Class<?> target = select(value{{^discriminatorCaseSensitive}}.toUpperCase(java.util.Locale.ROOT){{/discriminatorCaseSensitive}});
+                    if (target == null || !model.isAssignableFrom(target)) {
+                        throw new IllegalArgumentException("cannot determine model class of name: <" + value + ">");
+                    }
+                    return target == model ? delegate().fromJsonTree(json) : (T) gson.getAdapter(target).fromJsonTree(json);
+                }
+
+                @Override
+                public void write(JsonWriter out, T value) throws IOException {
+                    if (value.getClass() == model) {
+                        delegate().write(out, value);
+                    } else {
+                        gson.toJson(value, value.getClass(), out);
+                    }
+                }
+            }.nullSafe();
+        }
+    }
+
+    private static void registerPojoDiscriminators(GsonBuilder builder) {
+        {{#models}}
+        {{#model}}
+        {{#gsonDiscriminator}}
+        builder.registerTypeAdapterFactory(new PojoDiscriminator({{modelPackage}}.{{classname}}.class, "{{{field}}}") {
+            @Override
+            Class<?> select(String value) {
+                switch (value) {
+                    {{#mappings}}
+                    case "{{{key}}}": return {{modelPackage}}.{{target}}.class;
+                    {{/mappings}}
+                    default: return null;
+                }
+            }
+        });
+        {{/gsonDiscriminator}}
+        {{/model}}
+        {{/models}}
+    }

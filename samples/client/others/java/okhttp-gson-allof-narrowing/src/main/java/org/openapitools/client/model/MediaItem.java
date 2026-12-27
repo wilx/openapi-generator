@@ -164,14 +164,19 @@ public class MediaItem {
           throw new IllegalArgumentException(String.format(java.util.Locale.ROOT, "The required field(s) %s in MediaItem is not found in the empty JSON string", MediaItem.openapiRequiredFields.toString()));
         }
       }
-
-      String discriminatorValue = jsonElement.getAsJsonObject().get("kind").getAsString();
+      JsonElement discriminator = jsonElement.getAsJsonObject().get("kind");
+      if (discriminator == null || !discriminator.isJsonPrimitive()) {
+        throw new IllegalArgumentException("missing or invalid discriminator field: <kind>");
+      }
+      String discriminatorValue = discriminator.getAsString();
       switch (discriminatorValue) {
         case "Photo":
           Photo.validateJsonElement(jsonElement);
           break;
+        case "MediaItem":
+          break;
         default:
-          throw new IllegalArgumentException(String.format(java.util.Locale.ROOT, "The value of the `kind` field `%s` does not match any key defined in the discriminator's mapping.", discriminatorValue));
+          throw new IllegalArgumentException("Invalid discriminator value for MediaItem: " + discriminatorValue);
       }
   }
 

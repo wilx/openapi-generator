@@ -190,6 +190,7 @@ public class JSON {
         GsonFireBuilder fireBuilder = new GsonFireBuilder();
         {{#models}}
         {{#model}}
+        {{^gsonDiscriminator}}
         {{#discriminator}}
         fireBuilder.registerTypeSelector({{modelPackage}}.{{classname}}.class, new io.gsonfire.TypeSelector<{{modelPackage}}.{{classname}}>() {
             @Override
@@ -204,9 +205,13 @@ public class JSON {
             }
         });
         {{/discriminator}}
+        {{/gsonDiscriminator}}
         {{/model}}
         {{/models}}
         GsonBuilder builder = fireBuilder.createGsonBuilder();
+        {{#hasGsonDiscriminators}}
+        registerPojoDiscriminators(builder);
+        {{/hasGsonDiscriminators}}
         {{#disableHtmlEscaping}}
         builder.disableHtmlEscaping();
         {{/disableHtmlEscaping}}
@@ -297,6 +302,10 @@ public class JSON {
     }
 
     {{#isGson}}
+    {{#hasGsonDiscriminators}}
+{{>gson_pojo_discriminator}}
+
+    {{/hasGsonDiscriminators}}
     private static String getDiscriminatorValue(JsonElement readElement, String discriminatorField) {
         JsonElement element = readElement.getAsJsonObject().get(discriminatorField);
         if (null == element) {

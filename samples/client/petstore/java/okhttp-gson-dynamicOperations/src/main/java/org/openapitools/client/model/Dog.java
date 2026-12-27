@@ -168,6 +168,20 @@ public class Dog extends Animal {
           throw new IllegalArgumentException(String.format(java.util.Locale.ROOT, "The required field `%s` is not found in the JSON string: %s", requiredField, jsonElement.toString()));
         }
       }
+      JsonElement discriminator = jsonElement.getAsJsonObject().get("className");
+      if (discriminator == null) {
+        return;
+      }
+      if (!discriminator.isJsonPrimitive()) {
+        throw new IllegalArgumentException("missing or invalid discriminator field: <className>");
+      }
+      String discriminatorValue = discriminator.getAsString();
+      switch (discriminatorValue) {
+        case "Dog":
+          break;
+        default:
+          throw new IllegalArgumentException("Invalid discriminator value for Dog: " + discriminatorValue);
+      }
   }
 
   public static class CustomTypeAdapterFactory implements TypeAdapterFactory {

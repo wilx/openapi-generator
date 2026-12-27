@@ -70,6 +70,7 @@ public class JSON {
         GsonFireBuilder fireBuilder = new GsonFireBuilder()
         {{#models}}
         {{#model}}
+        {{^gsonDiscriminator}}
         {{#discriminator}}
                 .registerTypeSelector({{modelPackage}}.{{classname}}.class, new TypeSelector<{{modelPackage}}.{{classname}}>() {
                     @Override
@@ -84,16 +85,24 @@ public class JSON {
                     }
           })
         {{/discriminator}}
+        {{/gsonDiscriminator}}
         {{/model}}
         {{/models}}
         ;
         GsonBuilder builder = fireBuilder.createGsonBuilder();
+        {{#hasGsonDiscriminators}}
+        registerPojoDiscriminators(builder);
+        {{/hasGsonDiscriminators}}
         {{#disableHtmlEscaping}}
         builder.disableHtmlEscaping();
         {{/disableHtmlEscaping}}
         return builder;
     }
 
+    {{#hasGsonDiscriminators}}
+{{>gson_pojo_discriminator}}
+
+    {{/hasGsonDiscriminators}}
     private static String getDiscriminatorValue(JsonElement readElement, String discriminatorField) {
         JsonElement element = readElement.getAsJsonObject().get(discriminatorField);
         if (null == element) {

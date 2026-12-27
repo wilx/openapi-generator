@@ -1631,6 +1631,12 @@ public class JavaClientCodegen extends AbstractJavaCodegen
         model.vendorExtensions.put("x-jackson-oneof-coercion", needsCoercion);
     }
 
+    private static boolean isAssignableMapping(CodegenModel model, CodegenModel target) {
+        // External types have no generated hierarchy to check.
+        return target == null || model.classname.equals(target.classname)
+                || JavaModelInheritance.isSubtype(target, model.classname);
+    }
+
     private void configureOkHttpJsonbMappings(Map<String, ModelsMap> models) {
         Map<String, CodegenModel> byClassname = getAllModels(models);
         for (ModelsMap group : models.values()) {
@@ -1643,25 +1649,63 @@ public class JavaClientCodegen extends AbstractJavaCodegen
                 // An intermediate POJO inherits mappings for ancestors and siblings that its
                 // deserializer cannot return. Keep the full discriminator for other consumers.
                 List<CodegenDiscriminator.MappedModel> mappings = model.discriminator.getMappedModels().stream()
-                        .filter(mapping -> {
-                            CodegenModel target = byClassname.getOrDefault(mapping.getModelName(), mapping.getModel());
-                            // External types have no generated hierarchy to check.
-                            return target == null || model.classname.equals(target.classname)
-                                    || JavaModelInheritance.isSubtype(target, model.classname);
-                        })
+                        .filter(mapping -> isAssignableMapping(model,
+                                byClassname.getOrDefault(mapping.getModelName(), mapping.getModel())))
                         .collect(Collectors.toList());
                 item.put("jsonbMappedModels", mappings);
             }
         }
     }
 
+    private String gsonDiscriminatorKey(String value) {
+        return discriminatorCaseSensitive ? value : value.toUpperCase(Locale.ROOT);
+    }
+
+    // Both the JSON helper and validateJsonElement need the same per-POJO dispatch table.
+    // Keep the original discriminator intact for composed schemas and other consumers.
+    private Map<String, Object> gsonDiscriminator(CodegenModel model, Map<String, CodegenModel> byClassname) {
+        String field = model.discriminator.getPropertyBaseName();
+        Map<String, String> targets = new LinkedHashMap<>();
+        // Leaf mappings are cleared during import processing. Recover aliases from the
+        // nearest ancestor using the same discriminator, without replacing local mappings.
+        for (CodegenModel owner = model; owner != null && owner.discriminator != null
+                && field.equals(owner.discriminator.getPropertyBaseName()); owner = owner.parentModel) {
+            if (owner.discriminator.getMappedModels() != null) {
+                for (CodegenDiscriminator.MappedModel mapping : owner.discriminator.getMappedModels()) {
+                    CodegenModel target = byClassname.getOrDefault(mapping.getModelName(), mapping.getModel());
+                    if (isAssignableMapping(model, target)) {
+                        targets.putIfAbsent(gsonDiscriminatorKey(mapping.getMappingName()), mapping.getModelName());
+                    }
+                }
+            }
+            // JavaEnumDiscriminator already supplied the exact set allowed by this subtype.
+            if (owner.vendorExtensions.containsKey("x-java-narrowed-discriminator")) {
+                break;
+            }
+        }
+        if (!model.vendorExtensions.containsKey("x-java-narrowed-discriminator")) {
+            targets.put(gsonDiscriminatorKey(model.name), model.classname);
+        }
+        List<Map<String, Object>> mappings = new ArrayList<>();
+        targets.forEach((value, target) -> mappings.add(Map.of(
+                "key", escapeText(value), "target", target, "self", model.classname.equals(target),
+                "external", !byClassname.containsKey(target))));
+        return Map.of("field", escapeText(field), "mappings", mappings);
+    }
+
     // OkHttp validates incoming JSON separately from the constructor and field lists.
     // In OpenAPI 3.0 a write-only property is required only in requests.
     private void configureResponseValidation(Map<String, ModelsMap> models) {
+        boolean gson = SERIALIZATION_LIBRARY_GSON.equals(getSerializationLibrary());
+        Map<String, CodegenModel> byClassname = gson ? getAllModels(models) : Collections.emptyMap();
         boolean directional = openAPI != null && StringUtils.startsWith(openAPI.getOpenapi(), "3.0.");
         for (ModelsMap group : models.values()) {
             for (ModelMap item : group.getModels()) {
                 CodegenModel model = item.getModel();
+                if (gson && model.discriminator != null && rendersAsPojo(model)
+                        && (model.hasChildren || model.parentModel != null)) {
+                    item.put("gsonDiscriminator", gsonDiscriminator(model, byClassname));
+                }
                 List<CodegenProperty> required = model.requiredVars.stream()
                         .filter(p -> !directional || !p.isWriteOnly).collect(Collectors.toList());
                 item.put("responseRequiredVars", required);
@@ -2117,10 +2161,13 @@ public class JavaClientCodegen extends AbstractJavaCodegen
     @Override
     public Map<String, Object> postProcessSupportingFileData(Map<String, Object> objs) {
         generateYAMLSpecFile(objs);
+        @SuppressWarnings("unchecked")
+        List<ModelMap> models = isLibrary(OKHTTP_GSON) || isLibrary(OKHTTP) ? (List<ModelMap>) objs.get("models") : null;
+        if (models != null && models.stream().anyMatch(model -> model.containsKey("gsonDiscriminator"))) {
+            objs.put("hasGsonDiscriminators", true);
+        }
         if (isLibrary(OKHTTP_GSON)) {
             // Match the models registered by JSON.mustache, preserving their generation order.
-            @SuppressWarnings("unchecked")
-            List<ModelMap> models = (List<ModelMap>) objs.get("models");
             List<CodegenModel> adapters = new ArrayList<>();
             if (models != null) {
                 for (ModelMap model : models) {

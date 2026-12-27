@@ -508,21 +508,7 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
       validateDiscriminator(jsonElement);
       {{/narrowedDiscriminator}}
       {{^narrowedDiscriminator}}
-      {{#hasChildren}}
-      {{#discriminator}}
-
-      String discriminatorValue = jsonElement.getAsJsonObject().get("{{{propertyBaseName}}}").getAsString();
-      switch (discriminatorValue) {
-      {{#mappedModels}}
-        case "{{mappingName}}":
-          {{modelName}}.validateJsonElement(jsonElement);
-          break;
-      {{/mappedModels}}
-        default:
-          throw new IllegalArgumentException(String.format(java.util.Locale.ROOT, "The value of the `{{{propertyBaseName}}}` field `%s` does not match any key defined in the discriminator's mapping.", discriminatorValue));
-      }
-      {{/discriminator}}
-      {{/hasChildren}}
+{{>gson_validate_discriminator}}
       {{/narrowedDiscriminator}}
   }
 

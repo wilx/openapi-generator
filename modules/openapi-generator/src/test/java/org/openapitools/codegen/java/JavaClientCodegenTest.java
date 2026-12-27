@@ -35,6 +35,7 @@ import com.github.javaparser.ast.stmt.TryStmt;
 import com.github.javaparser.ast.visitor.VoidVisitorAdapter;
 import com.google.common.collect.ImmutableMap;
 import com.google.gson.Gson;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 import com.google.gson.reflect.TypeToken;
 import io.swagger.parser.OpenAPIParser;
@@ -8730,13 +8731,27 @@ public class JavaClientCodegenTest {
                 new AllOfClient(JAVA_GENERATOR, OKHTTP, Serializer.GSON)).iterator();
     }
 
-    private static Path compileOkhttpGsonFolders(AllOfClient client) throws IOException {
-        // The generated JSON helper registers the GsonFire type selectors for the hierarchy.
+    private static void configureOkhttpGson(AllOfClient client, CodegenConfigurator config) {
+        // Use the generated JSON helper so the models share the client's actual adapter cache.
         String support = OKHTTP.equals(client.library) ? "JSON.java,AbstractOpenApiSchema.java" : "JSON.java";
-        Map<String, File> files = client.generate("okhttp-jsonb-inherited-discriminator", config -> config
-                .addAdditionalProperty(SERIALIZATION_LIBRARY, SERIALIZATION_LIBRARY_GSON)
-                .addGlobalProperty(SUPPORTING_FILES, support));
-        return compileAllOfModels(files, client, null);
+        config.addAdditionalProperty(SERIALIZATION_LIBRARY, SERIALIZATION_LIBRARY_GSON)
+                .addGlobalProperty(SUPPORTING_FILES, support);
+    }
+
+    private static Path compileOkhttpGsonFolders(AllOfClient client) throws IOException {
+        return compileOkhttpGsonFolders(client, true);
+    }
+
+    private static Path compileOkhttpGsonFolders(AllOfClient client, boolean caseSensitive) throws IOException {
+        ClientOptInput input = client.modelInput("src/test/resources/3_0/java/okhttp-jsonb-inherited-discriminator.yaml", config -> {
+            configureOkhttpGson(client, config);
+            config.addAdditionalProperty(AbstractJavaCodegen.DISCRIMINATOR_CASE_SENSITIVE, caseSensitive);
+        });
+        Components components = input.getOpenAPI().getComponents();
+        components.getSchemas().get("IssueFolder").getDiscriminator().mapping("favorite", "#/components/schemas/StarWatchFolder");
+        components.addSchemas("Subscription", new ObjectSchema()
+                .addProperty("folder", new Schema<>().$ref("#/components/schemas/WatchFolder")));
+        return compileAllOfModels(client.generateModels(input), client, null);
     }
 
     @Test(dataProvider = "okhttpGsonClients")
@@ -8801,6 +8816,98 @@ public class JavaClientCodegenTest {
         assertThat(folder.getMethod("get$Type").invoke(item)).isEqualTo("Project");
         assertThat(folder.getMethod("getId").invoke(item)).isEqualTo("P");
         assertThat(project.getMethod("getKey").invoke(item)).isEqualTo("API");
+    }
+
+    @Test(dataProvider = "okhttpGsonClients")
+    public void testOkhttpGsonDispatchAfterSuccessfulParentRead(AllOfClient client) throws Exception {
+        try (URLClassLoader loader = modelLoader(compileOkhttpGsonFolders(client))) {
+            Class<?> folder = loader.loadClass("org.openapitools.client.model.IssueFolder");
+            Class<?> watch = loader.loadClass("org.openapitools.client.model.WatchFolder");
+            Class<?> star = loader.loadClass("org.openapitools.client.model.StarWatchFolder");
+            assertThat(client.read("{\"$type\":\"WatchFolder\"}", folder)).isExactlyInstanceOf(watch);
+            Assertions.assertAll(
+                    () -> assertThat(client.read("{\"$type\":\"StarWatchFolder\"}", watch)).isExactlyInstanceOf(star),
+                    () -> assertThatThrownBy(() -> client.read("{\"$type\":\"Project\"}", watch))
+                            .hasCauseInstanceOf(IllegalArgumentException.class),
+                    () -> assertProjectThroughIssueFolder(client, loader));
+        }
+    }
+
+    @Test(dataProvider = "okhttpGsonClients")
+    public void testOkhttpGsonDiscriminatorAliasBeforeAndAfterSerialization(AllOfClient client) throws Exception {
+        Path output = compileOkhttpGsonFolders(client);
+        for (boolean serializeFirst : List.of(false, true)) {
+            try (URLClassLoader loader = modelLoader(output)) {
+                Class<?> folder = loader.loadClass("org.openapitools.client.model.IssueFolder");
+                Class<?> watch = loader.loadClass("org.openapitools.client.model.WatchFolder");
+                Class<?> star = loader.loadClass("org.openapitools.client.model.StarWatchFolder");
+                if (serializeFirst) {
+                    client.write(star.getConstructor().newInstance());
+                }
+                String json = "{\"$type\":\"favorite\",\"owner\":\"bob\",\"color\":\"blue\"}";
+                for (Class<?> declared : List.of(folder, watch, star)) {
+                    Object item = client.read(json, declared);
+                    assertThat(item).isExactlyInstanceOf(star);
+                    assertThat(JsonParser.parseString(client.write(item))).isEqualTo(JsonParser.parseString(json));
+                }
+            }
+        }
+    }
+
+    @Test(dataProvider = "okhttpGsonClients")
+    public void testOkhttpGsonNarrowedDiscriminatorAliases(AllOfClient client) throws Exception {
+        Map<String, File> files = client.generateFromSpec("src/test/resources/3_1/java/issue_25429.yaml",
+                config -> configureOkhttpGson(client, config));
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            Class<?> content = loader.loadClass("org.openapitools.client.model.Content");
+            Class<?> text = loader.loadClass("org.openapitools.client.model.Text");
+            for (String value : List.of("text-line", "text-block")) {
+                String json = "{\"kind\":\"" + value + "\"}";
+                for (Class<?> declared : List.of(text, content)) {
+                    Object item = client.read(json, declared);
+                    assertThat(item).isExactlyInstanceOf(text);
+                    assertThat(content.getMethod("getKind").invoke(item)).hasToString(value);
+                }
+            }
+            assertThatThrownBy(() -> client.read("{\"kind\":\"code\"}", text))
+                    .hasCauseInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test(dataProvider = "okhttpGsonClients")
+    public void testOkhttpGsonValidatesInheritedDiscriminator(AllOfClient client) throws Exception {
+        try (URLClassLoader loader = modelLoader(compileOkhttpGsonFolders(client))) {
+            Class<?> folder = loader.loadClass("org.openapitools.client.model.IssueFolder");
+            Class<?> watch = loader.loadClass("org.openapitools.client.model.WatchFolder");
+            Class<?> subscription = loader.loadClass("org.openapitools.client.model.Subscription");
+            for (String value : List.of("Project", "IssueFolder", "Unknown", "watchfolder")) {
+                String json = "{\"$type\":\"" + value + "\"}";
+                assertThatThrownBy(() -> watch.getMethod("validateJsonElement", JsonElement.class)
+                        .invoke(null, JsonParser.parseString(json))).hasCauseInstanceOf(IllegalArgumentException.class);
+                assertThatThrownBy(() -> client.read("{\"folder\":" + json + "}", subscription))
+                        .hasCauseInstanceOf(IllegalArgumentException.class);
+            }
+            for (String json : List.of("{}", "{\"$type\":\"Unknown\"}", "{\"$type\":\"watchfolder\"}")) {
+                assertThatThrownBy(() -> client.read(json, watch)).hasCauseInstanceOf(IllegalArgumentException.class);
+            }
+            folder.getMethod("validateJsonElement", JsonElement.class).invoke(null, JsonParser.parseString("{\"$type\":\"IssueFolder\"}"));
+        }
+    }
+
+    @Test(dataProvider = "okhttpGsonClients")
+    public void testOkhttpGsonNestedDiscriminatorDispatch(AllOfClient client) throws Exception {
+        try (URLClassLoader loader = modelLoader(compileOkhttpGsonFolders(client, false))) {
+            Class<?> subscription = loader.loadClass("org.openapitools.client.model.Subscription");
+            Class<?> watch = loader.loadClass("org.openapitools.client.model.WatchFolder");
+            Class<?> star = loader.loadClass("org.openapitools.client.model.StarWatchFolder");
+            for (String value : List.of("WatchFolder", "wAtChFoLdEr", "FAVORITE")) {
+                String json = "{\"folder\":{\"$type\":\"" + value + "\",\"owner\":\"alice\"}}";
+                Object item = client.read(json, subscription);
+                Object child = subscription.getMethod("getFolder").invoke(item);
+                assertThat(child).isExactlyInstanceOf(value.equals("FAVORITE") ? star : watch);
+                assertThat(JsonParser.parseString(client.write(item))).isEqualTo(JsonParser.parseString(json));
+            }
+        }
     }
 
     @Test
