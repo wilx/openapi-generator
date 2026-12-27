@@ -17,6 +17,7 @@
 
 package org.openapitools.codegen.java;
 
+import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -4812,6 +4813,48 @@ public class JavaClientCodegenTest {
                 + "    return record.getId();\n"
                 + "  }\n"
                 + "}");
+    }
+
+    @DataProvider
+    public Iterator<AllOfClient> jsonPropertyOrderClients() {
+        List<AllOfClient> clients = new ArrayList<>();
+        discriminatorClients().forEachRemaining(client -> {
+            if (client.serializer == Serializer.JACKSON && (JAVA_GENERATOR.equals(client.generator) || client.isMicronaut())) {
+                clients.add(client);
+            }
+        });
+        return clients.iterator();
+    }
+
+    @Test(dataProvider = "jsonPropertyOrderClients")
+    public void testInheritedJsonPropertyOrder(AllOfClient client) throws Exception {
+        Map<String, File> files = client.documentedModels("3_0/java/allof-inherited-property-order");
+        assertOnlyRootDeclares(client, files, "id", "Entity", "Bar");
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            Class<?> parent = loader.loadClass("org.openapitools.client.model.Entity");
+            Class<?> child = loader.loadClass("org.openapitools.client.model.Bar");
+            assertThat(child.getSuperclass()).isEqualTo(parent);
+            Object bar = client.isMicronaut() ? child.getConstructor(String.class).newInstance("initial")
+                    : child.getConstructor().newInstance();
+            parent.getMethod("setId", String.class).invoke(bar, "42");
+            parent.getMethod("setHref", String.class).invoke(bar, "link");
+            child.getMethod("setBarPropA", String.class).invoke(bar, "A");
+            child.getMethod("setFooPropB", String.class).invoke(bar, "B");
+
+            // Bar redeclares id, so it keeps its position even though Entity owns the field.
+            // Only href follows the properties explicitly ordered by Bar.
+            Assertions.assertAll(client.toString(),
+                    () -> assertJsonPropertyOrder(parent, "href", "id"),
+                    () -> assertJsonPropertyOrder(child, "id", "barPropA", "fooPropB"),
+                    () -> assertThat(client.write(bar)).isEqualTo(
+                            "{\"id\":\"42\",\"barPropA\":\"A\",\"fooPropB\":\"B\",\"href\":\"link\"}"));
+        }
+    }
+
+    private static void assertJsonPropertyOrder(Class<?> model, String... properties) {
+        JsonPropertyOrder order = model.getDeclaredAnnotation(JsonPropertyOrder.class);
+        assertThat(order).as("@JsonPropertyOrder on %s", model).isNotNull();
+        assertThat(order.value()).as("property order of %s", model).containsExactly(properties);
     }
 
     @Test(dataProvider = "discriminatorClients")
