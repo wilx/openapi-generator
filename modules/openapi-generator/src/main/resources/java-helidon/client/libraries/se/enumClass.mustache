@@ -19,6 +19,11 @@
     @JsonValue
     {{/jsonb}}
     {{/vendorExtensions.x-java-shared-discriminator}}
+    {{#vendorExtensions.x-java-refined-enum}}
+    {{^jsonb}}
+    @com.fasterxml.jackson.annotation.JsonValue
+    {{/jsonb}}
+    {{/vendorExtensions.x-java-refined-enum}}
     public {{dataType}} value() {
         return value;
     }

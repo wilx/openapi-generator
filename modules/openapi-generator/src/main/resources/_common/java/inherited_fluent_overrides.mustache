@@ -1,3 +1,15 @@
+{{#refinedEnums}}
+{{>modelInnerEnum}}
+{{/refinedEnums}}
+{{#refinedEnumClasses}}
+{{>enumClass}}
+{{/refinedEnumClasses}}
+{{#refinedMicronautEnums}}
+{{>common/model/modelInnerEnum}}
+{{/refinedMicronautEnums}}
+{{#refinedJsonbEnums}}
+{{>java/refined_jsonb_enum}}
+{{/refinedJsonbEnums}}
 {{#sharedDiscriminator}}
 {{>java/narrowed_discriminator}}
 {{/sharedDiscriminator}}
@@ -31,6 +43,11 @@
   {{#deprecated}}
   @Deprecated
   {{/deprecated}}
+{{#jsonb}}
+{{#isEnum}}
+{{>java/refined_enum_setter}}
+{{/isEnum}}
+{{/jsonb}}
 {{#vendorExtensions.x-setter-extra-annotation}}  {{{vendorExtensions.x-setter-extra-annotation}}}
 {{/vendorExtensions.x-setter-extra-annotation}}{{#annotateInheritedMethods}}{{#jackson}}{{^vendorExtensions.x-is-jackson-optional-nullable}}{{> jackson_annotations}}{{/vendorExtensions.x-is-jackson-optional-nullable}}{{/jackson}}{{/annotateInheritedMethods}}  public void {{setter}}({{>java/inherited_argument}} {{name}}) {
     super.{{assignmentMethod}}({{name}});
@@ -39,6 +56,24 @@
   {{/isReadOnly}}
 {{/property}}
 {{/propertyAssignments}}
+{{#refinedInitializers}}
+  {
+    {{#property}}
+    super.{{method}}({{{defaultValue}}});
+    {{/property}}
+  }
+
+{{/refinedInitializers}}
+{{#refinedHelpers}}
+  public {{classname}}{{{typeArguments}}} {{#isArray}}add{{nameInPascalCase}}Item({{/isArray}}{{#isMap}}put{{nameInPascalCase}}Item(String key, {{/isMap}}{{{items.datatypeWithEnum}}} {{name}}Item) {
+    if ({{getter}}() == null) {
+      {{setter}}(new {{{vendorExtensions.x-java-container-instantiation-type}}}<>());
+    }
+    {{getter}}().{{#isArray}}add({{/isArray}}{{#isMap}}put(key, {{/isMap}}{{name}}Item);
+    return this;
+  }
+
+{{/refinedHelpers}}
 {{#fluentOverrides}}
   {{^isReadOnly}}
   {{#deprecated}}
@@ -50,6 +85,7 @@
     return this;
   }
 
+  {{^vendorExtensions.x-java-new-container}}
   {{#isArray}}
   @Override
   public {{classname}}{{{typeArguments}}} add{{nameInPascalCase}}Item({{{items.datatypeWithEnum}}} {{name}}Item) {
@@ -66,5 +102,6 @@
   }
 
   {{/isMap}}
+  {{/vendorExtensions.x-java-new-container}}
   {{/isReadOnly}}
 {{/fluentOverrides}}

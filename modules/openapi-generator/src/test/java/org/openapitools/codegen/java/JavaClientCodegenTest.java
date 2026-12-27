@@ -5452,11 +5452,18 @@ public class JavaClientCodegenTest {
     }
 
     private static Map<String, File> unconstrainedValueModels(AllOfClient client) {
-        return client.generate("allof-unconstrained-value", config -> {
+        return unconstrainedValueModels(client, "3_0/java/allof-unconstrained-value");
+    }
+
+    private static Map<String, File> unconstrainedValueModels(AllOfClient client, String fixture) {
+        return client.generateFromSpec("src/test/resources/" + fixture + ".yaml", config -> {
             if (client.hasGeneratedGsonMethods()) {
                 configureOkhttpGson(client, config);
             } else if (JAVA_GENERATOR.equals(client.generator)) {
                 config.addAdditionalProperty(SERIALIZATION_LIBRARY, client.serializer.toString());
+                if (OKHTTP.equals(client.library) && client.serializer == Serializer.JSONB) {
+                    config.addGlobalProperty(SUPPORTING_FILES, "JSON.java,AbstractOpenApiSchema.java");
+                }
             } else if (client.isMicronaut()) {
                 config.addAdditionalProperty(JavaMicronautAbstractCodegen.OPT_REQUIRED_PROPERTIES_IN_CONSTRUCTOR, false);
             }
@@ -5464,9 +5471,32 @@ public class JavaClientCodegenTest {
     }
 
     @Test(dataProvider = "discriminatorClients")
+    public void testConstrainedObjectDoesNotBecomeUnconstrained(AllOfClient client) throws IOException {
+        Map<String, File> files = unconstrainedValueModels(client, "3_0/java/allof-constrained-value");
+        assertThat(readGenerated(files, "Constrained.java")).doesNotContain("class Constrained<");
+        assertThat(readGenerated(files, "Detail.java")).doesNotContain("extends Constrained<");
+    }
+
+    @Test
+    public void testUnconstrainedValueJsonNullable() throws IOException {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, NATIVE, Serializer.JACKSON);
+        Map<String, File> files = client.generate("allof-unconstrained-value", config -> config
+                .addAdditionalProperty(JavaClientCodegen.OPENAPI_NULLABLE, true)
+                .addAdditionalProperty(SUPPORT_URL_QUERY, true));
+        assertThat(readGenerated(files, "ValueHolder.java"))
+                .contains("JsonNullable<TValue> value = JsonNullable.<TValue>undefined()", "TValue getValue()", "void setValue(");
+        assertThat(readGenerated(files, "UserListValue.java"))
+                .contains("extends LabeledValue<List<User>>", "addValueItem(User valueItem)")
+                .doesNotContain("private List<User> value", "private JsonNullable");
+        assertThat(readGenerated(files, "StateSetValue.java")).contains("for (ValueEnum _item : getValue())");
+    }
+
+    @Test(dataProvider = "discriminatorClients")
     public void testUnconstrainedValueDeclaredOnce(AllOfClient client) throws IOException {
         assertOnlyRootDeclares(client, unconstrainedValueModels(client), "value", "ValueHolder", "LabeledValue",
-                "UserValue", "UserListValue", "UserSetValue", "UserMapValue", "WordsValue", "FlagValue", "CountValue", "TextValue");
+                "UserValue", "UserListValue", "UserSetValue", "UserMapValue", "WordsValue", "FlagValue", "CountValue", "DecimalValue", "TextValue",
+                "StateValue", "StateListValue", "StateSetValue", "StateMapValue", "CodeValue", "PlainValue",
+                "Album", "PhotoAlbum");
     }
 
     @Test(dataProvider = "discriminatorClients")
@@ -5488,13 +5518,80 @@ public class JavaClientCodegenTest {
                 + "    List<String> words = update(new WordsValue(), List.of(\"hello\"));\n"
                 + "    Boolean flag = update(new FlagValue(), true);\n"
                 + "    Long count = update(new CountValue(), 4294967296L);\n"
+                + "    java.math.BigDecimal decimal = update(new DecimalValue(), java.math.BigDecimal.ONE);\n"
                 + "    String text = update(new TextValue(), \"hello\");\n"
+                + "    StateValue.ValueEnum state = update(new StateValue(), new StateValue().getValue());\n"
+                + "    List<StateListValue.ValueEnum> states = update(new StateListValue(), List.of());\n"
+                + "    Set<StateSetValue.ValueEnum> distinct = update(new StateSetValue(), Set.of());\n"
+                + "    Map<String, StateMapValue.InnerEnum> map = update(new StateMapValue(), Map.of());\n"
+                + "    ValueHolder<Object> plain = new PlainValue();\n"
+                + "    Album<Photo> album = new PhotoAlbum();\n"
+                + "    List<Photo> photos = update(album, List.of(new Photo()));\n"
+                + "    ValueHolder<?> any = new References().getSingle();\n"
+                + "    List<LabeledValue<?>> many = new References().getMany();\n"
                 + "  }\n"
                 + "}\n");
         assertIncompatibleModelUsage(output,
                 "void set(ValueHolder<Boolean> parent) { parent.setValue(\"wrong\"); }", "Boolean");
         assertIncompatibleModelUsage(output,
                 "void set(UserListValue child) { child.setValue(java.util.List.of(\"wrong\")); }", "User");
+        assertIncompatibleModelUsage(output,
+                "void set(StateValue child) { child.setValue(\"done\"); }", "ValueEnum");
+    }
+
+    @Test(dataProvider = "discriminatorClients")
+    public void testUnconstrainedReadOnlyValues(AllOfClient client) throws Exception {
+        Map<String, File> files = unconstrainedValueModels(client, "3_1/java/allof-unconstrained-readonly");
+        for (String field : List.of("added", "removed")) {
+            assertOnlyRootDeclares(client, files, field, "Event", "Change", "Rename", "Tags", "StatusChange");
+        }
+        Path output = compileAllOfModels(files, client,
+                "import org.openapitools.client.model.*;\n"
+                + "import java.util.*;\n"
+                + "class ModelUsage {\n"
+                + "  void check(Rename rename, Tags tags) {\n"
+                + "    Event<String, Long> event = rename;\n"
+                + "    Change<List<String>, List<String>> change = tags;\n"
+                + "    Long previous = event.getRemoved();\n"
+                + "    List<String> current = change.getAdded();\n"
+                + "  }\n"
+                + "}\n");
+        try (URLClassLoader loader = modelLoader(output)) {
+            Class<?> parent = loader.loadClass("org.openapitools.client.model.Event");
+            Class<?> rename = loader.loadClass("org.openapitools.client.model.Rename");
+            Class<?> tags = loader.loadClass("org.openapitools.client.model.Tags");
+            if (client.hasReadOnlyConstructor()) {
+                Object event = rename.getConstructor(String.class, Long.class).newInstance("alice", 42L);
+                assertThat(parent.getMethod("getAdded").invoke(event)).isEqualTo("alice");
+                assertThat(parent.getMethod("getRemoved").invoke(event)).isEqualTo(42L);
+                assertThat(parent.getMethods()).extracting(Method::getName).doesNotContain("setAdded", "setRemoved");
+                Object item = tags.getConstructor(List.class).newInstance(List.of("old"));
+                assertThat(parent.getMethod("getRemoved").invoke(item)).isEqualTo(List.of("old"));
+                Object empty = tags.getConstructor(List.class).newInstance(new Object[]{null});
+                assertThat(parent.getMethod("getRemoved").invoke(empty)).isNull();
+            }
+            Object item = tags.getConstructor().newInstance();
+            List<String> current = new ArrayList<>(List.of("new"));
+            tags.getMethod("setAdded", List.class).invoke(item, current);
+            assertThat(parent.getMethod("getAdded").invoke(item)).isSameAs(current);
+            if (client.hasFluentMethods()) {
+                assertThat(tags.getMethod("addAddedItem", String.class).invoke(item, "more")).isSameAs(item);
+                assertThat(current).containsExactly("new", "more");
+            }
+            String json = "{\"kind\":\"Tags\",\"added\":[\"new\"],\"removed\":[\"old\"]}";
+            Object restored = client.read(json, client.usesDiscriminator() || client.hasGeneratedGsonMethods() ? parent : tags);
+            assertThat(restored).isExactlyInstanceOf(tags);
+            assertThat(parent.getMethod("getAdded").invoke(restored)).isEqualTo(List.of("new"));
+            assertThat(parent.getMethod("getRemoved").invoke(restored)).isEqualTo(List.of("old"));
+            assertThat(JsonParser.parseString(client.write(restored))).isEqualTo(JsonParser.parseString(json));
+
+            Class<?> status = loader.loadClass("org.openapitools.client.model.StatusChange");
+            Class<?> type = loader.loadClass(status.getName() + "$AddedEnum");
+            Object change = status.getConstructor().newInstance();
+            Object done = type.getField("DONE").get(null);
+            status.getMethod("setAdded", type).invoke(change, done);
+            assertThat(parent.getMethod("getAdded").invoke(change)).isSameAs(done);
+        }
     }
 
     @Test(dataProvider = "discriminatorClients")
@@ -5512,6 +5609,27 @@ public class JavaClientCodegenTest {
             Assertions.assertAll(client + " " + client.serializer, values.entrySet().stream().map(entry -> () -> {
                 Class<?> child = loader.loadClass(pkg + entry.getKey());
                 Object model = child.getConstructor().newInstance();
+                if (entry.getValue() instanceof Collection || entry.getValue() instanceof Map) {
+                    Object initial = parent.getMethod("getValue").invoke(model);
+                    if (client.isAndroid() || client.isMicronaut() || client.generator.equals("java-helidon-client")
+                            || MICROPROFILE.equals(client.library)) {
+                        assertThat(initial).as("%s initial value", child).isNull();
+                    } else {
+                        assertThat(initial).as("%s initial value", child).isEqualTo(entry.getValue() instanceof List
+                                ? List.of() : entry.getValue() instanceof Set ? Set.of() : Map.of());
+                    }
+                    if (client.hasFluentMethods()) {
+                        setter.invoke(model, new Object[]{null});
+                        if (entry.getValue() instanceof Map) {
+                            assertThat(child.getMethod("putValueItem", String.class, user.getClass())
+                                    .invoke(model, "author", user)).isSameAs(model);
+                        } else {
+                            Object item = ((Collection<?>) entry.getValue()).iterator().next();
+                            assertThat(child.getMethod("addValueItem", item.getClass()).invoke(model, item)).isSameAs(model);
+                        }
+                        assertThat(parent.getMethod("getValue").invoke(model)).isEqualTo(entry.getValue());
+                    }
+                }
                 setter.invoke(model, entry.getValue());
                 assertThat(child.getMethod("getValue").invoke(model)).as("%s child getter", child).isSameAs(entry.getValue());
                 assertThat(parent.getMethod("getValue").invoke(model)).as("%s parent getter", child).isSameAs(entry.getValue());
@@ -5526,14 +5644,28 @@ public class JavaClientCodegenTest {
             Class<?> parent = loader.loadClass("org.openapitools.client.model.ValueHolder");
             Class<?> user = loader.loadClass("org.openapitools.client.model.User");
             String alice = "{\"login\":\"alice\"}";
+            String pkg = parent.getPackageName() + ".";
             Assertions.assertAll(client + " " + client.serializer,
+                    () -> assertValueRoundTrip(client, parent, "StateValue", "\"in-progress\"",
+                            loader.loadClass(pkg + "StateValue$ValueEnum"), null),
+                    () -> assertValueRoundTrip(client, parent, "CodeValue", "42",
+                            loader.loadClass(pkg + "CodeValue$ValueEnum"), null),
+                    () -> assertValueRoundTrip(client, parent, "StateListValue", "[\"in-progress\"]",
+                            List.class, loader.loadClass(pkg + "StateListValue$ValueEnum")),
+                    () -> assertValueRoundTrip(client, parent, "StateSetValue", "[\"in-progress\"]",
+                            Set.class, loader.loadClass(pkg + "StateSetValue$ValueEnum")),
+                    () -> assertValueRoundTrip(client, parent, "StateMapValue", "{\"author\":\"in-progress\"}",
+                            Map.class, loader.loadClass(pkg + "StateMapValue$InnerEnum")),
                     () -> assertValueRoundTrip(client, parent, "UserValue", alice, user, null),
+                    () -> assertValueRoundTrip(client, parent, "PhotoAlbum", "[{\"kind\":\"Photo\",\"title\":\"sea\"}]",
+                            List.class, loader.loadClass(pkg + "Photo")),
                     () -> assertValueRoundTrip(client, parent, "UserListValue", "[" + alice + "]", List.class, user),
                     () -> assertValueRoundTrip(client, parent, "UserSetValue", "[" + alice + "]", Set.class, user),
                     () -> assertValueRoundTrip(client, parent, "UserMapValue", "{\"author\":" + alice + "}", Map.class, user),
                     () -> assertValueRoundTrip(client, parent, "WordsValue", "[\"hello\"]", List.class, String.class),
                     () -> assertValueRoundTrip(client, parent, "FlagValue", "true", Boolean.class, null),
                     () -> assertValueRoundTrip(client, parent, "CountValue", "4294967296", Long.class, null),
+                    () -> assertValueRoundTrip(client, parent, "DecimalValue", "12.75", java.math.BigDecimal.class, null),
                     () -> assertValueRoundTrip(client, parent, "TextValue", "\"hello\"", String.class, null));
         }
     }

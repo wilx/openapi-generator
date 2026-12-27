@@ -107,6 +107,7 @@ public {{>sealed}}class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{
     {{/discriminator.isEnum}}
     {{/discriminator}}
     {{/gson}}
+{{>java/refined_readonly_defaults}}
   }
   {{#vendorExtensions.x-has-readonly-properties}}
   {{^withXml}}

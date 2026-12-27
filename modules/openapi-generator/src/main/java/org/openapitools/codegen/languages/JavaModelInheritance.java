@@ -16,6 +16,8 @@
 
 package org.openapitools.codegen.languages;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import io.swagger.v3.core.util.Json;
 import io.swagger.v3.oas.models.media.Schema;
 import org.openapitools.codegen.CodegenConfig;
 import org.openapitools.codegen.CodegenConstants;
@@ -23,7 +25,9 @@ import org.openapitools.codegen.CodegenModel;
 import org.openapitools.codegen.CodegenOperation;
 import org.openapitools.codegen.CodegenParameter;
 import org.openapitools.codegen.CodegenProperty;
+import org.openapitools.codegen.utils.EnumUtils;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -43,8 +47,8 @@ import java.util.stream.Collectors;
 
 /**
  * Render a single field for equivalent allOf properties. When a subclass narrows
- * a free-form object, model reference or collection's item type, bind a type
- * parameter on the ancestor that declares the field. Inline discriminator
+ * an unconstrained value, free-form object, model reference or collection's item type,
+ * bind a type parameter on the ancestor that declares the field. Inline discriminator
  * enums instead share the ancestor's constants and guard writes in the child.
  */
 final class JavaModelInheritance {
@@ -60,7 +64,7 @@ final class JavaModelInheritance {
 
         TypeParameter(CodegenProperty property) {
             this.property = property;
-            // Free-form objects have no more specific Java bound than Object.
+            // Unconstrained values and free-form objects have no tighter bound than Object.
             this.bound = modelType(property);
         }
 
@@ -132,19 +136,15 @@ final class JavaModelInheritance {
                 discriminators.put(model.classname, discriminator);
             }
             for (CodegenProperty property : model.vars) {
-                String type = modelType(property);
-                if (type == null) {
-                    continue;
-                }
-                CodegenModel subtype = models.get(type);
                 for (CodegenModel parent = model.parentModel; parent != null && rendersAsPojo(parent); parent = parent.parentModel) {
                     CodegenProperty inherited = findProperty(parent.allVars, property.baseName);
-                    if (!narrows(property, inherited, subtype)) {
+                    if (!narrows(property, inherited, models)) {
                         break;
                     }
                     TypeParameter parameter = bounds.computeIfAbsent(parent.classname, k -> new TreeMap<>())
                             .computeIfAbsent(property.baseName, k -> new TypeParameter(inherited));
-                    if (isFreeFormObject(inherited) && inherited.isReadOnly && !property.isReadOnly) {
+                    if (inherited.isReadOnly && (isFreeFormObject(inherited) || inherited.isAnyType)
+                            && (!property.isReadOnly || (property.isContainer && initializeContainer(property, codegen)))) {
                         // Pass the same method name through intermediate classes. Reserve fluent
                         // property names too, including those declared only on descendants.
                         parameter.assignmentMethod = assignmentMethods.computeIfAbsent(property.baseName,
@@ -212,7 +212,7 @@ final class JavaModelInheritance {
                 if (discriminator != null) {
                     discriminator.configure(pojo, model, codegen, models);
                 }
-                configureModel(model, own, inherited, inheritedFields, fluentOverrides, models, gson, pojo, discriminator,
+                configureModel(model, own, inherited, inheritedFields, fluentOverrides, models, codegen, gson, pojo, discriminator,
                         requirements.get(model));
             }
         }
@@ -367,8 +367,50 @@ final class JavaModelInheritance {
                 && !property.isDiscriminator && "Object".equals(property.dataType);
     }
 
-    private static boolean narrows(CodegenProperty property, CodegenProperty inherited, CodegenModel subtype) {
-        if (inherited == null || subtype == null || property.isContainer != inherited.isContainer) {
+    // isAnyType also includes typeless assertions such as {not: {}} and {minLength: 3}.
+    // Only annotations can be ignored when deciding whether every value is allowed.
+    private static final Set<String> ANNOTATIONS = Set.of("title", "description", "example", "examples",
+            "readOnly", "writeOnly", "deprecated", "x-java-inherited-field", "x-java-examples");
+
+    private static boolean unconstrained(CodegenProperty property) {
+        if (!property.isAnyType || property.isContainer || property.isDiscriminator
+                || !"Object".equals(property.dataType) || property.jsonSchema == null) {
+            return false;
+        }
+        try {
+            JsonNode schema = Json.mapper().readTree(property.jsonSchema);
+            return schema.isObject() && schema.properties().stream()
+                    .allMatch(entry -> ANNOTATIONS.contains(entry.getKey()));
+        } catch (IOException e) {
+            throw new IllegalStateException("Cannot read property schema for " + property.baseName, e);
+        }
+    }
+
+    private static boolean refinesAnyType(CodegenProperty property, CodegenProperty inherited, Map<String, CodegenModel> models) {
+        if (property == null || !unconstrained(inherited) || property.isAnyType || property.isDiscriminator
+                || property.required != inherited.required || property.isWriteOnly != inherited.isWriteOnly
+                || (!inherited.isReadOnly && property.isReadOnly) || !Objects.equals(property.name, inherited.name)) {
+            return false;
+        }
+        // The parent permits null and has no container initializer. Both can change
+        // when the child supplies the first concrete type. Java scalar mappings
+        // such as BigDecimal and UUID need not be marked isPrimitiveType.
+        CodegenProperty item = property.mostInnerItems == null ? property : property.mostInnerItems;
+        CodegenModel target = item.dataType == null ? null : models.get(item.dataType);
+        return item.getComposedSchemas() == null && !item.isNull && !item.isVoid && item.datatypeWithEnum != null
+                && (target == null || target.isEnum || rendersAsPojo(target));
+    }
+
+    private static boolean narrows(CodegenProperty property, CodegenProperty inherited, Map<String, CodegenModel> models) {
+        if (inherited == null) {
+            return false;
+        }
+        if (inherited.isAnyType) {
+            return refinesAnyType(property, inherited, models);
+        }
+        String type = modelType(property);
+        CodegenModel subtype = type == null ? null : models.get(type);
+        if (subtype == null || property.isContainer != inherited.isContainer) {
             return false;
         }
         String bound = modelType(inherited);
@@ -407,7 +449,7 @@ final class JavaModelInheritance {
 
     private void configureModel(CodegenModel model, Map<String, TypeParameter> own,
                                 Map<String, TypeParameter> inherited, Set<String> inheritedFields,
-                                List<CodegenProperty> fluentOverrides, Map<String, CodegenModel> models, boolean gson,
+                                List<CodegenProperty> fluentOverrides, Map<String, CodegenModel> models, CodegenConfig codegen, boolean gson,
                                 Map<String, Object> pojo, JavaEnumDiscriminator discriminator, RequiredProperties requirements) {
         // Scope the substitutions to the POJO template. Docs, validation and other
         // consumers of the schema still need the concrete properties and item names.
@@ -432,6 +474,8 @@ final class JavaModelInheritance {
             pojo.put("gsonAdapter", discriminator == null ? "BoundedTypeAdapterFactory" : "DiscriminatorTypeAdapterFactory");
         }
 
+        List<CodegenProperty> refinedEnums = new ArrayList<>();
+        List<CodegenProperty> jsonbEnums = new ArrayList<>();
         if (!inherited.isEmpty()) {
             StringJoiner arguments = new StringJoiner(", ", "<", ">");
             for (TypeParameter typeParameter : inherited.values()) {
@@ -446,9 +490,17 @@ final class JavaModelInheritance {
                     continue;
                 }
                 CodegenProperty property = findProperty(model.allVars, bound.baseName);
+                if (refinesAnyType(property, bound, models)) {
+                    // This parameter represents the entire value. If descendants narrow
+                    // its elements further, an intermediate class passes e.g. List<T>.
+                    CodegenProperty refined = substitute(property, parameters);
+                    arguments.add(refinementArgument(refined, bound, model, codegen, refinedEnums, jsonbEnums));
+                    inheritedFields.add(property.baseName);
+                    continue;
+                }
                 String argument = typeParameter.bound == null ? "Object" : typeParameter.bound;
                 String type = modelType(property);
-                if (type != null && (narrows(property, bound, models.get(type))
+                if (type != null && (narrows(property, bound, models)
                         || (bound.isContainer && bound.containerType.equals(property.containerType) && argument.equals(type)))) {
                     argument = type;
                     inheritedFields.add(property.baseName);
@@ -470,6 +522,9 @@ final class JavaModelInheritance {
         List<CodegenProperty> overrides = new ArrayList<>();
         List<CodegenProperty> narrowed = new ArrayList<>();
         List<Map<String, Object>> assignments = new ArrayList<>();
+        List<Map<String, Object>> initializers = new ArrayList<>();
+        List<Map<String, Object>> readOnlyInitializers = new ArrayList<>();
+        List<CodegenProperty> helpers = new ArrayList<>();
         for (CodegenProperty property : model.vars) {
             if (discriminator != null && discriminator.property == property) {
                 continue;
@@ -477,13 +532,27 @@ final class JavaModelInheritance {
             CodegenProperty typed = substitute(property, parameters);
             TypeParameter parameter;
             if (inheritedFields.contains(property.baseName)) {
+                parameter = inherited.get(property.baseName);
+                if (parameter != null && parameter.property.isAnyType && property.isContainer) {
+                    if (initializeContainer(property, codegen)) {
+                        // An instance initializer runs after super(args). It must not
+                        // replace a read-only constructor argument, including null.
+                        boolean constructorArgument = property.isReadOnly && codegen instanceof JavaClientCodegen;
+                        (constructorArgument ? readOnlyInitializers : initializers).add(Map.of("property", typed,
+                                "method", parameter.assignmentMethod == null ? typed.setter : parameter.assignmentMethod));
+                    }
+                    if (!property.isReadOnly) {
+                        typed = typed.clone();
+                        typed.vendorExtensions.put("x-java-new-container", true);
+                        helpers.add(typed);
+                    }
+                }
                 if (inherited.containsKey(property.baseName)) {
                     narrowed.add(typed);
                 }
                 if (property.isReadOnly) {
                     continue;
                 }
-                parameter = inherited.get(property.baseName);
                 if (parameter == null || parameter.assignmentMethod == null) {
                     overrides.add(typed);
                 }
@@ -508,6 +577,18 @@ final class JavaModelInheritance {
         pojo.put("fluentOverrides", overrides);
         pojo.put("narrowedVars", narrowed);
         pojo.put("propertyAssignments", assignments);
+        pojo.put("refinedInitializers", initializers);
+        pojo.put("refinedReadOnlyInitializers", readOnlyInitializers);
+        pojo.put("refinedHelpers", helpers);
+        pojo.put("refinedJsonbEnums", jsonbEnums);
+        if (codegen instanceof JavaHelidonClientCodegen || codegen instanceof JavaCXFClientCodegen
+                || JavaClientCodegen.MICROPROFILE.equals(codegen.getLibrary())) {
+            pojo.put("refinedEnumClasses", refinedEnums);
+        } else if (codegen instanceof JavaMicronautAbstractCodegen) {
+            pojo.put("refinedMicronautEnums", refinedEnums);
+        } else {
+            pojo.put("refinedEnums", refinedEnums);
+        }
         if (requirements != null) {
             pojo.put("requiredOverrides", requirements.overrides.stream()
                     .map(p -> substitute(p, parameters)).collect(Collectors.toList()));
@@ -518,8 +599,61 @@ final class JavaModelInheritance {
                 .map(p -> substitute(p, parameters)).collect(Collectors.toList()));
         pojo.put("readWriteVars", model.readWriteVars.stream()
                 .map(p -> substitute(p, parameters)).collect(Collectors.toList()));
+        boolean jsonb = Boolean.TRUE.equals(codegen.additionalProperties().get("isJsonb"));
         pojo.put("allVars", model.allVars.stream()
-                .map(p -> substitute(p, parameters)).collect(Collectors.toList()));
+                .map(p -> jsonb ? jsonbProperty(model, p, parameters) : substitute(p, parameters)).collect(Collectors.toList()));
+    }
+
+    private static String refinementArgument(CodegenProperty property, CodegenProperty bound, CodegenModel model,
+                                             CodegenConfig codegen, List<CodegenProperty> enums, List<CodegenProperty> jsonbEnums) {
+        if (!property.isEnum || property.isEnumRef) {
+            return property.datatypeWithEnum;
+        }
+        // The declaration still belongs to the child even though storage moves to its
+        // parent. A map's value enum can have a different name from the property.
+        CodegenProperty value = (property.isContainer ? property.mostInnerItems : property).clone();
+        if (codegen instanceof AndroidClientCodegen && EnumUtils.getEnumVars(value.allowableValues) == null) {
+            ((AndroidClientCodegen) codegen).updateCodegenPropertyEnum(value);
+        }
+        value.vendorExtensions.put("x-java-refined-enum", true);
+        value.vendorExtensions.put("x-java-refined-map-enum", property.isMap);
+        enums.add(value);
+        if (!property.isArray && codegen.additionalProperties().containsKey("jsonb")) {
+            CodegenProperty accessor = property.clone();
+            accessor.vendorExtensions.put("x-java-override-setter", !bound.isReadOnly && !property.isReadOnly);
+            jsonbEnums.add(accessor);
+        }
+        String name = value.datatypeWithEnum;
+        return property.datatypeWithEnum.replace(name, model.classname + "." + name);
+    }
+
+    private CodegenProperty jsonbProperty(CodegenModel model, CodegenProperty property, Map<String, String> parameters) {
+        CodegenProperty typed = substitute(property, parameters);
+        // OkHttp's JSON-B deserializer normally reflects on the field. Its generic
+        // type can still be T several levels below the original declaration.
+        for (CodegenModel parent = model.parentModel; parent != null; parent = parent.parentModel) {
+            if (wildcards.containsKey(parent.classname)) {
+                CodegenProperty field = findProperty(parent.vars, property.baseName);
+                if (field != null && unconstrained(field)) {
+                    boolean enumMap = property.isMap && property.isEnum && !property.isEnumRef;
+                    CodegenProperty result = typed.clone();
+                    result.vendorExtensions.put("x-java-refined-type", enumMap ? property.dataType : parameterize(property.datatypeWithEnum));
+                    result.vendorExtensions.put("x-java-refined-enum-map", enumMap);
+                    return result;
+                }
+            }
+        }
+        return typed;
+    }
+
+    private static boolean initializeContainer(CodegenProperty property, CodegenConfig codegen) {
+        if (property.defaultValue == null || "null".equals(property.defaultValue)
+                || Boolean.TRUE.equals(property.vendorExtensions.get(CodegenConstants.X_IS_JACKSON_OPTIONAL_NULLABLE))) {
+            return false;
+        }
+        return property.required || !(codegen instanceof JavaHelidonClientCodegen
+                || codegen instanceof JavaMicronautAbstractCodegen
+                || JavaClientCodegen.MICROPROFILE.equals(codegen.getLibrary()));
     }
 
     private CodegenProperty substitute(CodegenProperty property, Map<String, String> parameters) {
@@ -534,6 +668,13 @@ final class JavaModelInheritance {
         // CodegenProperty.clone() shares the item with the original property.
         CodegenProperty copy = property.clone();
         copy.datatypeWithEnum = type;
+        // The generator uses the Java expression "null" for an absent AnyType
+        // initializer. JsonNullable.of(null) would serialize an omitted value as
+        // explicit null, which the concrete child schema need not permit.
+        if (parameter != null && property.isAnyType && "null".equals(property.defaultValue)
+                && Boolean.TRUE.equals(property.vendorExtensions.get(CodegenConstants.X_IS_JACKSON_OPTIONAL_NULLABLE))) {
+            copy.defaultValue = null;
+        }
         if (property.items != null) {
             copy.items = property.items.clone();
             copy.items.datatypeWithEnum = parameter == null ? parameterize(property.items.datatypeWithEnum) : parameter;

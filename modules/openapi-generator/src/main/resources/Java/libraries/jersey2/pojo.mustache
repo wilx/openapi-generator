@@ -92,6 +92,7 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
   public {{classname}}() { {{#parent}}{{#parcelableModel}}
     super();{{/parcelableModel}}{{/parent}}{{#gson}}{{#discriminator}}
     this.{{{discriminatorName}}} = this.getClass().getSimpleName();{{/discriminator}}{{/gson}}
+{{>java/refined_readonly_defaults}}
   }{{#vendorExtensions.x-has-readonly-properties}}{{^withXml}}{{#jackson}}
 
   @JsonCreator

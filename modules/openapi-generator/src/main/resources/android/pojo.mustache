@@ -3,6 +3,43 @@
 {{/gsonAdapter}}
 public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/parent}}{{#serializableModel}}implements java.io.Serializable {{/serializableModel}}{
 {{>java/bounded_type_adapter}}
+  {{#refinedEnums}}
+  {{^isString}}
+  @com.google.gson.annotations.JsonAdapter({{datatypeWithEnum}}.Adapter.class)
+  {{/isString}}
+  public enum {{datatypeWithEnum}} {
+    {{#allowableValues.enumVars}}
+    {{#isString}}@SerializedName({{{value}}}) {{name}}{{/isString}}{{^isString}}{{name}}({{{value}}}){{/isString}}{{^-last}},{{/-last}}{{#-last}};{{/-last}}
+    {{/allowableValues.enumVars}}
+    {{^isString}}
+
+    private final String value;
+
+    {{datatypeWithEnum}}(String value) {
+      this.value = value;
+    }
+
+    public static class Adapter extends com.google.gson.TypeAdapter<{{datatypeWithEnum}}> {
+      @Override
+      public void write(com.google.gson.stream.JsonWriter writer, {{datatypeWithEnum}} value) throws java.io.IOException {
+        writer.value(new java.math.BigDecimal(value.value));
+      }
+
+      @Override
+      public {{datatypeWithEnum}} read(com.google.gson.stream.JsonReader reader) throws java.io.IOException {
+        String value = reader.nextString();
+        for ({{datatypeWithEnum}} item : values()) {
+          if (item.value.equals(value)) {
+            return item;
+          }
+        }
+        throw new IllegalArgumentException("Unexpected value '" + value + "'");
+      }
+    }
+    {{/isString}}
+  }
+
+  {{/refinedEnums}}
   {{#vars}}{{#isEnum}}
   public enum {{datatypeWithEnum}} {
     {{#vendorExtensions.x-java-shared-discriminator}}

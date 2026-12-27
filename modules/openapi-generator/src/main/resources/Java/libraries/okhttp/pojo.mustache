@@ -224,6 +224,7 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
     {{/parcelableModel}}
     {{/parent}}
 {{>discriminator_init}}
+{{>java/refined_readonly_defaults}}
   }
   {{#vendorExtensions.x-has-readonly-properties}}
   {{^withXml}}
@@ -1036,13 +1037,13 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
         {{^isReadOnly}}
         instance.{{setter}}(jsonObj.get("{{baseName}}").getValueType() == JsonValue.ValueType.NULL
             ? null
-            : {{#isDate}}{{#legacyDates}}JSON.dateOnlyFromJson(jsonObj.get("{{baseName}}")){{/legacyDates}}{{^legacyDates}}jsonb.fromJson(jsonObj.get("{{baseName}}").toString(), fieldType("{{name}}")){{/legacyDates}}{{/isDate}}{{^isDate}}jsonb.fromJson(jsonObj.get("{{baseName}}").toString(), fieldType("{{name}}")){{/isDate}});
+            : {{>jsonbFieldValue}});
         {{/isReadOnly}}
         {{#isReadOnly}}
         // readOnly properties have no setter; bind the declared field directly
         setField(instance, "{{name}}", jsonObj.get("{{baseName}}").getValueType() == JsonValue.ValueType.NULL
             ? null
-            : {{#isDate}}{{#legacyDates}}JSON.dateOnlyFromJson(jsonObj.get("{{baseName}}")){{/legacyDates}}{{^legacyDates}}jsonb.fromJson(jsonObj.get("{{baseName}}").toString(), fieldType("{{name}}")){{/legacyDates}}{{/isDate}}{{^isDate}}jsonb.fromJson(jsonObj.get("{{baseName}}").toString(), fieldType("{{name}}")){{/isDate}});
+            : {{>jsonbFieldValue}});
         {{/isReadOnly}}
       }
       {{/allVars}}
@@ -1148,13 +1149,13 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
         {{^isReadOnly}}
         instance.{{setter}}(jsonObj.get("{{baseName}}").getValueType() == JsonValue.ValueType.NULL
             ? null
-            : {{#isDate}}{{#legacyDates}}JSON.dateOnlyFromJson(jsonObj.get("{{baseName}}")){{/legacyDates}}{{^legacyDates}}jsonb.fromJson(jsonObj.get("{{baseName}}").toString(), fieldType("{{name}}")){{/legacyDates}}{{/isDate}}{{^isDate}}jsonb.fromJson(jsonObj.get("{{baseName}}").toString(), fieldType("{{name}}")){{/isDate}});
+            : {{>jsonbFieldValue}});
         {{/isReadOnly}}
         {{#isReadOnly}}
         // readOnly properties have no setter; bind the declared field directly
         setField(instance, "{{name}}", jsonObj.get("{{baseName}}").getValueType() == JsonValue.ValueType.NULL
             ? null
-            : {{#isDate}}{{#legacyDates}}JSON.dateOnlyFromJson(jsonObj.get("{{baseName}}")){{/legacyDates}}{{^legacyDates}}jsonb.fromJson(jsonObj.get("{{baseName}}").toString(), fieldType("{{name}}")){{/legacyDates}}{{/isDate}}{{^isDate}}jsonb.fromJson(jsonObj.get("{{baseName}}").toString(), fieldType("{{name}}")){{/isDate}});
+            : {{>jsonbFieldValue}});
         {{/isReadOnly}}
       }
       {{/allVars}}

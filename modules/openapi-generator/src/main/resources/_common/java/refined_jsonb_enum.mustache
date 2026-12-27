@@ -1,0 +1,42 @@
+{{! JSON-B needs the conversion on the concrete property when storage is generic. }}
+  {{#isMap}}
+  // JSON-B does not apply the enum's adapter to values in a map.
+  public static class {{nameInPascalCase}}MapAdapter implements {{#isJsonb}}jakarta{{/isJsonb}}{{^isJsonb}}{{rootJavaEEPackage}}{{/isJsonb}}.json.bind.adapter.JsonbAdapter<{{{datatypeWithEnum}}}, {{{dataType}}}> {
+    @Override
+    public {{{dataType}}} adaptToJson({{{datatypeWithEnum}}} source) {
+      {{{dataType}}} result = new java.util.LinkedHashMap<>();
+      source.forEach((key, item) -> result.put(key, item == null ? null : item.{{#isJsonb}}getValue{{/isJsonb}}{{^isJsonb}}value{{/isJsonb}}()));
+      return result;
+    }
+
+    @Override
+    public {{{datatypeWithEnum}}} adaptFromJson({{{dataType}}} source) {
+      {{{datatypeWithEnum}}} result = new java.util.LinkedHashMap<>();
+      source.forEach((key, item) -> result.put(key, item == null ? null : {{items.datatypeWithEnum}}.fromValue(item)));
+      return result;
+    }
+  }
+
+  @{{#isJsonb}}jakarta{{/isJsonb}}{{^isJsonb}}{{rootJavaEEPackage}}{{/isJsonb}}.json.bind.annotation.JsonbTypeAdapter({{nameInPascalCase}}MapAdapter.class)
+  {{/isMap}}
+  {{^isContainer}}
+  {{#isJsonb}}
+  @jakarta.json.bind.annotation.JsonbTypeAdapter({{datatypeWithEnum}}.Adapter.class)
+  {{/isJsonb}}
+  {{^isJsonb}}
+  @JsonbTypeSerializer({{datatypeWithEnum}}.Serializer.class)
+  {{/isJsonb}}
+  {{/isContainer}}
+  @Override
+  public {{{datatypeWithEnum}}} {{getter}}() {
+    return super.{{getter}}();
+  }
+
+  {{#vendorExtensions.x-java-override-setter}}
+{{>java/refined_enum_setter}}
+  @Override
+  public void {{setter}}({{{datatypeWithEnum}}} {{name}}) {
+    super.{{setter}}({{name}});
+  }
+
+  {{/vendorExtensions.x-java-override-setter}}

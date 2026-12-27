@@ -81,6 +81,7 @@ public {{>sealed}}class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{
 
 {{#vendorExtensions.x-has-readonly-properties}}{{^withXml}}
   public {{classname}}() {
+{{>java/refined_readonly_defaults}}
   }
 
  {{#jsonb}}@JsonbCreator{{/jsonb}}{{#jackson}}@JsonCreator{{/jackson}}

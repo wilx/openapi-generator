@@ -50,6 +50,17 @@
     {{/withXml}}
     {{^withXml}}
     {{#jsonb}}
+    {{#vendorExtensions.x-java-refined-map-enum}}
+    private static {{datatypeWithEnum}} fromValue({{dataType}} value) {
+        for ({{datatypeWithEnum}} item : values()) {
+            if (String.valueOf(item.value).equals{{#useEnumCaseInsensitive}}IgnoreCase{{/useEnumCaseInsensitive}}(String.valueOf(value))) {
+                return item;
+            }
+        }
+        {{#useNullForUnknownEnumValue}}return null;{{/useNullForUnknownEnumValue}}{{^useNullForUnknownEnumValue}}throw new IllegalArgumentException("Unexpected value '" + value + "'");{{/useNullForUnknownEnumValue}}
+    }
+
+    {{/vendorExtensions.x-java-refined-map-enum}}
     public static final class Deserializer implements JsonbDeserializer<{{datatypeWithEnum}}> {
         @Override
         public {{datatypeWithEnum}} deserialize(JsonParser parser, DeserializationContext ctx, Type rtType) {
