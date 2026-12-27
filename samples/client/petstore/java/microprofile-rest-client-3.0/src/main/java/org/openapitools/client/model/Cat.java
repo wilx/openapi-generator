@@ -36,7 +36,7 @@ public class Cat extends Animal {
   protected Boolean declawed;
 
   {
-    this.className = "CAT";
+    initializeClassName("CAT");
   }
 
 

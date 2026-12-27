@@ -46,6 +46,7 @@ public final class BarRef extends EntityRef implements Serializable, BarRefOrVal
 
   public BarRef() {
 
+    initializeAtType("BarRef");
   }
 
   @Override

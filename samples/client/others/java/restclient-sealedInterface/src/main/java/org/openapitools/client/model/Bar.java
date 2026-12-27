@@ -63,6 +63,7 @@ public final class Bar extends Entity implements Serializable, BarRefOrValue {
 
   public Bar() {
 
+    initializeAtType("Bar");
   }
 
   public Bar barPropA(@jakarta.annotation.Nullable String barPropA) {

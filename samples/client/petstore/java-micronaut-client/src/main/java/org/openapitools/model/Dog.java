@@ -37,6 +37,7 @@ public class Dog extends Animal {
 
     public Dog() {
         super();
+        initializeClassName("Dog");
     }
     public Dog breed(String breed) {
         this.breed = breed;

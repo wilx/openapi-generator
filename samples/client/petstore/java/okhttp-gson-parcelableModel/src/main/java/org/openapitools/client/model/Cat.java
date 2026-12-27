@@ -61,7 +61,7 @@ public class Cat extends Animal implements Parcelable {
 
   public Cat() {
     super();
-    this.className = this.getClass().getSimpleName();
+    initializeClassName("Cat");
   }
 
   public Cat declawed(@javax.annotation.Nullable Boolean declawed) {

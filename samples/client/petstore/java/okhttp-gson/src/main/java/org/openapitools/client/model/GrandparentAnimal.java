@@ -78,6 +78,10 @@ public class GrandparentAnimal {
     this.petType = petType;
   }
 
+  final void initializePetType(String value) {
+    this.petType = value;
+  }
+
   /**
    * A container for additional, undeclared properties.
    * This is a holder for any undeclared properties as specified with

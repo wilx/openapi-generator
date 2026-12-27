@@ -58,7 +58,7 @@ public class Photo extends MediaItem {
   private Integer width;
 
   public Photo() {
-    this.kind = this.getClass().getSimpleName();
+    initializeKind("Photo");
   }
 
   public Photo width(@javax.annotation.Nullable Integer width) {

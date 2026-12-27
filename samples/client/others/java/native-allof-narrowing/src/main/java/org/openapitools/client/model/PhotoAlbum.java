@@ -59,6 +59,7 @@ import org.openapitools.client.ApiClient;
 
 public class PhotoAlbum extends NamedAlbum<Photo, Photo, Photo, PhotoLayout> {
   public PhotoAlbum() { 
+    initializeKind("PhotoAlbum");
   }
   @Override
   public PhotoAlbum cover(@javax.annotation.Nullable Photo cover) {

@@ -51,6 +51,7 @@ public final class Pasta extends Entity implements Serializable {
 
   public Pasta() {
 
+    initializeAtType("Pasta");
   }
 
   public Pasta vendor(@jakarta.annotation.Nullable String vendor) {

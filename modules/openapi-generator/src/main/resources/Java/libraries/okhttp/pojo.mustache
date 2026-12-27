@@ -121,7 +121,12 @@ import {{invokerPackage}}.JSON;
 {{! The models/model wrapper resolves the model name even when this template is rendered
     directly as a user-defined Model template ("files" config), where the bundle root's
     "name" key holds the generator name instead. The bundle always carries one model. }}
+{{#vendorExtensions.x-java-discriminator-type-name}}
+@JsonTypeName("{{{.}}}")
+{{/vendorExtensions.x-java-discriminator-type-name}}
+{{^vendorExtensions.x-java-discriminator-type-name}}
 @JsonTypeName("{{#models}}{{#model}}{{name}}{{/model}}{{/models}}")
+{{/vendorExtensions.x-java-discriminator-type-name}}
 {{/isJackson}}
 {{#gsonAdapter}}
 @com.google.gson.annotations.JsonAdapter({{classname}}.{{gsonAdapter}}.class)

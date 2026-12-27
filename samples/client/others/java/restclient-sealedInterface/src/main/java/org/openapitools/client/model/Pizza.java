@@ -55,6 +55,7 @@ public class Pizza extends Entity implements Serializable {
 
   public Pizza() {
 
+    initializeAtType("Pizza");
   }
 
   public Pizza pizzaSize(@jakarta.annotation.Nullable BigDecimal pizzaSize) {

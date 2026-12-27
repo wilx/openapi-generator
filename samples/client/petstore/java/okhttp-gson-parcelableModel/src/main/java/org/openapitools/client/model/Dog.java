@@ -61,7 +61,7 @@ public class Dog extends Animal implements Parcelable {
 
   public Dog() {
     super();
-    this.className = this.getClass().getSimpleName();
+    initializeClassName("Dog");
   }
 
   public Dog breed(@javax.annotation.Nullable String breed) {

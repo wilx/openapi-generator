@@ -35,6 +35,10 @@ public class Dog extends Animal {
   @JsonbProperty("breed")
   protected String breed;
 
+  {
+    initializeClassName("DOG");
+  }
+
 
   /**
    * Get breed

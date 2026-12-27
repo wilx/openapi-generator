@@ -37,6 +37,7 @@ public class Cat extends Animal {
 
     public Cat() {
         super();
+        initializeClassName("Cat");
     }
     public Cat declawed(Boolean declawed) {
         this.declawed = declawed;

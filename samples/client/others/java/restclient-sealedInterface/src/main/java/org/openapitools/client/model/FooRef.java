@@ -51,6 +51,7 @@ public final class FooRef extends EntityRef implements Serializable, FooRefOrVal
 
   public FooRef() {
 
+    initializeAtType("FooRef");
   }
 
   public FooRef foorefPropA(@jakarta.annotation.Nullable String foorefPropA) {

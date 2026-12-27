@@ -51,6 +51,7 @@ public class Pizza extends Entity {
 
   public Pizza() {
 
+    initializeAtType("Pizza");
   }
 
   public Pizza pizzaSize(@javax.annotation.Nullable BigDecimal pizzaSize) {

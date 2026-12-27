@@ -59,6 +59,7 @@ public final class Bar extends Entity implements BarRefOrValue {
 
   public Bar() {
 
+    initializeAtType("Bar");
   }
 
   public Bar barPropA(@javax.annotation.Nullable String barPropA) {

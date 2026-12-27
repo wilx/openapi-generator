@@ -1,0 +1,6 @@
+{{#vendorExtensions.x-java-discriminator-initializers}}
+  final void {{method}}(String value) {
+    this.{{field}} = {{#wrapped}}value == null ? JsonNullable.<String>undefined() : JsonNullable.of(value){{/wrapped}}{{^wrapped}}value{{/wrapped}};
+  }
+
+{{/vendorExtensions.x-java-discriminator-initializers}}

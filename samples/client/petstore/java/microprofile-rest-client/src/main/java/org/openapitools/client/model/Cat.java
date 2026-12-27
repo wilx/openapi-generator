@@ -35,6 +35,10 @@ public class Cat extends Animal {
   @JsonbProperty("declawed")
   protected Boolean declawed;
 
+  {
+    initializeClassName("CAT");
+  }
+
 
   /**
    * Get declawed

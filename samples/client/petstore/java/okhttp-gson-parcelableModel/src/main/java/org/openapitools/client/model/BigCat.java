@@ -117,7 +117,7 @@ public class BigCat extends Cat implements Parcelable {
 
   public BigCat() {
     super();
-    this.className = this.getClass().getSimpleName();
+    initializeClassName("BigCat");
   }
 
   public BigCat kind(@javax.annotation.Nullable KindEnum kind) {

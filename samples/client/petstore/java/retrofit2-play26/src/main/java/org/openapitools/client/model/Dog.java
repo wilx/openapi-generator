@@ -49,6 +49,7 @@ public class Dog extends Animal {
 
   public Dog() {
 
+    initializeClassName("Dog");
   }
 
   public Dog breed(@jakarta.annotation.Nullable String breed) {

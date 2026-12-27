@@ -47,6 +47,7 @@ public class Pasta extends Entity {
 
   public Pasta() {
 
+    initializeAtType("Pasta");
   }
 
   public Pasta vendor(@javax.annotation.Nullable String vendor) {

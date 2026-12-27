@@ -59,7 +59,7 @@ import org.openapitools.client.JSON;
 @javax.annotation.Generated(value = "org.openapitools.codegen.languages.JavaClientCodegen", comments = "Generator version: 7.30.0-SNAPSHOT")
 public class PhotoAlbum extends NamedAlbum<Photo, Photo, Photo, PhotoLayout> {
   public PhotoAlbum() {
-    this.kind = this.getClass().getSimpleName();
+    initializeKind("PhotoAlbum");
   }
   @Override
   public PhotoAlbum cover(@javax.annotation.Nullable Photo cover) {

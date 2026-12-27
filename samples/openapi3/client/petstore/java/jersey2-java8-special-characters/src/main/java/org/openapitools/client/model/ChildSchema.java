@@ -53,6 +53,7 @@ public class ChildSchema extends Parent {
   private String prop1;
 
   public ChildSchema() { 
+    initializeObjectType("ChildSchema");
   }
 
   public ChildSchema prop1(@javax.annotation.Nullable String prop1) {

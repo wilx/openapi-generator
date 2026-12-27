@@ -52,6 +52,7 @@ public final class PizzaSpeziale extends Pizza implements Serializable {
 
   public PizzaSpeziale() {
 
+    initializeAtType("PizzaSpeziale");
   }
 
   public PizzaSpeziale toppings(@jakarta.annotation.Nullable String toppings) {

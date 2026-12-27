@@ -109,6 +109,10 @@ public class MediaItem {
     this.name = name;
   }
 
+  final void initializeKind(String value) {
+    this.kind = value;
+  }
+
 
   /**
    * Return true if this MediaItem object is equal to o.

@@ -46,6 +46,7 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}}{{/pare
   {{/vars}}
 {{#vendorExtensions.x-has-readonly-properties}}{{#jsonb}}
   public {{classname}}() {
+{{>java/discriminator_defaults}}
   }
 
   @JsonbCreator
@@ -127,6 +128,14 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}}{{/pare
   {{/isReadOnly}}
 
   {{/vars}}
+{{^jsonb}}
+{{>java/discriminator_default_block}}
+{{/jsonb}}
+{{#jsonb}}
+{{^vendorExtensions.x-has-readonly-properties}}
+{{>java/discriminator_default_block}}
+{{/vendorExtensions.x-has-readonly-properties}}
+{{/jsonb}}
 {{>java/inherited_fluent_overrides}}
 
   /**

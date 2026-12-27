@@ -49,6 +49,10 @@ public class Dog extends Animal {
     return this;
   }
 
+  {
+    initializeClassName("DOG");
+  }
+
   @Override
   public Dog className(String className) {
     super.className(className);

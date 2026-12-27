@@ -81,6 +81,10 @@ public class GrandparentAnimal {
     this.petType = petType;
   }
 
+  final void initializePetType(String value) {
+    this.petType = value;
+  }
+
 
   /**
    * Return true if this GrandparentAnimal object is equal to o.

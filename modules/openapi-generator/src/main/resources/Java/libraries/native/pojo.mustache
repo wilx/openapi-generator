@@ -25,6 +25,9 @@ import {{invokerPackage}}.ApiClient;
   {{classname}}.JSON_PROPERTY_{{nameInSnakeCase}}{{^-last}},{{/-last}}
 {{/model.vars}}
 })
+{{#vendorExtensions.x-java-requires-type-name}}
+@com.fasterxml.jackson.annotation.JsonTypeName("{{{vendorExtensions.x-java-discriminator-type-name}}}")
+{{/vendorExtensions.x-java-requires-type-name}}
 {{/jackson}}
 {{>additionalModelTypeAnnotations}}{{>generatedAnnotation}}{{#discriminator}}{{>typeInfoAnnotation}}{{/discriminator}}{{>xmlAnnotation}}
 {{#vendorExtensions.x-class-extra-annotation}}
@@ -99,6 +102,7 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
   ) {
   {{#vendorExtensions.x-java-readonly-super-args}}
     super({{{.}}});
+{{>java/discriminator_readonly_defaults}}
   {{/vendorExtensions.x-java-readonly-super-args}}
   {{^vendorExtensions.x-java-readonly-super-args}}
   this();

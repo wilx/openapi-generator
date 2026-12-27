@@ -102,6 +102,10 @@ public class MediaItem {
     this.name = name;
   }
 
+  final void initializeKind(String value) {
+    this.kind = value;
+  }
+
 
 
   @Override

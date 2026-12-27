@@ -78,6 +78,8 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
   }
 
 {{/requiredOverrides}}
+{{>java/discriminator_initializers}}
+{{>java/discriminator_default_block}}
 {{#sharedDiscriminator}}
 {{>java/narrowed_discriminator}}
 {{/sharedDiscriminator}}

@@ -102,6 +102,10 @@ public class Animal {
     this.color = color;
   }
 
+  final void initializeClassName(String value) {
+    this.className = value;
+  }
+
   /**
    * A container for additional, undeclared properties.
    * This is a holder for any undeclared properties as specified with

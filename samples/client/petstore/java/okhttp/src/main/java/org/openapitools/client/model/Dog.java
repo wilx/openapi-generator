@@ -45,7 +45,7 @@ public class Dog extends Animal {
   private String breed;
 
   public Dog() {
-    this.className = this.getClass().getSimpleName();
+    initializeClassName("Dog");
   }
 
   public Dog breed(@javax.annotation.Nullable String breed) {

@@ -52,6 +52,7 @@ public final class Foo extends Entity implements FooRefOrValue {
 
   public Foo() {
 
+    initializeAtType("Foo");
   }
 
   public Foo fooPropA(@javax.annotation.Nullable String fooPropA) {

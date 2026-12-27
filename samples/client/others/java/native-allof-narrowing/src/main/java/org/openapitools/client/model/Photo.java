@@ -53,6 +53,7 @@ public class Photo extends MediaItem {
   private Integer width;
 
   public Photo() { 
+    initializeKind("Photo");
   }
 
   public Photo width(@javax.annotation.Nullable Integer width) {

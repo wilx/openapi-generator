@@ -200,6 +200,10 @@ public class Entity {
     this.atType = atType;
   }
 
+  final void initializeAtType(String value) {
+    this.atType = value;
+  }
+
 
   @Override
   public boolean equals(Object o) {

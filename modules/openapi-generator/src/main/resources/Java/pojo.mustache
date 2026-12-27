@@ -20,11 +20,7 @@
   {{classname}}.JSON_PROPERTY_{{nameInSnakeCase}}{{^-last}},{{/-last}}
 {{/model.vars}}
 })
-{{#isClassnameSanitized}}
-{{^hasDiscriminatorWithNonEmptyMapping}}
-@JsonTypeName("{{name}}")
-{{/hasDiscriminatorWithNonEmptyMapping}}
-{{/isClassnameSanitized}}
+{{>java/discriminator_type_name}}
 {{#additionalPropertiesType}}
 @JsonFormat(shape=JsonFormat.Shape.OBJECT)
 {{/additionalPropertiesType}}

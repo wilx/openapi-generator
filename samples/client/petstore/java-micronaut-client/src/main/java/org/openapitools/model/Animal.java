@@ -98,6 +98,10 @@ public class Animal {
         this.color = color;
     }
 
+  final void initializeClassName(String value) {
+    this.className = value;
+  }
+
     @Override
     public boolean equals(Object o) {
         if (this == o) {

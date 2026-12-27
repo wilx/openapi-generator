@@ -53,6 +53,7 @@ import org.openapitools.client.ApiClient;
 
 public class ParentPet extends GrandparentAnimal {
   public ParentPet() { 
+    initializePetType("ParentPet");
   }
   @Override
   public ParentPet petType(@javax.annotation.Nonnull String petType) {

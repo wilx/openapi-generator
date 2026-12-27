@@ -54,6 +54,7 @@ public class MySchemaNameCharacters extends Parent {
   private String prop2;
 
   public MySchemaNameCharacters() { 
+    initializeObjectType("MySchemaName._-Characters");
   }
 
   public MySchemaNameCharacters prop2(@javax.annotation.Nullable String prop2) {

@@ -88,6 +88,7 @@ public class BigCat extends Cat {
 
   public BigCat() {
 
+    initializeClassName("BigCat");
   }
 
   public BigCat kind(@jakarta.annotation.Nullable KindEnum kind) {

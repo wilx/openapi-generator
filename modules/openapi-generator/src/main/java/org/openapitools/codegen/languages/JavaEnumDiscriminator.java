@@ -16,7 +16,6 @@
 
 package org.openapitools.codegen.languages;
 
-import io.swagger.v3.core.util.Json;
 import org.openapitools.codegen.CodegenConfig;
 import org.openapitools.codegen.CodegenDiscriminator;
 import org.openapitools.codegen.CodegenModel;
@@ -24,7 +23,6 @@ import org.openapitools.codegen.CodegenProperty;
 import org.openapitools.codegen.model.EnumVarMap;
 import org.openapitools.codegen.utils.EnumUtils;
 
-import java.io.IOException;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -113,17 +111,9 @@ final class JavaEnumDiscriminator {
         if (property._enum.size() == 1) {
             return property._enum.get(0);
         }
-        // CodegenProperty.defaultValue can already contain the first mapping even when several
-        // different aliases select this model. Only the schema's explicit default breaks that tie.
-        if (property.jsonSchema != null) {
-            try {
-                String value = Json.mapper().readTree(property.jsonSchema).path("default").asText(null);
-                if (value != null && property._enum.contains(value)) {
-                    return value;
-                }
-            } catch (IOException e) {
-                throw new IllegalStateException("Cannot read discriminator schema for " + model.classname, e);
-            }
+        String schemaDefault = JavaDiscriminatorValues.compatibleDefault(property, property._enum);
+        if (schemaDefault != null) {
+            return schemaDefault;
         }
         Set<String> mappings = new HashSet<>();
         for (CodegenModel parent = model.parentModel; parent != null; parent = parent.parentModel) {

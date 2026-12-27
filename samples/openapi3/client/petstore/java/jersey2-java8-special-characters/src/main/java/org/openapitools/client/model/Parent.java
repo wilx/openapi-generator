@@ -78,6 +78,10 @@ public class Parent {
     this.objectType = objectType;
   }
 
+  final void initializeObjectType(String value) {
+    this.objectType = value;
+  }
+
 
   /**
    * Return true if this Parent object is equal to o.

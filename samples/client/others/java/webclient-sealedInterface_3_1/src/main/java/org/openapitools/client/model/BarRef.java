@@ -42,6 +42,7 @@ import com.fasterxml.jackson.annotation.JsonTypeName;
 public final class BarRef extends EntityRef implements BarRefOrValue {
   public BarRef() {
 
+    initializeAtType("BarRef");
   }
 
   @Override

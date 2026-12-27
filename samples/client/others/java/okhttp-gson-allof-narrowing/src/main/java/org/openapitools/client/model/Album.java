@@ -216,6 +216,10 @@ public class Album<TCover extends MediaItem, TEntries extends MediaItem, TFavori
     this.layout = layout;
   }
 
+  final void initializeKind(String value) {
+    this.kind = value;
+  }
+
 
 
   @Override

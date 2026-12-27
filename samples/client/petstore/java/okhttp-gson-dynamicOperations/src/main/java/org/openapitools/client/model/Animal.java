@@ -102,6 +102,10 @@ public class Animal {
     this.color = color;
   }
 
+  final void initializeClassName(String value) {
+    this.className = value;
+  }
+
 
 
   @Override

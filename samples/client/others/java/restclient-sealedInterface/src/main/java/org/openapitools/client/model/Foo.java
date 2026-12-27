@@ -56,6 +56,7 @@ public final class Foo extends Entity implements Serializable, FooRefOrValue {
 
   public Foo() {
 
+    initializeAtType("Foo");
   }
 
   public Foo fooPropA(@jakarta.annotation.Nullable String fooPropA) {

@@ -72,6 +72,7 @@ public class BigCat extends Cat {
 
     public BigCat() {
         super();
+        initializeClassName("BigCat");
     }
     public BigCat kind(KindEnum kind) {
         this.kind = kind;

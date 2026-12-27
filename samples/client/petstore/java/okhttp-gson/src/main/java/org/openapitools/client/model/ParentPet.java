@@ -53,7 +53,7 @@ import org.openapitools.client.JSON;
 @javax.annotation.Generated(value = "org.openapitools.codegen.languages.JavaClientCodegen", comments = "Generator version: 7.30.0-SNAPSHOT")
 public class ParentPet extends GrandparentAnimal {
   public ParentPet() {
-    this.petType = this.getClass().getSimpleName();
+    initializePetType("ParentPet");
   }
   @Override
   public ParentPet petType(@javax.annotation.Nonnull String petType) {

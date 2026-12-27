@@ -84,7 +84,7 @@ public class NamedAlbum<TCover extends MediaItem, TEntries extends MediaItem, TF
   private String title;
 
   public NamedAlbum() {
-    this.kind = this.getClass().getSimpleName();
+    initializeKind("NamedAlbum");
   }
 
   public NamedAlbum<TCover, TEntries, TFavorites, TLayout> title(@javax.annotation.Nullable String title) {

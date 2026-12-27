@@ -47,6 +47,7 @@ public final class FooRef extends EntityRef implements FooRefOrValue {
 
   public FooRef() {
 
+    initializeAtType("FooRef");
   }
 
   public FooRef foorefPropA(@javax.annotation.Nullable String foorefPropA) {

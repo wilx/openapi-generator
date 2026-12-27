@@ -48,6 +48,7 @@ public class PizzaSpeziale extends Pizza {
 
   public PizzaSpeziale() {
 
+    initializeAtType("PizzaSpeziale");
   }
 
   public PizzaSpeziale toppings(@javax.annotation.Nullable String toppings) {

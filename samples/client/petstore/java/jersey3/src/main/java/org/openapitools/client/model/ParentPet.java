@@ -55,6 +55,7 @@ import org.openapitools.client.JSON;
 
 public class ParentPet extends GrandparentAnimal {
   public ParentPet() { 
+    initializePetType("ParentPet");
   }
   @Override
   public ParentPet petType(@jakarta.annotation.Nonnull String petType) {

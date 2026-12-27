@@ -114,7 +114,7 @@ public class BigCat extends Cat {
   private KindEnum kind;
 
   public BigCat() {
-    this.className = this.getClass().getSimpleName();
+    initializeClassName("BigCat");
   }
 
   public BigCat kind(@javax.annotation.Nullable KindEnum kind) {

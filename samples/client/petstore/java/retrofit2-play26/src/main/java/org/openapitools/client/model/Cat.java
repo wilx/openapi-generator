@@ -52,6 +52,7 @@ public class Cat extends Animal {
 
   public Cat() {
 
+    initializeClassName("Cat");
   }
 
   public Cat declawed(@jakarta.annotation.Nullable Boolean declawed) {

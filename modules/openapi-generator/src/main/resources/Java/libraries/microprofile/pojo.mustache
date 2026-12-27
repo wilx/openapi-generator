@@ -13,11 +13,7 @@
   {{classname}}.JSON_PROPERTY_{{nameInSnakeCase}}{{^-last}},{{/-last}}
 {{/model.vars}}
 })
-{{#isClassnameSanitized}}
-{{^hasDiscriminatorWithNonEmptyMapping}}
-@JsonTypeName("{{name}}")
-{{/hasDiscriminatorWithNonEmptyMapping}}
-{{/isClassnameSanitized}}
+{{>java/discriminator_type_name}}
 {{/jackson}}
 {{#description}}
 /**
@@ -79,6 +75,14 @@ public {{>sealed}}class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{
   {{/vendorExtensions.x-jsonb-discriminator-defaults}}
   {{/jsonbInheritedDiscriminator}}
 
+{{^vendorExtensions.x-has-readonly-properties}}
+{{>java/discriminator_default_block}}
+{{/vendorExtensions.x-has-readonly-properties}}
+{{#withXml}}
+{{#vendorExtensions.x-has-readonly-properties}}
+{{>java/discriminator_default_block}}
+{{/vendorExtensions.x-has-readonly-properties}}
+{{/withXml}}
 {{#vendorExtensions.x-has-readonly-properties}}{{^withXml}}
   public {{classname}}() {
 {{>java/refined_readonly_defaults}}

@@ -59,6 +59,7 @@ public class BarCreate extends Entity {
 
   public BarCreate() {
 
+    initializeAtType("Bar_Create");
   }
 
   public BarCreate barPropA(@javax.annotation.Nullable String barPropA) {

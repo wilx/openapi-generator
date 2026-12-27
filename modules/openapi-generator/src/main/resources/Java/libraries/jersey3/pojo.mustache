@@ -21,7 +21,15 @@
 {{/model.vars}}
 })
 {{#isClassnameSanitized}}
+{{#vendorExtensions.x-java-discriminator-type-name}}
+@JsonTypeName("{{{.}}}")
+{{/vendorExtensions.x-java-discriminator-type-name}}
+{{^vendorExtensions.x-java-discriminator-type-name}}
 @JsonTypeName("{{name}}")
+{{/vendorExtensions.x-java-discriminator-type-name}}
+{{/isClassnameSanitized}}
+{{^isClassnameSanitized}}
+{{>java/discriminator_type_name}}
 {{/isClassnameSanitized}}
 {{/jackson}}
 {{>additionalModelTypeAnnotations}}{{>generatedAnnotation}}{{#discriminator}}{{>typeInfoAnnotation}}{{/discriminator}}{{>xmlAnnotation}}

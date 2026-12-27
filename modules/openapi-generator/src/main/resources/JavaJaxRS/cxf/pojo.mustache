@@ -219,6 +219,7 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}}{{/pare
   }
 
 {{/requiredOverrides}}
+{{>java/discriminator_default_block}}
 {{>java/inherited_fluent_overrides}}
   @Override
   public boolean equals(Object o) {

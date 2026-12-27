@@ -4628,8 +4628,10 @@ public class JavaClientCodegenTest {
             assertThat(type.getSuperclass().getSuperclass().getSimpleName()).isEqualTo("Event");
             Object child;
             if (client.hasReadOnlyConstructor()) {
-                child = type.getConstructor(String.class, String.class, Long.class, Integer.class)
-                        .newInstance("edited", "Change", 123L, 7);
+                var constructor = type.getConstructor(String.class, String.class, Long.class, Integer.class);
+                child = constructor.newInstance("edited", "Change", 123L, 7);
+                assertThat(type.getMethod("getKind").invoke(constructor.newInstance("edited", "custom", 123L, 7))).isEqualTo("custom");
+                assertThat(type.getMethod("getKind").invoke(constructor.newInstance("edited", null, 123L, 7))).isNull();
             } else if (client.isAndroid()) {
                 child = type.getConstructor().newInstance();
                 type.getMethod("setDetail", String.class).invoke(child, "edited");
@@ -4637,14 +4639,26 @@ public class JavaClientCodegenTest {
                 type.getMethod("setSequence", Integer.class).invoke(child, 7);
             } else {
                 if (client.isMicronaut()) {
-                    child = type.getConstructor(String.class, String.class).newInstance("Change", "FieldChange");
-                    assertThat(type.getMethod("getKind").invoke(child)).isEqualTo("Change");
-                    assertThat(type.getMethod("getCategory").invoke(child)).isEqualTo("FieldChange");
+                    var constructor = type.getConstructor(String.class, String.class);
+                    child = constructor.newInstance("Change", "FieldChange");
+                    Object custom = constructor.newInstance("custom", "category");
+                    assertThat(type.getMethod("getKind").invoke(custom)).isEqualTo("custom");
+                    assertThat(type.getMethod("getCategory").invoke(custom)).isEqualTo("category");
+                    Object empty = constructor.newInstance(null, null);
+                    assertThat(type.getMethod("getKind").invoke(empty)).isNull();
+                    assertThat(type.getMethod("getCategory").invoke(empty)).isNull();
                 } else {
                     child = type.getConstructor().newInstance();
                 }
                 client.objectMapper().readerForUpdating(child).readValue("{\"detail\":\"edited\",\"timestamp\":123,\"sequence\":7}");
             }
+            if (!client.isMicronaut()) {
+                Object defaults = type.getConstructor().newInstance();
+                assertThat(type.getMethod("getKind").invoke(defaults)).isEqualTo("Change");
+                assertThat(type.getMethod("getCategory").invoke(defaults)).isEqualTo("FieldChange");
+            }
+            assertThat(type.getMethod("getKind").invoke(child)).isEqualTo("Change");
+            assertThat(type.getMethod("getCategory").invoke(child)).isEqualTo("FieldChange");
             assertThat(type.getMethod("getTimestamp").invoke(child)).isEqualTo(123L);
             assertThat(type.getMethod("getSequence").invoke(child)).isEqualTo(7);
             assertThat(type.getMethod("getDetail").invoke(child)).isEqualTo("edited");
@@ -4654,7 +4668,7 @@ public class JavaClientCodegenTest {
         if (!client.usesConstructorDelegation()) {
             return;
         }
-        var change = JavaFileAssert.assertThat(files.get("Change.java"))
+        JavaFileAssert.assertThat(files.get("Change.java"))
                 .assertConstructor("Integer", "String", "String", "Long")
                 .bodyContainsLines("super(kind, target, timestamp);", "this.sequence = sequence;");
         // FieldChange redeclares target as writable. Its other parameters must still reach
@@ -4667,8 +4681,6 @@ public class JavaClientCodegenTest {
                 .bodyContainsLines("super(sequence, kind, null, timestamp);");
         if (NATIVE.equals(client.library)) {
             fieldChange.assertMethod("actor", "String");
-        } else {
-            change.bodyContainsLines("this.category = this.getClass().getSimpleName();");
         }
         constructor.bodyContainsLines(NATIVE.equals(client.library) && client.openApiNullable
                 ? "this.detail = detail == null ? JsonNullable.<String>undefined() : JsonNullable.of(detail);"
@@ -5255,6 +5267,61 @@ public class JavaClientCodegenTest {
         assertAutomaticDiscriminators(client, "Api", "Dto");
     }
 
+    @Test
+    public void testAutomaticDiscriminatorBuildersAndDefaults_issue10992() throws Exception {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, WEBCLIENT, Serializer.JACKSON);
+        ClientOptInput input = client.modelInput("src/test/resources/3_0/java/issue_10992.yaml", config ->
+                config.addAdditionalProperty(AbstractJavaCodegen.GENERATE_BUILDERS, true));
+        Map<String, Schema> schemas = input.getOpenAPI().getComponents().getSchemas();
+        schemas.get("Snake").addExtension("x-discriminator-value", "snake-id");
+        Schema<?> rootSchema = schemas.get("A");
+        rootSchema.getProperties().get("petType").setDefault("second");
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(client.generateModels(input), client,
+                "import org.openapitools.client.model.*;\n"
+                + "public class ModelUsage {\n"
+                + "  public static Snake build() { return Snake.builder().build(); }\n"
+                + "  public static B construct(String type) { return B.builder().petType(type).build(); }\n"
+                + "}"))) {
+            Class<?> usage = loader.loadClass("ModelUsage");
+            Object snake = usage.getMethod("build").invoke(null);
+            assertThat(snake.getClass().getMethod("getPetType").invoke(snake)).isEqualTo("snake-id");
+            snake.getClass().getMethod("setPetType", String.class).invoke(snake, "custom");
+            assertThat(snake.getClass().getMethod("getPetType").invoke(snake)).isEqualTo("custom");
+            // Jackson's default type id still follows the runtime type after a caller changes the field.
+            assertThat(new ObjectMapper().readTree(client.write(snake)).path("petType").textValue()).isEqualTo("snake-id");
+            Class<?> root = loader.loadClass("org.openapitools.client.model.A");
+            Method getter = root.getMethod("getPetType");
+            assertThat(getter.invoke(root.getConstructor().newInstance())).isEqualTo("root");
+            Class<?> ambiguous = loader.loadClass("org.openapitools.client.model.Ambiguous");
+            Object choice = ambiguous.getConstructor().newInstance();
+            assertThat(getter.invoke(choice)).isEqualTo("second");
+            assertThat(new ObjectMapper().readTree(client.write(choice)).path("petType").textValue()).isEqualTo("second");
+            Method construct = usage.getMethod("construct", String.class);
+            assertThat(getter.invoke(construct.invoke(null, "custom"))).isEqualTo("custom");
+            assertThat(getter.invoke(construct.invoke(null, (Object) null))).isNull();
+        }
+    }
+
+    @Test(dataProvider = "okhttpGsonClients")
+    public void testDiscriminatorDeclaredBelowItsField_issue19332(AllOfClient client) throws Exception {
+        ClientOptInput input = client.inputWithSerializer("3_0/java/issue_10992");
+        Map<String, Schema> schemas = input.getOpenAPI().getComponents().getSchemas();
+        schemas.clear();
+        Schema<?> parent = new ObjectSchema().addProperty("petType", new StringSchema());
+        // The helper must not collide with an existing fluent method on the owner.
+        parent.addProperty("initializePetType", new StringSchema());
+        parent.addExtension("x-parent", true);
+        schemas.put("Extensible", parent);
+        Schema<?> leaf = new ComposedSchema().addAllOfItem(new Schema<>().$ref("#/components/schemas/Extensible"));
+        leaf.setDiscriminator(new Discriminator().propertyName("petType").mapping("message", "#/components/schemas/Message"));
+        schemas.put("Message", leaf);
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(client.generateModels(input), client, null))) {
+            Class<?> type = loader.loadClass("org.openapitools.client.model.Message");
+            assertThat(type.getSuperclass().getSimpleName()).isEqualTo("Extensible");
+            assertThat(type.getMethod("getPetType").invoke(type.getConstructor().newInstance())).isEqualTo("message");
+        }
+    }
+
     private void assertAutomaticDiscriminators(AllOfClient client, String prefix, String suffix) throws Exception {
         Map<String, File> files = client.generate("issue_10992", config -> {
             config.setModelNamePrefix(prefix).setModelNameSuffix(suffix);
@@ -5275,6 +5342,12 @@ public class JavaClientCodegenTest {
             String pkg = "org.openapitools.client.model." + prefix;
             Class<?> pet = loader.loadClass(pkg + "Pet" + suffix);
             Class<?> reptile = loader.loadClass(pkg + "Reptile" + suffix);
+            // An unmapped root retains the library's existing initialization policy.
+            if (client.hasGeneratedGsonMethods() || NATIVE.equals(client.library)) {
+                Object root = pet.getConstructor().newInstance();
+                assertThat(pet.getMethod("getPetType").invoke(root))
+                        .isEqualTo(client.hasGeneratedGsonMethods() ? pet.getSimpleName() : null);
+            }
             Class<?> mappedRoot = loader.loadClass(pkg + "A" + suffix);
             Class<?> mappedParent = loader.loadClass(pkg + "B" + suffix);
             Class<?> mappedLeaf = loader.loadClass(pkg + "MappedLeaf" + suffix);
@@ -5282,6 +5355,7 @@ public class JavaClientCodegenTest {
                     () -> assertAutomaticDiscriminator(client, "Reptile", reptile, pet),
                     () -> assertAutomaticDiscriminator(client, "Snake", loader.loadClass(pkg + "Snake" + suffix), reptile, pet),
                     () -> assertAutomaticDiscriminator(client, "Lizard", loader.loadClass(pkg + "Lizard" + suffix), reptile, pet),
+                    () -> assertAutomaticDiscriminator(client, "root", mappedRoot),
                     () -> assertAutomaticDiscriminator(client, "b", mappedParent, mappedRoot),
                     () -> assertAutomaticDiscriminator(client, "C", loader.loadClass(pkg + "C" + suffix), mappedParent, mappedRoot),
                     () -> assertAutomaticDiscriminator(client, "mapped-leaf", mappedLeaf, mappedParent, mappedRoot),

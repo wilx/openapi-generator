@@ -19,7 +19,12 @@
   {{classname}}.JSON_PROPERTY_{{nameInSnakeCase}}{{^-last}},{{/-last}}
   {{/model.vars}}
 })
+{{#vendorExtensions.x-java-discriminator-type-name}}
+@JsonTypeName("{{{.}}}")
+{{/vendorExtensions.x-java-discriminator-type-name}}
+{{^vendorExtensions.x-java-discriminator-type-name}}
 @JsonTypeName("{{name}}")
+{{/vendorExtensions.x-java-discriminator-type-name}}
 {{/jackson}}
 {{#additionalModelTypeAnnotations}}
 {{{.}}}
@@ -90,6 +95,11 @@ Declare the class with extends and implements
         super({{#vendorExtensions.requiredParentVars}}{{name}}{{^-last}}, {{/-last}}{{/vendorExtensions.requiredParentVars}});
         {{/narrowedDiscriminator}}
         {{/parent}}
+        {{#vendorExtensions.x-java-discriminator-defaults}}
+        {{^requiredParameter}}
+        {{method}}({{{value}}});
+        {{/requiredParameter}}
+        {{/vendorExtensions.x-java-discriminator-defaults}}
         {{#requiredOverrides}}
         {{#isReadOnly}}
         super.{{vendorExtensions.x-java-readonly-initializer}}({{name}});
@@ -111,6 +121,9 @@ Declare the class with extends and implements
         {{#parent}}
         super();
         {{/parent}}
+        {{#vendorExtensions.x-java-discriminator-defaults}}
+        {{method}}({{{value}}});
+        {{/vendorExtensions.x-java-discriminator-defaults}}
     }
     {{/requiredPropertiesInConstructor}}
     {{#vars}}

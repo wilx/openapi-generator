@@ -153,6 +153,7 @@ final class JavaModelInheritance {
                 }
             }
         }
+        JavaDiscriminatorValues.configure(models, codegen, methodNames);
         // Jackson resolves an unbounded wildcard to Object even when the class declares
         // a tighter bound. Spell it out for model references, including in API signatures
         // where the referenced model's bound may not be imported.
@@ -235,7 +236,7 @@ final class JavaModelInheritance {
         return "<" + String.join(", ", Collections.nCopies(count, "?")) + ">";
     }
 
-    private static String uniqueName(String name, Predicate<String> reserve) {
+    static String uniqueName(String name, Predicate<String> reserve) {
         String candidate = name;
         for (int i = 2; !reserve.test(candidate); i++) {
             candidate = name + i;
@@ -304,7 +305,7 @@ final class JavaModelInheritance {
         }
     }
 
-    private static CodegenModel fieldOwner(CodegenModel model, String baseName) {
+    static CodegenModel fieldOwner(CodegenModel model, String baseName) {
         for (CodegenModel owner = model; owner != null && rendersAsPojo(owner); owner = owner.parentModel) {
             CodegenProperty field = findProperty(owner.vars, baseName);
             if (field != null && !inheritsField(owner, field)) {

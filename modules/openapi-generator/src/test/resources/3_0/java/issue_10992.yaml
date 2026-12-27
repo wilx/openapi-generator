@@ -33,6 +33,7 @@ components:
       discriminator:
         propertyName: petType
         mapping:
+          root: '#/components/schemas/A'
           b: '#/components/schemas/B'
           mapped-leaf: '#/components/schemas/MappedLeaf'
           first: '#/components/schemas/Ambiguous'

@@ -36,7 +36,7 @@ public class Dog extends Animal {
   protected String breed;
 
   {
-    this.className = "DOG";
+    initializeClassName("DOG");
   }
 
 
