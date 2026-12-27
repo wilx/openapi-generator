@@ -1,0 +1,51 @@
+openapi: 3.0.2
+info: { title: Inherited string discriminator defaults, version: "1" }
+paths: {}
+components:
+  schemas:
+    Pet:
+      type: object
+      required: [petType]
+      properties:
+        petType: { type: string }
+      discriminator:
+        propertyName: petType
+    Reptile:
+      allOf:
+        - $ref: '#/components/schemas/Pet'
+    Snake:
+      allOf:
+        - $ref: '#/components/schemas/Reptile'
+        - type: object
+          properties:
+            hasLegs: { type: boolean }
+    Lizard:
+      allOf:
+        - $ref: '#/components/schemas/Reptile'
+        - type: object
+          properties:
+            lovesRocks: { type: boolean }
+    A:
+      type: object
+      required: [petType]
+      properties:
+        petType: { type: string }
+      discriminator:
+        propertyName: petType
+        mapping:
+          b: '#/components/schemas/B'
+          mapped-leaf: '#/components/schemas/MappedLeaf'
+          first: '#/components/schemas/Ambiguous'
+          second: '#/components/schemas/Ambiguous'
+    B:
+      allOf:
+        - $ref: '#/components/schemas/A'
+    C:
+      allOf:
+        - $ref: '#/components/schemas/B'
+    MappedLeaf:
+      allOf:
+        - $ref: '#/components/schemas/B'
+    Ambiguous:
+      allOf:
+        - $ref: '#/components/schemas/B'

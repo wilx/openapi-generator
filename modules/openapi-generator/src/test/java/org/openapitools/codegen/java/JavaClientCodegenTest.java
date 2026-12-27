@@ -5246,6 +5246,76 @@ public class JavaClientCodegenTest {
     }
 
     @Test(dataProvider = "discriminatorClients")
+    public void testAutomaticDiscriminatorInitialization_issue10992(AllOfClient client) throws Exception {
+        assertAutomaticDiscriminators(client, "", "");
+    }
+
+    @Test(dataProvider = "discriminatorClients")
+    public void testAutomaticDiscriminatorWithRenamedModels_issue10992(AllOfClient client) throws Exception {
+        assertAutomaticDiscriminators(client, "Api", "Dto");
+    }
+
+    private void assertAutomaticDiscriminators(AllOfClient client, String prefix, String suffix) throws Exception {
+        Map<String, File> files = client.generate("issue_10992", config -> {
+            config.setModelNamePrefix(prefix).setModelNameSuffix(suffix);
+            if (client.hasGeneratedGsonMethods()) {
+                // Exercise the actual parent discriminator lookup on the JSON written by the new model.
+                configureOkhttpGson(client, config);
+            } else if (JAVA_GENERATOR.equals(client.generator)) {
+                config.addAdditionalProperty(SERIALIZATION_LIBRARY, client.serializer.toString());
+            }
+            if (client.isMicronaut()) {
+                // Exercise construction without a caller-supplied discriminator.
+                config.addAdditionalProperty(JavaMicronautAbstractCodegen.OPT_REQUIRED_PROPERTIES_IN_CONSTRUCTOR, false);
+                // Include implicit descendants such as C alongside the explicit mappings on A.
+                config.addAdditionalProperty(LEGACY_DISCRIMINATOR_BEHAVIOR, false);
+            }
+        });
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            String pkg = "org.openapitools.client.model." + prefix;
+            Class<?> pet = loader.loadClass(pkg + "Pet" + suffix);
+            Class<?> reptile = loader.loadClass(pkg + "Reptile" + suffix);
+            Class<?> mappedRoot = loader.loadClass(pkg + "A" + suffix);
+            Class<?> mappedParent = loader.loadClass(pkg + "B" + suffix);
+            Class<?> mappedLeaf = loader.loadClass(pkg + "MappedLeaf" + suffix);
+            Assertions.assertAll(client.toString(),
+                    () -> assertAutomaticDiscriminator(client, "Reptile", reptile, pet),
+                    () -> assertAutomaticDiscriminator(client, "Snake", loader.loadClass(pkg + "Snake" + suffix), reptile, pet),
+                    () -> assertAutomaticDiscriminator(client, "Lizard", loader.loadClass(pkg + "Lizard" + suffix), reptile, pet),
+                    () -> assertAutomaticDiscriminator(client, "b", mappedParent, mappedRoot),
+                    () -> assertAutomaticDiscriminator(client, "C", loader.loadClass(pkg + "C" + suffix), mappedParent, mappedRoot),
+                    () -> assertAutomaticDiscriminator(client, "mapped-leaf", mappedLeaf, mappedParent, mappedRoot),
+                    () -> {
+                        Object ambiguous = loader.loadClass(pkg + "Ambiguous" + suffix).getConstructor().newInstance();
+                        // Neither alias is preferred, and the intermediate parent's "b" would select the wrong model.
+                        assertThat(mappedRoot.getMethod("getPetType").invoke(ambiguous)).as("ambiguous mappings").isNull();
+                    });
+        }
+    }
+
+    private static void assertAutomaticDiscriminator(AllOfClient client, String expected, Class<?>... hierarchy) throws Exception {
+        Class<?> concrete = hierarchy[0];
+        Object model = concrete.getConstructor().newInstance();
+        Method getter = hierarchy[hierarchy.length - 1].getMethod("getPetType");
+        Class<?>[] targets = client.usesDiscriminator() || client.hasGeneratedGsonMethods()
+                ? hierarchy : new Class<?>[]{concrete};
+        // Jackson can emit the right type id even when the Java field is still null.
+        Assertions.assertAll(concrete.getSimpleName(),
+                () -> assertThat(getter.invoke(model)).as("new instance").isEqualTo(expected),
+                () -> {
+                    String json = client.write(model);
+                    assertThat(json).containsOnlyOnce("\"petType\"");
+                    assertThat(new ObjectMapper().readTree(json).path("petType").textValue())
+                            .as("serialized discriminator").isEqualTo(expected);
+                    for (Class<?> target : targets) {
+                        Object restored = client.read(json, target);
+                        assertThat(restored).as("read through %s", target).isExactlyInstanceOf(concrete);
+                        assertThat(getter.invoke(restored)).as("restored through %s", target).isEqualTo(expected);
+                    }
+                });
+    }
+
+    @Test(dataProvider = "discriminatorClients")
     public void testNarrowedDiscriminatorEnumInAllOf_issue25429(AllOfClient client) throws Exception {
         Map<String, File> files = client.generateFromSpec("src/test/resources/3_1/java/issue_25429.yaml", config -> {
             if (JAVA_GENERATOR.equals(client.generator)) {
