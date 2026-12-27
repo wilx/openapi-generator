@@ -9,6 +9,7 @@ on:
       - samples/client/petstore/java/okhttp-gson-awsv4signature/**
       - samples/client/petstore/java/okhttp-gson-swagger1/**
       - samples/client/petstore/java/okhttp-gson-swagger2/**
+      - samples/client/others/java/okhttp-gson-allof-narrowing/**
       - samples/client/others/java/okhttp-gson-oneOf/**
       - samples/client/others/java/okhttp-gson-oneOf-array/**
       - samples/client/echo_api/java/okhttp-gson-user-defined-templates/**
@@ -22,6 +23,7 @@ on:
       - samples/client/petstore/java/okhttp-gson-awsv4signature/**
       - samples/client/petstore/java/okhttp-gson-swagger1/**
       - samples/client/petstore/java/okhttp-gson-swagger2/**
+      - samples/client/others/java/okhttp-gson-allof-narrowing/**
       - samples/client/others/java/okhttp-gson-oneOf/**
       - samples/client/others/java/okhttp-gson-oneOf-array/**
       - samples/client/echo_api/java/okhttp-gson-user-defined-templates/**
@@ -42,6 +44,7 @@ jobs:
           - samples/client/petstore/java/okhttp-gson-awsv4signature
           - samples/client/petstore/java/okhttp-gson-swagger1/
           - samples/client/petstore/java/okhttp-gson-swagger2/
+          - samples/client/others/java/okhttp-gson-allof-narrowing/
           - samples/client/others/java/okhttp-gson-oneOf/
           - samples/client/others/java/okhttp-gson-oneOf-array/
           - samples/client/echo_api/java/okhttp-gson-user-defined-templates/

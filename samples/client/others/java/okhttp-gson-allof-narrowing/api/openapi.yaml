@@ -1,0 +1,209 @@
+openapi: 3.0.4
+info:
+  description: An album can specialize both its cover and the items in its collections.
+  title: Photo albums
+  version: 1.0.0
+servers:
+- url: /
+paths:
+  /albums:
+    post:
+      operationId: saveAlbum
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Album"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Album"
+          description: The saved album
+      summary: Save an album of any kind
+      x-content-type: application/json
+      x-accepts:
+      - application/json
+  /gallery:
+    get:
+      operationId: getGallery
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Gallery"
+          description: The gallery
+      summary: List albums of different kinds
+      x-accepts:
+      - application/json
+components:
+  schemas:
+    MediaItem:
+      discriminator:
+        propertyName: kind
+      example:
+        kind: kind
+        name: name
+      properties:
+        kind:
+          type: string
+        name:
+          type: string
+      required:
+      - kind
+      type: object
+    Photo:
+      allOf:
+      - $ref: "#/components/schemas/MediaItem"
+      - properties:
+          width:
+            description: Width in pixels
+            type: integer
+        type: object
+      example:
+        width: 0
+    PhotoLayout:
+      example:
+        columns: 1
+      properties:
+        columns:
+          minimum: 1
+          type: integer
+      type: object
+    Album:
+      discriminator:
+        mapping:
+          NamedAlbum: "#/components/schemas/NamedAlbum"
+          PhotoAlbum: "#/components/schemas/PhotoAlbum"
+        propertyName: kind
+      example:
+        kind: kind
+        cover:
+          kind: kind
+          name: name
+        entries:
+        - kind: kind
+          name: name
+        - kind: kind
+          name: name
+        favorites:
+        - kind: kind
+          name: name
+        - kind: kind
+          name: name
+        layout: {}
+      properties:
+        kind:
+          type: string
+        cover:
+          $ref: "#/components/schemas/MediaItem"
+        entries:
+          items:
+            $ref: "#/components/schemas/MediaItem"
+          type: array
+        favorites:
+          items:
+            $ref: "#/components/schemas/MediaItem"
+          type: array
+          uniqueItems: true
+        layout:
+          type: object
+      required:
+      - kind
+      type: object
+    NamedAlbum:
+      allOf:
+      - $ref: "#/components/schemas/Album"
+      - properties:
+          title:
+            type: string
+        type: object
+    PhotoAlbum:
+      allOf:
+      - $ref: "#/components/schemas/NamedAlbum"
+      - properties:
+          cover:
+            $ref: "#/components/schemas/Photo"
+          entries:
+            items:
+              $ref: "#/components/schemas/Photo"
+            type: array
+          favorites:
+            items:
+              $ref: "#/components/schemas/Photo"
+            type: array
+            uniqueItems: true
+          layout:
+            $ref: "#/components/schemas/PhotoLayout"
+        type: object
+      example:
+        kind: kind
+        cover:
+          width: 0
+        entries:
+        - width: 0
+        - width: 0
+        favorites:
+        - width: 0
+        - width: 0
+        layout:
+          columns: 1
+        title: title
+    Gallery:
+      example:
+        featured:
+          kind: kind
+          cover:
+            width: 0
+          entries:
+          - width: 0
+          - width: 0
+          favorites:
+          - width: 0
+          - width: 0
+          layout:
+            columns: 1
+          title: title
+        albums:
+        - kind: kind
+          cover:
+            kind: kind
+            name: name
+          entries:
+          - kind: kind
+            name: name
+          - kind: kind
+            name: name
+          favorites:
+          - kind: kind
+            name: name
+          - kind: kind
+            name: name
+          layout: {}
+        - kind: kind
+          cover:
+            kind: kind
+            name: name
+          entries:
+          - kind: kind
+            name: name
+          - kind: kind
+            name: name
+          favorites:
+          - kind: kind
+            name: name
+          - kind: kind
+            name: name
+          layout: {}
+      properties:
+        featured:
+          $ref: "#/components/schemas/PhotoAlbum"
+        albums:
+          items:
+            $ref: "#/components/schemas/Album"
+          type: array
+      type: object
+
