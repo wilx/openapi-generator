@@ -2085,11 +2085,17 @@ public class JavaClientCodegen extends AbstractJavaCodegen
 
     @Override
     protected boolean isConstructorWithAllArgsAllowed(CodegenModel codegenModel) {
-        // implementation detail: allVars is not reliable if openapiNormalizer.REFACTOR_ALLOF_WITH_PROPERTIES_ONLY is disabled
-        if (codegenModel.readOnlyVars.size() != codegenModel.vars.size() + codegenModel.parentVars.size()) {
-            return super.isConstructorWithAllArgsAllowed(codegenModel);
+        // Avoid duplicating the no-arg or read-only constructor. allVars can be incomplete
+        // when REFACTOR_ALLOF_WITH_PROPERTIES_ONLY is disabled.
+        if (codegenModel.readOnlyVars.size() == codegenModel.vars.size() + codegenModel.parentVars.size()) {
+            return false;
         }
-        return false;
+        // Java constructors are not inherited. Even a client model with no local fields
+        // needs to forward its parent's arguments so descendants can call super(...).
+        if (getTag() == CodegenType.CLIENT && codegenModel.vars.isEmpty() && !codegenModel.parentVars.isEmpty()) {
+            return isGenerateConstructorWithAllArgs();
+        }
+        return super.isConstructorWithAllArgsAllowed(codegenModel);
     }
 
     public boolean getUseOneOfDiscriminatorLookup() {
