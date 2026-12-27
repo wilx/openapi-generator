@@ -6218,6 +6218,84 @@ public class JavaClientCodegenTest {
         return classes;
     }
 
+    @DataProvider
+    public Iterator<Object[]> allArgsConstructorClients() {
+        // Only these Java client POJO templates implement generateConstructorWithAllArgs.
+        Set<String> libraries = Set.of(APACHE, GOOGLE_API_CLIENT, OKHTTP, REST_ASSURED, RESTEASY,
+                RESTCLIENT, RESTTEMPLATE, RETROFIT_2, VERTX, WEBCLIENT);
+        Set<String> jackson3Libraries = Set.of(APACHE, OKHTTP, REST_ASSURED, RESTCLIENT, RESTTEMPLATE, WEBCLIENT);
+        List<Object[]> cases = new ArrayList<>();
+        discriminatorClients().forEachRemaining(client -> {
+            if (JAVA_GENERATOR.equals(client.generator) && libraries.contains(client.library)) {
+                cases.add(new Object[]{client, false});
+                if (client.serializer == Serializer.JACKSON && jackson3Libraries.contains(client.library)) {
+                    cases.add(new Object[]{client, true});
+                }
+            }
+        });
+        return cases.iterator();
+    }
+
+    private static Map<String, File> allArgsConstructorModels(AllOfClient client, boolean jackson3, String fixture) {
+        return client.generate(fixture, config -> {
+            config.addAdditionalProperty(SERIALIZATION_LIBRARY, client.serializer.toString())
+                    .addAdditionalProperty(AbstractJavaCodegen.GENERATE_CONSTRUCTOR_WITH_ALL_ARGS, true);
+            if (jackson3) {
+                config.addAdditionalProperty(USE_JACKSON_3, true);
+                if (Set.of(RESTCLIENT, RESTTEMPLATE, WEBCLIENT).contains(client.library)) {
+                    config.addAdditionalProperty(USE_SPRING_BOOT4, true);
+                }
+            }
+        });
+    }
+
+    @Test(dataProvider = "allArgsConstructorClients")
+    public void testAllArgsConstructorThroughEmptyIntermediate(AllOfClient client, boolean jackson3) throws Exception {
+        Map<String, File> files = allArgsConstructorModels(client, jackson3, "issue_10992");
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            Class<?> pet = loader.loadClass("org.openapitools.client.model.Pet");
+            Class<?> reptile = loader.loadClass("org.openapitools.client.model.Reptile");
+            Class<?> snake = loader.loadClass("org.openapitools.client.model.Snake");
+            assertThat(reptile.getSuperclass()).isEqualTo(pet);
+            assertThat(snake.getSuperclass()).isEqualTo(reptile);
+            Method getter = pet.getMethod("getPetType");
+            assertThat(getter.invoke(reptile.getConstructor(String.class).newInstance("custom"))).isEqualTo("custom");
+            var constructor = snake.getConstructor(Boolean.class, String.class);
+            Object child = constructor.newInstance(false, "supplied");
+            assertThat(getter.invoke(child)).isEqualTo("supplied");
+            assertThat(snake.getMethod("getHasLegs").invoke(child)).isEqualTo(false);
+            assertThat(getter.invoke(constructor.newInstance(true, null))).isNull();
+
+            // C adds no fields either, so compilation alone cannot detect its missing constructor.
+            Class<?> leaf = loader.loadClass("org.openapitools.client.model.C");
+            Object value = leaf.getConstructor(String.class).newInstance("alias");
+            assertThat(leaf.getMethod("getPetType").invoke(value)).isEqualTo("alias");
+        }
+    }
+
+    @Test(dataProvider = "allArgsConstructorClients")
+    public void testEmptyIntermediateWithReadOnlyAndAllArgsConstructors(AllOfClient client, boolean jackson3) throws Exception {
+        Map<String, File> files = allArgsConstructorModels(client, jackson3, "allof-empty-intermediate");
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            Class<?> base = loader.loadClass("org.openapitools.client.model.BaseRecord");
+            Class<?> middle = loader.loadClass("org.openapitools.client.model.IntermediateRecord");
+            Class<?> leaf = loader.loadClass("org.openapitools.client.model.LeafRecord");
+            assertThat(middle.getSuperclass()).isEqualTo(base);
+            assertThat(leaf.getSuperclass()).isEqualTo(middle);
+            Method id = base.getMethod("getId");
+            Method name = base.getMethod("getName");
+            assertThat(id.invoke(middle.getConstructor().newInstance())).isNull();
+            assertThat(id.invoke(middle.getConstructor(Integer.class).newInstance(7))).isEqualTo(7);
+            Object parent = middle.getConstructor(String.class, Integer.class).newInstance("parent", 8);
+            assertThat(name.invoke(parent)).isEqualTo("parent");
+            assertThat(id.invoke(parent)).isEqualTo(8);
+            Object child = leaf.getConstructor(Boolean.class, String.class, Integer.class).newInstance(true, "child", 9);
+            assertThat(name.invoke(child)).isEqualTo("child");
+            assertThat(id.invoke(child)).isEqualTo(9);
+            assertThat(leaf.getMethod("getEnabled").invoke(child)).isEqualTo(true);
+        }
+    }
+
     @Test
     public void generateAllArgsConstructor() {
         Map<String, File> files = generateFromContract("src/test/resources/3_0/java/all_args_constructor.yaml", JavaClientCodegen.RESTTEMPLATE,
