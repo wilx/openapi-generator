@@ -80,6 +80,12 @@ public class MySchemaNameCharacters extends Parent {
     this.prop2 = prop2;
   }
 
+  @Override
+  public MySchemaNameCharacters objectType(@javax.annotation.Nullable String objectType) {
+    super.objectType(objectType);
+    return this;
+  }
+
   /**
    * A container for additional, undeclared properties.
    * This is a holder for any undeclared properties as specified with

@@ -78,48 +78,48 @@ public final class FooRef extends EntityRef implements Serializable, FooRefOrVal
     this.foorefPropA = foorefPropA;
   }
 
-
   @Override
   public FooRef href(@jakarta.annotation.Nullable String href) {
-    this.setHref(href);
+    super.href(href);
     return this;
   }
 
   @Override
   public FooRef id(@jakarta.annotation.Nullable String id) {
-    this.setId(id);
+    super.id(id);
     return this;
   }
 
   @Override
   public FooRef atSchemaLocation(@jakarta.annotation.Nullable String atSchemaLocation) {
-    this.setAtSchemaLocation(atSchemaLocation);
+    super.atSchemaLocation(atSchemaLocation);
     return this;
   }
 
   @Override
   public FooRef atBaseType(@jakarta.annotation.Nullable String atBaseType) {
-    this.setAtBaseType(atBaseType);
+    super.atBaseType(atBaseType);
     return this;
   }
 
   @Override
   public FooRef atType(@jakarta.annotation.Nonnull String atType) {
-    this.setAtType(atType);
+    super.atType(atType);
     return this;
   }
 
   @Override
   public FooRef name(@jakarta.annotation.Nullable String name) {
-    this.setName(name);
+    super.name(name);
     return this;
   }
 
   @Override
   public FooRef atReferredType(@jakarta.annotation.Nullable String atReferredType) {
-    this.setAtReferredType(atReferredType);
+    super.atReferredType(atReferredType);
     return this;
   }
+
 
   @Override
   public boolean equals(Object o) {

@@ -61,6 +61,18 @@ public class Cat extends Animal {
   }
 
   @Override
+  public Cat className(String className) {
+    super.className(className);
+    return this;
+  }
+
+  @Override
+  public Cat color(String color) {
+    super.color(color);
+    return this;
+  }
+
+  @Override
   public boolean equals(Object o) {
     if (this == o) {
       return true;

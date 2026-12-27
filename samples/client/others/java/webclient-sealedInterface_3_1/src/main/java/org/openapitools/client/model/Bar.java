@@ -156,30 +156,30 @@ public final class Bar extends Entity implements BarRefOrValue {
     return this;
   }
 
-
   @Override
   public Bar href(@javax.annotation.Nullable String href) {
-    this.setHref(href);
+    super.href(href);
     return this;
   }
 
   @Override
   public Bar atSchemaLocation(@javax.annotation.Nullable String atSchemaLocation) {
-    this.setAtSchemaLocation(atSchemaLocation);
+    super.atSchemaLocation(atSchemaLocation);
     return this;
   }
 
   @Override
   public Bar atBaseType(@javax.annotation.Nullable String atBaseType) {
-    this.setAtBaseType(atBaseType);
+    super.atBaseType(atBaseType);
     return this;
   }
 
   @Override
   public Bar atType(@javax.annotation.Nonnull String atType) {
-    this.setAtType(atType);
+    super.atType(atType);
     return this;
   }
+
 
   @Override
   public boolean equals(Object o) {

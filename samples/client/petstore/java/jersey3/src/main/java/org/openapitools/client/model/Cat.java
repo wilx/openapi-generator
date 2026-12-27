@@ -85,6 +85,18 @@ public class Cat extends Animal {
     this.declawed = declawed;
   }
 
+  @Override
+  public Cat className(@jakarta.annotation.Nonnull String className) {
+    super.className(className);
+    return this;
+  }
+
+  @Override
+  public Cat color(@jakarta.annotation.Nullable String color) {
+    super.color(color);
+    return this;
+  }
+
   /**
    * A container for additional, undeclared properties.
    * This is a holder for any undeclared properties as specified with

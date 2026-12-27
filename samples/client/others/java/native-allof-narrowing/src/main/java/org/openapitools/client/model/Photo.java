@@ -78,18 +78,18 @@ public class Photo extends MediaItem {
     this.width = width;
   }
 
-
   @Override
   public Photo kind(@javax.annotation.Nonnull String kind) {
-    this.setKind(kind);
+    super.kind(kind);
     return this;
   }
 
   @Override
   public Photo name(@javax.annotation.Nullable String name) {
-    this.setName(name);
+    super.name(name);
     return this;
   }
+
 
   /**
    * Return true if this Photo object is equal to o.

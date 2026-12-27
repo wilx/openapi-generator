@@ -283,23 +283,6 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
 {{>java/inherited_fluent_overrides}}
 {{>libraries/resttemplate/additional_properties}}
 
-  {{#parent}}
-  {{#readWriteVars}}
-  {{#isOverridden}}
-  @Override
-  public {{classname}}{{{typeArguments}}} {{name}}({{>nullableArgumentWithEnum}} {{name}}) {
-    {{#vendorExtensions.x-is-jackson-optional-nullable}}
-    this.{{setter}}(JsonNullable.<{{{datatypeWithEnum}}}>of({{name}}));
-    {{/vendorExtensions.x-is-jackson-optional-nullable}}
-    {{^vendorExtensions.x-is-jackson-optional-nullable}}
-    this.{{setter}}({{name}});
-    {{/vendorExtensions.x-is-jackson-optional-nullable}}
-    return this;
-  }
-
-  {{/isOverridden}}
-  {{/readWriteVars}}
-  {{/parent}}
   @Override
   public boolean equals({{#useJspecify}}@Nullable {{/useJspecify}}Object o) {
   {{#useReflectionEqualsHashCode}}

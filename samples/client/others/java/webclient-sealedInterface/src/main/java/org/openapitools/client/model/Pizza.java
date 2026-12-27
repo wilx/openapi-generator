@@ -78,36 +78,36 @@ public class Pizza extends Entity {
     this.pizzaSize = pizzaSize;
   }
 
-
   @Override
   public Pizza href(@javax.annotation.Nullable String href) {
-    this.setHref(href);
+    super.href(href);
     return this;
   }
 
   @Override
   public Pizza id(@javax.annotation.Nullable String id) {
-    this.setId(id);
+    super.id(id);
     return this;
   }
 
   @Override
   public Pizza atSchemaLocation(@javax.annotation.Nullable String atSchemaLocation) {
-    this.setAtSchemaLocation(atSchemaLocation);
+    super.atSchemaLocation(atSchemaLocation);
     return this;
   }
 
   @Override
   public Pizza atBaseType(@javax.annotation.Nullable String atBaseType) {
-    this.setAtBaseType(atBaseType);
+    super.atBaseType(atBaseType);
     return this;
   }
 
   @Override
   public Pizza atType(@javax.annotation.Nonnull String atType) {
-    this.setAtType(atType);
+    super.atType(atType);
     return this;
   }
+
 
   @Override
   public boolean equals(Object o) {

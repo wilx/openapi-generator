@@ -95,6 +95,24 @@ public class BigCat extends Cat {
         this.kind = kind;
     }
 
+  @Override
+  public BigCat className(String className) {
+    super.className(className);
+    return this;
+  }
+
+  @Override
+  public BigCat color(String color) {
+    super.color(color);
+    return this;
+  }
+
+  @Override
+  public BigCat declawed(Boolean declawed) {
+    super.declawed(declawed);
+    return this;
+  }
+
     @Override
     public boolean equals(Object o) {
         if (this == o) {

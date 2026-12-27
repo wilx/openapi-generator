@@ -82,6 +82,18 @@ public class Dog extends Animal {
     this.breed = breed;
   }
 
+  @Override
+  public Dog className(@jakarta.annotation.Nonnull String className) {
+    super.className(className);
+    return this;
+  }
+
+  @Override
+  public Dog color(@jakarta.annotation.Nullable String color) {
+    super.color(color);
+    return this;
+  }
+
   /**
    * A container for additional, undeclared properties.
    * This is a holder for any undeclared properties as specified with

@@ -75,6 +75,18 @@ public class ChildWithNullable extends ParentWithNullable {
     this.otherProperty = otherProperty;
   }
 
+  @Override
+  public ChildWithNullable type(@javax.annotation.Nullable TypeEnum type) {
+    super.type(type);
+    return this;
+  }
+
+  @Override
+  public ChildWithNullable nullableProperty(@javax.annotation.Nullable String nullableProperty) {
+    super.nullableProperty(nullableProperty);
+    return this;
+  }
+
 
   @Override
   public boolean equals(Object o) {

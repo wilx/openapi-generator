@@ -56,6 +56,12 @@ import org.openapitools.client.JSON;
 public class ParentPet extends GrandparentAnimal {
   public ParentPet() { 
   }
+  @Override
+  public ParentPet petType(@jakarta.annotation.Nonnull String petType) {
+    super.petType(petType);
+    return this;
+  }
+
   /**
    * A container for additional, undeclared properties.
    * This is a holder for any undeclared properties as specified with

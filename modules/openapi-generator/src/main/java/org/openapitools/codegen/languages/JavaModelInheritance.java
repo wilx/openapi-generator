@@ -199,7 +199,8 @@ final class JavaModelInheritance {
             }
             JavaEnumDiscriminator discriminator = discriminators.get(model.classname);
             boolean shared = model.vendorExtensions.containsKey("x-java-shared-discriminator");
-            if (requirements.containsKey(model) || discriminator != null || shared
+            List<CodegenProperty> fluentOverrides = inheritedFluentMethods(model, codegen);
+            if (!fluentOverrides.isEmpty() || requirements.containsKey(model) || discriminator != null || shared
                     || !inheritedFields.isEmpty() || !own.isEmpty() || !inherited.isEmpty()
                     || (!wildcards.isEmpty() && model.allVars.stream().anyMatch(this::referencesGenericModel))) {
                 Map<String, Object> pojo = new HashMap<>();
@@ -211,10 +212,23 @@ final class JavaModelInheritance {
                 if (discriminator != null) {
                     discriminator.configure(pojo, model, codegen, models);
                 }
-                configureModel(model, own, inherited, inheritedFields, models, gson, pojo, discriminator,
+                configureModel(model, own, inherited, inheritedFields, fluentOverrides, models, gson, pojo, discriminator,
                         requirements.get(model));
             }
         }
+    }
+
+    private static List<CodegenProperty> inheritedFluentMethods(CodegenModel model, CodegenConfig codegen) {
+        if (codegen instanceof AndroidClientCodegen || model.parentModel == null || !rendersAsPojo(model.parentModel)) {
+            return Collections.emptyList();
+        }
+        // allVars includes properties introduced by any ancestor. A redeclaration is
+        // handled separately below, including narrowed types and discriminator guards.
+        Set<String> writable = model.parentModel.allVars.stream()
+                .filter(p -> !p.isReadOnly).map(p -> p.baseName).collect(Collectors.toSet());
+        return model.allVars.stream()
+                .filter(p -> Boolean.TRUE.equals(p.isOverridden) && !p.isReadOnly && writable.contains(p.baseName))
+                .collect(Collectors.toList());
     }
 
     private static String unbounded(int count) {
@@ -393,8 +407,8 @@ final class JavaModelInheritance {
 
     private void configureModel(CodegenModel model, Map<String, TypeParameter> own,
                                 Map<String, TypeParameter> inherited, Set<String> inheritedFields,
-                                Map<String, CodegenModel> models, boolean gson, Map<String, Object> pojo,
-                                JavaEnumDiscriminator discriminator, RequiredProperties requirements) {
+                                List<CodegenProperty> fluentOverrides, Map<String, CodegenModel> models, boolean gson,
+                                Map<String, Object> pojo, JavaEnumDiscriminator discriminator, RequiredProperties requirements) {
         // Scope the substitutions to the POJO template. Docs, validation and other
         // consumers of the schema still need the concrete properties and item names.
         Map<String, String> parameters = new LinkedHashMap<>();
@@ -485,6 +499,9 @@ final class JavaModelInheritance {
             if (parameter != null && parameter.assignmentMethod != null) {
                 assignments.add(Map.of("property", typed, "assignmentMethod", parameter.assignmentMethod));
             }
+        }
+        for (CodegenProperty property : fluentOverrides) {
+            overrides.add(substitute(property, parameters));
         }
         pojo.put("vars", fields);
         pojo.put("hasVars", !fields.isEmpty());

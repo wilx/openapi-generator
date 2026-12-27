@@ -77,18 +77,18 @@ public class Dog extends Animal {
     this.breed = breed;
   }
 
-
   @Override
   public Dog className(@javax.annotation.Nonnull String className) {
-    this.setClassName(className);
+    super.className(className);
     return this;
   }
 
   @Override
   public Dog color(@javax.annotation.Nullable String color) {
-    this.setColor(color);
+    super.color(color);
     return this;
   }
+
 
   @Override
   public boolean equals(Object o) {

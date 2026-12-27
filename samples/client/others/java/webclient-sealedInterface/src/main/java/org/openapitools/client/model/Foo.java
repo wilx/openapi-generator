@@ -104,36 +104,36 @@ public final class Foo extends Entity implements FooRefOrValue {
     this.fooPropB = fooPropB;
   }
 
-
   @Override
   public Foo href(@javax.annotation.Nullable String href) {
-    this.setHref(href);
+    super.href(href);
     return this;
   }
 
   @Override
   public Foo id(@javax.annotation.Nullable String id) {
-    this.setId(id);
+    super.id(id);
     return this;
   }
 
   @Override
   public Foo atSchemaLocation(@javax.annotation.Nullable String atSchemaLocation) {
-    this.setAtSchemaLocation(atSchemaLocation);
+    super.atSchemaLocation(atSchemaLocation);
     return this;
   }
 
   @Override
   public Foo atBaseType(@javax.annotation.Nullable String atBaseType) {
-    this.setAtBaseType(atBaseType);
+    super.atBaseType(atBaseType);
     return this;
   }
 
   @Override
   public Foo atType(@javax.annotation.Nonnull String atType) {
-    this.setAtType(atType);
+    super.atType(atType);
     return this;
   }
+
 
   @Override
   public boolean equals(Object o) {

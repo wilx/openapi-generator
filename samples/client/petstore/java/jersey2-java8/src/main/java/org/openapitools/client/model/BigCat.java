@@ -114,6 +114,24 @@ public class BigCat extends Cat {
     this.kind = kind;
   }
 
+  @Override
+  public BigCat className(@javax.annotation.Nonnull String className) {
+    super.className(className);
+    return this;
+  }
+
+  @Override
+  public BigCat color(@javax.annotation.Nullable String color) {
+    super.color(color);
+    return this;
+  }
+
+  @Override
+  public BigCat declawed(@javax.annotation.Nullable Boolean declawed) {
+    super.declawed(declawed);
+    return this;
+  }
+
 
   /**
    * Return true if this BigCat object is equal to o.

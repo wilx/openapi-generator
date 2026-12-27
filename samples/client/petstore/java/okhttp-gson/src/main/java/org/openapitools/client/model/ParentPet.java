@@ -55,6 +55,12 @@ public class ParentPet extends GrandparentAnimal {
   public ParentPet() {
     this.petType = this.getClass().getSimpleName();
   }
+  @Override
+  public ParentPet petType(@javax.annotation.Nonnull String petType) {
+    super.petType(petType);
+    return this;
+  }
+
   /**
    * Set the additional (undeclared) property with the specified name and value.
    * If the property does not already exist, create it otherwise replace it.

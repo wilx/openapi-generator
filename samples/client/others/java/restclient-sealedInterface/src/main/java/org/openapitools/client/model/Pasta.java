@@ -78,36 +78,36 @@ public final class Pasta extends Entity implements Serializable {
     this.vendor = vendor;
   }
 
-
   @Override
   public Pasta href(@jakarta.annotation.Nullable String href) {
-    this.setHref(href);
+    super.href(href);
     return this;
   }
 
   @Override
   public Pasta id(@jakarta.annotation.Nullable String id) {
-    this.setId(id);
+    super.id(id);
     return this;
   }
 
   @Override
   public Pasta atSchemaLocation(@jakarta.annotation.Nullable String atSchemaLocation) {
-    this.setAtSchemaLocation(atSchemaLocation);
+    super.atSchemaLocation(atSchemaLocation);
     return this;
   }
 
   @Override
   public Pasta atBaseType(@jakarta.annotation.Nullable String atBaseType) {
-    this.setAtBaseType(atBaseType);
+    super.atBaseType(atBaseType);
     return this;
   }
 
   @Override
   public Pasta atType(@jakarta.annotation.Nonnull String atType) {
-    this.setAtType(atType);
+    super.atType(atType);
     return this;
   }
+
 
   @Override
   public boolean equals(Object o) {

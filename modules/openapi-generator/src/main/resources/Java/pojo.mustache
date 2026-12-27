@@ -301,26 +301,6 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
 {{>java/inherited_fluent_overrides}}
 {{>additional_properties}}
 
-  {{#parent}}
-  {{#readWriteVars}}
-  {{#isOverridden}}
-  {{#deprecated}}
-  @Deprecated
-  {{/deprecated}}
-  @Override
-  public {{classname}}{{{typeArguments}}} {{name}}({{>nullable_var_annotations}} {{{datatypeWithEnum}}} {{name}}) {
-    {{#vendorExtensions.x-is-jackson-optional-nullable}}
-    this.{{setter}}(JsonNullable.<{{{datatypeWithEnum}}}>of({{name}}));
-    {{/vendorExtensions.x-is-jackson-optional-nullable}}
-    {{^vendorExtensions.x-is-jackson-optional-nullable}}
-    this.{{setter}}({{name}});
-    {{/vendorExtensions.x-is-jackson-optional-nullable}}
-    return this;
-  }
-
-  {{/isOverridden}}
-  {{/readWriteVars}}
-  {{/parent}}
   @Override
   public boolean equals(Object o) {
   {{#useReflectionEqualsHashCode}}

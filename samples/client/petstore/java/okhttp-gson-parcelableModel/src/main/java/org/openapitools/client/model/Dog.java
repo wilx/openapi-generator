@@ -82,6 +82,18 @@ public class Dog extends Animal implements Parcelable {
     this.breed = breed;
   }
 
+  @Override
+  public Dog className(@javax.annotation.Nonnull String className) {
+    super.className(className);
+    return this;
+  }
+
+  @Override
+  public Dog color(@javax.annotation.Nullable String color) {
+    super.color(color);
+    return this;
+  }
+
 
 
   @Override

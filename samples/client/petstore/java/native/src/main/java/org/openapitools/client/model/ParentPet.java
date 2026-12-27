@@ -54,12 +54,12 @@ import org.openapitools.client.ApiClient;
 public class ParentPet extends GrandparentAnimal {
   public ParentPet() { 
   }
-
   @Override
   public ParentPet petType(@javax.annotation.Nonnull String petType) {
-    this.setPetType(petType);
+    super.petType(petType);
     return this;
   }
+
 
   /**
    * Return true if this ParentPet object is equal to o.

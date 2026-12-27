@@ -79,6 +79,12 @@ public class ChildSchema extends Parent {
     this.prop1 = prop1;
   }
 
+  @Override
+  public ChildSchema objectType(@javax.annotation.Nullable String objectType) {
+    super.objectType(objectType);
+    return this;
+  }
+
   /**
    * A container for additional, undeclared properties.
    * This is a holder for any undeclared properties as specified with

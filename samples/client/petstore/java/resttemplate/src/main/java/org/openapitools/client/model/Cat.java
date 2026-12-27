@@ -83,18 +83,18 @@ public class Cat extends Animal {
     this.declawed = declawed;
   }
 
-
   @Override
   public Cat className(@javax.annotation.Nonnull String className) {
-    this.setClassName(className);
+    super.className(className);
     return this;
   }
 
   @Override
   public Cat color(@javax.annotation.Nullable String color) {
-    this.setColor(color);
+    super.color(color);
     return this;
   }
+
 
   @Override
   public boolean equals(Object o) {

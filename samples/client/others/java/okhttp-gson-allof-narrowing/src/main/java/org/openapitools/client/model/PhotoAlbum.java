@@ -97,6 +97,18 @@ public class PhotoAlbum extends NamedAlbum<Photo, Photo, Photo, PhotoLayout> {
     return this;
   }
 
+  @Override
+  public PhotoAlbum kind(@javax.annotation.Nonnull String kind) {
+    super.kind(kind);
+    return this;
+  }
+
+  @Override
+  public PhotoAlbum title(@javax.annotation.Nullable String title) {
+    super.title(title);
+    return this;
+  }
+
 
 
   @Override

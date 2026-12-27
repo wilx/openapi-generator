@@ -105,6 +105,48 @@ public class NamedAlbum<TCover extends MediaItem, TEntries extends MediaItem, TF
     this.title = title;
   }
 
+  @Override
+  public NamedAlbum<TCover, TEntries, TFavorites, TLayout> kind(@javax.annotation.Nonnull String kind) {
+    super.kind(kind);
+    return this;
+  }
+
+  @Override
+  public NamedAlbum<TCover, TEntries, TFavorites, TLayout> cover(@javax.annotation.Nullable TCover cover) {
+    super.cover(cover);
+    return this;
+  }
+
+  @Override
+  public NamedAlbum<TCover, TEntries, TFavorites, TLayout> entries(@javax.annotation.Nullable List<TEntries> entries) {
+    super.entries(entries);
+    return this;
+  }
+
+  @Override
+  public NamedAlbum<TCover, TEntries, TFavorites, TLayout> addEntriesItem(TEntries entriesItem) {
+    super.addEntriesItem(entriesItem);
+    return this;
+  }
+
+  @Override
+  public NamedAlbum<TCover, TEntries, TFavorites, TLayout> favorites(@javax.annotation.Nullable Set<TFavorites> favorites) {
+    super.favorites(favorites);
+    return this;
+  }
+
+  @Override
+  public NamedAlbum<TCover, TEntries, TFavorites, TLayout> addFavoritesItem(TFavorites favoritesItem) {
+    super.addFavoritesItem(favoritesItem);
+    return this;
+  }
+
+  @Override
+  public NamedAlbum<TCover, TEntries, TFavorites, TLayout> layout(@javax.annotation.Nullable TLayout layout) {
+    super.layout(layout);
+    return this;
+  }
+
 
 
   @Override

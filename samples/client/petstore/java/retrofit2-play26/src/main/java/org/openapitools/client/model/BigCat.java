@@ -116,24 +116,24 @@ public class BigCat extends Cat {
     this.kind = kind;
   }
 
-
   @Override
   public BigCat className(@jakarta.annotation.Nonnull String className) {
-    this.setClassName(className);
+    super.className(className);
     return this;
   }
 
   @Override
   public BigCat color(@jakarta.annotation.Nullable String color) {
-    this.setColor(color);
+    super.color(color);
     return this;
   }
 
   @Override
   public BigCat declawed(@jakarta.annotation.Nullable Boolean declawed) {
-    this.setDeclawed(declawed);
+    super.declawed(declawed);
     return this;
   }
+
 
   @Override
   public boolean equals(Object o) {

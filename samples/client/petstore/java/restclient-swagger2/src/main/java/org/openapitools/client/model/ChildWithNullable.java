@@ -78,18 +78,18 @@ public class ChildWithNullable extends ParentWithNullable {
     this.otherProperty = otherProperty;
   }
 
-
   @Override
   public ChildWithNullable type(@jakarta.annotation.Nullable TypeEnum type) {
-    this.setType(type);
+    super.type(type);
     return this;
   }
 
   @Override
   public ChildWithNullable nullableProperty(@jakarta.annotation.Nullable String nullableProperty) {
-    this.setNullableProperty(nullableProperty);
+    super.nullableProperty(nullableProperty);
     return this;
   }
+
 
   @Override
   public boolean equals(Object o) {

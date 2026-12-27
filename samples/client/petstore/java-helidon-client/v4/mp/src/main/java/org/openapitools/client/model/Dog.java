@@ -49,6 +49,18 @@ public class Dog extends Animal {
     return this;
   }
 
+  @Override
+  public Dog className(String className) {
+    super.className(className);
+    return this;
+  }
+
+  @Override
+  public Dog color(String color) {
+    super.color(color);
+    return this;
+  }
+
 
   /**
     * Create a string representation of this pojo.
