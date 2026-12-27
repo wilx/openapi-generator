@@ -6182,6 +6182,39 @@ public class JavaClientCodegenTest {
         }
     }
 
+    @Test
+    public void testOkhttpJsonbInheritedObjectThroughIntermediate() throws Exception {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, OKHTTP, Serializer.JSONB);
+        Map<String, File> files = refinementModels(client, "3_0/java/allof-free-form-object-hierarchy", true);
+        for (String field : List.of("attributes", "links")) {
+            assertOnlyRootDeclares(client, files, field, "Document", "LabeledDocument", "UserDocument", "PlainDocument");
+        }
+        Path output = compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
+                + "class ModelUsage {\n"
+                + "  UserData update(UserDocument child, UserData data) {\n"
+                + "    LabeledDocument<UserData> middle = child;\n"
+                + "    Document<UserData> parent = middle;\n"
+                + "    parent.setAttributes(data);\n"
+                + "    return child.getAttributes();\n"
+                + "  }\n"
+                + "}\n");
+        try (URLClassLoader loader = modelLoader(output)) {
+            String pkg = "org.openapitools.client.model.";
+            String json = "{\"attributes\":{\"id\":\"alice\"},\"links\":{}}";
+            for (String name : List.of("UserDocument", "PlainDocument")) {
+                Class<?> child = loader.loadClass(pkg + name);
+                Object value = client.readResponse(json, child);
+                assertThat(JsonParser.parseString(client.write(value))).isEqualTo(JsonParser.parseString(json));
+                Object attributes = loader.loadClass(pkg + "Document").getMethod("getAttributes").invoke(value);
+                if ("UserDocument".equals(name)) {
+                    assertThat(attributes).isExactlyInstanceOf(loader.loadClass(pkg + "UserData"));
+                } else {
+                    assertThat(attributes).isInstanceOf(Map.class);
+                }
+            }
+        }
+    }
+
     @DataProvider
     public Iterator<String> micronautSerializationLibraries() {
         return Arrays.stream(JavaMicronautAbstractCodegen.SERIALIZATION_LIBRARY_TYPE.values()).map(Enum::name).iterator();

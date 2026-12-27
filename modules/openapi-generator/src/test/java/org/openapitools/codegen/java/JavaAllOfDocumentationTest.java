@@ -32,6 +32,9 @@ import org.openapitools.codegen.model.ModelsMap;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,6 +45,10 @@ import static org.openapitools.codegen.CodegenConstants.MODELS;
 /** Check the metadata visible to templates, independently of the generated Java API (#7980). */
 public class JavaAllOfDocumentationTest {
     private static Map<String, CodegenModel> generate(OpenAPI api) {
+        return generate(api, false);
+    }
+
+    private static Map<String, CodegenModel> generate(OpenAPI api, boolean refAsParent) {
         Map<String, CodegenModel> result = new HashMap<>();
         JavaClientCodegen codegen = new JavaClientCodegen() {
             @Override
@@ -51,6 +58,9 @@ public class JavaAllOfDocumentationTest {
                 return models;
             }
         };
+        if (refAsParent) {
+            codegen.openapiNormalizer().put("REF_AS_PARENT_IN_ALLOF", "true");
+        }
         codegen.setOutputDir(TestUtils.newTempFolder().toString());
         DefaultGenerator generator = new DefaultGenerator();
         generator.setGeneratorPropertyDefault(MODELS, "true");
@@ -203,6 +213,47 @@ public class JavaAllOfDocumentationTest {
         assertThat(label.example).isEqualTo("Special");
         assertThat(examples(label)).isEqualTo(Json.mapper().valueToTree(List.of("A", "B")));
         assertThat(property(models.get("Record"), "label").example).isEqualTo("Basic");
+    }
+
+    @Test
+    public void freeFormObjectDocumentationStaysLocalToTheChild() throws IOException {
+        String spec = Files.readString(Path.of("src/test/resources/3_0/java/allof-free-form-object-hierarchy.yaml"));
+        for (String version : List.of("3.0.3", "3.1.0")) {
+            OpenAPI api = TestUtils.parseContent(spec.replace("3.0.3", version));
+            Map<String, CodegenModel> models = generate(api, true);
+            CodegenModel parent = models.get("Document");
+            CodegenModel middle = models.get("LabeledDocument");
+            CodegenModel child = models.get("UserDocument");
+            CodegenModel sibling = models.get("PlainDocument");
+            assertThat(child.parent).as(version).isEqualTo("LabeledDocument");
+            assertThat(property(parent, "attributes").description).isEqualTo("Document attributes");
+            assertThat(property(middle, "attributes").description).isEqualTo("Labeled attributes");
+            assertThat(property(child, "attributes").dataType).isEqualTo("UserData");
+            assertThat(property(sibling, "attributes").dataType).isEqualTo("Object");
+            assertThat(property(parent, "links").description).isEqualTo("Document links");
+            assertThat(property(middle, "links").description).isEqualTo("Labeled links");
+            assertThat(property(sibling, "links").description).isEqualTo("Plain links");
+            for (CodegenModel model : List.of(parent, middle, child, sibling)) {
+                assertThat(model.requiredVars).extracting(p -> p.baseName).containsOnlyOnce("attributes", "links");
+            }
+        }
+    }
+
+    @Test
+    public void freeFormObjectDoesNotAbsorbIncompatibleDeclarations() {
+        OpenAPI api = TestUtils.parseContent("openapi: 3.0.3\ninfo: {title: Test, version: '1'}\npaths: {}\n"
+                + "components:\n  schemas:\n    Parent:\n      type: object\n      properties:\n"
+                + "        constrained: {type: object}\n        mapped: {type: object}\n        scalar: {type: object}\n"
+                + "    Child:\n      allOf:\n        - $ref: '#/components/schemas/Parent'\n"
+                + "        - type: object\n          properties:\n"
+                + "            constrained: {type: object, maxProperties: 1}\n"
+                + "            mapped: {type: object, additionalProperties: {type: string}}\n"
+                + "            scalar: {type: string}\n");
+        CodegenModel child = generate(api, true).get("Child");
+        assertThat(child.parent).isEqualTo("Parent");
+        for (String name : List.of("constrained", "mapped", "scalar")) {
+            assertThat(property(child, name).vendorExtensions).as(name).doesNotContainKey("x-java-inherited-field");
+        }
     }
 
     @DataProvider

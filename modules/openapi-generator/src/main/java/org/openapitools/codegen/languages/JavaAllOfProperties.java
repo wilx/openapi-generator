@@ -47,20 +47,17 @@ final class JavaAllOfProperties {
     private final Set<String> inherited = new HashSet<>();
     private final Set<String> parentRequired = new HashSet<>();
     private final OpenAPI api;
-    private final Map<Schema, Map<String, Schema>> swaggerProperties;
+    private final Map<Schema, Map<String, Schema>> originalProperties;
 
-    JavaAllOfProperties(OpenAPI api, Map<Schema, Map<String, Schema>> swaggerProperties) {
+    JavaAllOfProperties(OpenAPI api, Map<Schema, Map<String, Schema>> originalProperties) {
         this.api = api;
-        this.swaggerProperties = swaggerProperties;
+        this.originalProperties = originalProperties;
     }
 
-    // Swagger 2 conversion supplies type: object even when the source had only docs.
-    // The inline resolver later replaces that ObjectSchema with a ref, losing its original
-    // keyword map. Remember only these declarations, without rewriting the input document.
-    static Map<Schema, Map<String, Schema>> swaggerProperties(OpenAPI api) {
-        if (!isSwagger2(api)) {
-            return Collections.emptyMap();
-        }
+    // The inline resolver can replace even a plain object in an allOf member with
+    // a synthetic reference. Keep its original shape and documentation, including
+    // Swagger 2 declarations for which the converter supplied a synthetic object type.
+    static Map<Schema, Map<String, Schema>> originalProperties(OpenAPI api) {
         Map<Schema, Map<String, Schema>> result = new IdentityHashMap<>();
         for (Schema<?> schema : ModelUtils.getSchemas(api).values()) {
             if (schema == null || schema.getAllOf() == null) {
@@ -69,7 +66,7 @@ final class JavaAllOfProperties {
             for (Schema<?> member : schema.getAllOf()) {
                 if (member.getProperties() != null) {
                     member.getProperties().forEach((name, property) -> {
-                        if (isSyntheticObject(property)) {
+                        if ((isSwagger2(api) && isSyntheticObject(property)) || isPlainObject(property, api)) {
                             result.computeIfAbsent(member, k -> new HashMap<>()).put(name, property);
                         }
                     });
@@ -87,6 +84,17 @@ final class JavaAllOfProperties {
     private static boolean isSyntheticObject(Schema<?> property) {
         return "object".equals(property.getType()) && property.getJsonSchema() != null
                 && !property.getJsonSchema().isEmpty() && DOCUMENTATION.containsAll(property.getJsonSchema().keySet());
+    }
+
+    private static boolean isPlainObject(Schema<?> property, OpenAPI api) {
+        if (!"object".equals(ModelUtils.getType(property)) || !ModelUtils.isFreeFormObject(property, api)
+                || (isSwagger2(api) && property.getJsonSchema() != null && !property.getJsonSchema().containsKey("type"))) {
+            return false;
+        }
+        // A Java Object can also represent a map or an object with validation
+        // constraints. Only ignore documentation and the converter's empty properties.
+        ObjectNode shape = contractShape(property, api);
+        return shape != null && shape.size() == 1 && "object".equals(shape.path("type").asText());
     }
 
     // DefaultCodegen has already combined the property maps by name. Look at the actual
@@ -111,7 +119,8 @@ final class JavaAllOfProperties {
             // In particular, DefaultCodegen reconciles identical inline enums by equality.
             boolean changesRequired = allRequired.contains(name)
                     && (!required.contains(name) || !parentRequired.contains(name));
-            Schema contract = contract(schemas, changesRequired);
+            boolean inheritedObject = inherited.contains(name) && isPlainObject(schemas.get(0), api);
+            Schema contract = contract(schemas, changesRequired, inheritedObject);
             if (contract == null && inherited.contains(name) && refinesObjectItems(schemas.get(0), properties.get(name))) {
                 // Keep the child's concrete item schema and the ancestor's requiredness.
                 // JavaModelInheritance verifies that the referenced type is a POJO.
@@ -176,33 +185,44 @@ final class JavaAllOfProperties {
             parentRequired.addAll(schema.getRequired());
         }
         if (schema.getProperties() != null) {
-            Map<String, Schema> original = swaggerProperties.getOrDefault(schema, Collections.emptyMap());
+            Map<String, Schema> original = originalProperties.getOrDefault(schema, Collections.emptyMap());
             schema.getProperties().forEach((name, property) ->
                     declarations.computeIfAbsent(name, k -> new ArrayList<>()).add(original.getOrDefault(name, property)));
         }
     }
 
-    private Schema contract(List<Schema> schemas, boolean changesRequired) {
-        if (!changesRequired && schemas.stream().noneMatch(s -> s.getTitle() != null || s.getDescription() != null
+    private static ObjectNode contractShape(Schema<?> schema, OpenAPI api) {
+        JsonNode node = (SpecVersion.V31.equals(api.getSpecVersion()) ? Json31.mapper() : Json.mapper())
+                .valueToTree(schema);
+        if (!node.isObject()) {
+            return null;
+        }
+        ObjectNode shape = (ObjectNode) node;
+        // The 3.1 normalizer represents a union with null as nullable, which Json31 omits.
+        if (schema.getNullable() != null) {
+            shape.put("nullable", schema.getNullable());
+        }
+        shape.remove(DOCUMENTATION);
+        if (shape.path("properties").isObject() && shape.get("properties").isEmpty()) {
+            shape.remove("properties");
+        }
+        if (isSwagger2(api) && isSyntheticObject(schema)) {
+            shape.remove("type");
+        }
+        return shape;
+    }
+
+    private Schema contract(List<Schema> schemas, boolean changesRequired, boolean inheritedObject) {
+        if (!changesRequired && !inheritedObject && schemas.stream().noneMatch(s -> s.getTitle() != null || s.getDescription() != null
                 || Boolean.TRUE.equals(s.getExampleSetFlag()) || s.getExamples() != null)) {
             return null;
         }
         Schema contract = null;
         ObjectNode shape = null;
         for (Schema schema : schemas) {
-            JsonNode node = (SpecVersion.V31.equals(api.getSpecVersion()) ? Json31.mapper() : Json.mapper())
-                    .valueToTree(schema);
-            if (!node.isObject()) {
+            ObjectNode current = contractShape(schema, api);
+            if (current == null) {
                 return null;
-            }
-            ObjectNode current = (ObjectNode) node;
-            // The 3.1 normalizer represents a union with null as nullable, which Json31 omits.
-            if (schema.getNullable() != null) {
-                current.put("nullable", schema.getNullable());
-            }
-            current.remove(DOCUMENTATION);
-            if (isSwagger2(api) && isSyntheticObject(schema)) {
-                current.remove("type");
             }
             if (current.isEmpty()) {
                 continue;
@@ -210,6 +230,13 @@ final class JavaAllOfProperties {
             if (shape == null) {
                 shape = current;
                 contract = schema;
+            } else if (inheritedObject && current.size() == 1 && current.has("$ref")
+                    && ModelUtils.hasProperties(ModelUtils.getReferencedSchema(api, schema))) {
+                // Retain the model reference and the requiredness of the inherited
+                // object. JavaModelInheritance checks the generated model before narrowing.
+                contract = schema;
+                shape = current;
+                inheritedObject = false;
             } else if (!shape.equals(current)) {
                 // Repeating the same type alone does not remove a format, enum or validation bounds.
                 if (current.size() != 1 || !current.has("type") || !current.get("type").equals(shape.get("type"))

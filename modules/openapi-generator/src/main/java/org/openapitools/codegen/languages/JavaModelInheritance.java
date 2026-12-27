@@ -55,7 +55,7 @@ final class JavaModelInheritance {
     // Match a model type on its own or inside a container, leaving already bound types alone.
     private static final Pattern TYPE_NAME = Pattern.compile("(?<!\\p{javaJavaIdentifierPart})\\p{javaJavaIdentifierPart}++(?=>|$)");
     private final Map<String, String> wildcards = new HashMap<>();
-    Map<Schema, Map<String, Schema>> swaggerProperties = Collections.emptyMap();
+    Map<Schema, Map<String, Schema>> originalProperties = Collections.emptyMap();
 
     private static final class TypeParameter {
         final CodegenProperty property;
@@ -184,8 +184,6 @@ final class JavaModelInheritance {
                 }
             }
             configureReadOnlyConstructor(model);
-            Map<String, TypeParameter> own = bounds.getOrDefault(model.classname, Collections.emptyMap());
-            Map<String, TypeParameter> inherited = bounds.getOrDefault(model.parent, Collections.emptyMap());
             Set<String> inheritedFields = new HashSet<>();
             for (CodegenProperty property : model.vars) {
                 // These templates need the enum's wire value for Jackson even when
@@ -202,7 +200,7 @@ final class JavaModelInheritance {
             boolean shared = model.vendorExtensions.containsKey("x-java-shared-discriminator");
             List<CodegenProperty> fluentOverrides = inheritedFluentMethods(model, codegen);
             if (!fluentOverrides.isEmpty() || requirements.containsKey(model) || discriminator != null || shared
-                    || !inheritedFields.isEmpty() || !own.isEmpty() || !inherited.isEmpty()
+                    || !inheritedFields.isEmpty() || bounds.containsKey(model.classname) || bounds.containsKey(model.parent)
                     || (!wildcards.isEmpty() && model.allVars.stream().anyMatch(this::referencesGenericModel))) {
                 Map<String, Object> pojo = new HashMap<>();
                 model.vendorExtensions.put("x-java-pojo", pojo);
@@ -213,7 +211,7 @@ final class JavaModelInheritance {
                 if (discriminator != null) {
                     discriminator.configure(pojo, model, codegen, models);
                 }
-                configureModel(model, own, inherited, inheritedFields, fluentOverrides, models, codegen, gson, pojo, discriminator,
+                configureModel(model, bounds, inheritedFields, fluentOverrides, models, codegen, gson, pojo, discriminator,
                         requirements.get(model));
             }
         }
@@ -461,10 +459,11 @@ final class JavaModelInheritance {
         return false;
     }
 
-    private void configureModel(CodegenModel model, Map<String, TypeParameter> own,
-                                Map<String, TypeParameter> inherited, Set<String> inheritedFields,
+    private void configureModel(CodegenModel model, Map<String, Map<String, TypeParameter>> bounds, Set<String> inheritedFields,
                                 List<CodegenProperty> fluentOverrides, Map<String, CodegenModel> models, CodegenConfig codegen, boolean gson,
                                 Map<String, Object> pojo, JavaEnumDiscriminator discriminator, RequiredProperties requirements) {
+        Map<String, TypeParameter> own = bounds.getOrDefault(model.classname, Collections.emptyMap());
+        Map<String, TypeParameter> inherited = bounds.getOrDefault(model.parent, Collections.emptyMap());
         // Scope the substitutions to the POJO template. Docs, validation and other
         // consumers of the schema still need the concrete properties and item names.
         Map<String, String> parameters = new LinkedHashMap<>();
@@ -615,7 +614,7 @@ final class JavaModelInheritance {
                 .map(p -> substitute(p, parameters)).collect(Collectors.toList()));
         boolean jsonb = Boolean.TRUE.equals(codegen.additionalProperties().get("isJsonb"));
         pojo.put("allVars", model.allVars.stream()
-                .map(p -> jsonb ? jsonbProperty(model, p, parameters, models) : substitute(p, parameters)).collect(Collectors.toList()));
+                .map(p -> jsonb ? jsonbProperty(model, p, parameters, bounds) : substitute(p, parameters)).collect(Collectors.toList()));
     }
 
     private static String refinementArgument(CodegenProperty property, CodegenProperty bound, CodegenModel model,
@@ -642,20 +641,17 @@ final class JavaModelInheritance {
     }
 
     private CodegenProperty jsonbProperty(CodegenModel model, CodegenProperty property, Map<String, String> parameters,
-                                          Map<String, CodegenModel> models) {
+                                          Map<String, Map<String, TypeParameter>> bounds) {
         CodegenProperty typed = substitute(property, parameters);
-        // OkHttp's JSON-B deserializer normally reflects on the field. Its generic
-        // type can still be T, List<T> or Set<T> several levels below the declaration.
-        for (CodegenModel parent = model.parentModel; parent != null; parent = parent.parentModel) {
-            if (wildcards.containsKey(parent.classname)) {
-                CodegenProperty field = findProperty(parent.vars, property.baseName);
-                if (field != null && (unconstrained(field) || (field.isArray && narrows(property, field, models)))) {
-                    boolean enumMap = property.isMap && property.isEnum && !property.isEnumRef;
-                    CodegenProperty result = typed.clone();
-                    result.vendorExtensions.put("x-java-refined-type", enumMap ? property.dataType : parameterize(property.datatypeWithEnum));
-                    result.vendorExtensions.put("x-java-refined-enum-map", enumMap);
-                    return result;
-                }
+        // Reflection returns T or List<T> even on a concrete descendant. Use the
+        // schema type for every parameterized field, including siblings that keep Object.
+        for (CodegenModel owner = model; owner != null; owner = owner.parentModel) {
+            if (bounds.getOrDefault(owner.classname, Collections.emptyMap()).containsKey(property.baseName)) {
+                boolean enumMap = property.isMap && property.isEnum && !property.isEnumRef;
+                CodegenProperty result = typed.clone();
+                result.vendorExtensions.put("x-java-refined-type", enumMap ? property.dataType : parameterize(property.datatypeWithEnum));
+                result.vendorExtensions.put("x-java-refined-enum-map", enumMap);
+                return result;
             }
         }
         return typed;
