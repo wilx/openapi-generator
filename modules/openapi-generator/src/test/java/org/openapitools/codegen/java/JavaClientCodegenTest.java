@@ -70,6 +70,8 @@ import org.openapitools.codegen.model.ModelsMap;
 import org.openapitools.codegen.model.OperationMap;
 import org.openapitools.codegen.model.OperationsMap;
 import org.openapitools.codegen.testutils.ConfigAssert;
+import org.openapitools.jackson.nullable.JsonNullable;
+import org.openapitools.jackson.nullable.JsonNullableModule;
 import org.testng.Assert;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -4329,20 +4331,55 @@ public class JavaClientCodegenTest {
                 new AllOfClient("android", "httpclient", Serializer.GSON)).iterator();
     }
 
+    @DataProvider
+    public Iterator<Boolean> openApiNullableModes() {
+        return List.of(false, true).iterator();
+    }
+
+    @DataProvider
+    public Iterator<AllOfClient> nullableClientLibraries() {
+        return withNullableVariants(allOfClientLibraries());
+    }
+
+    @DataProvider
+    public Iterator<AllOfClient> nullableClients() {
+        return withNullableVariants(discriminatorClients());
+    }
+
+    private static Iterator<AllOfClient> withNullableVariants(Iterator<AllOfClient> clients) {
+        List<AllOfClient> variants = new ArrayList<>();
+        clients.forEachRemaining(client -> {
+            variants.add(client);
+            // Android ignores the option. MicroProfile and okhttp force it off.
+            // okhttp-gson is a separate library and does use the option.
+            if (!client.isAndroid() && !MICROPROFILE.equals(client.library) && !OKHTTP.equals(client.library)) {
+                variants.add(new AllOfClient(client.generator, client.library, client.serializer, true));
+            }
+        });
+        return variants.iterator();
+    }
+
     private static final class AllOfClient {
         final String generator;
         final String library;
         final Serializer serializer;
+        final boolean openApiNullable;
 
         AllOfClient(String generator, String library, Serializer serializer) {
+            this(generator, library, serializer, false);
+        }
+
+        AllOfClient(String generator, String library, Serializer serializer, boolean openApiNullable) {
             this.generator = generator;
             this.library = library;
             this.serializer = serializer;
+            this.openApiNullable = openApiNullable;
         }
 
         @Override
         public String toString() {
-            return library == null ? generator : generator + "/" + library;
+            return generator + (library == null ? "" : "/" + library) + "/" + serializer
+                    + " openApiNullable=" + openApiNullable;
         }
 
         boolean hasReadOnlyConstructor() {
@@ -4424,7 +4461,7 @@ public class JavaClientCodegenTest {
                     .addGlobalProperty(MODEL_TESTS, "false")
                     .addGlobalProperty(MODEL_DOCS, "false")
                     .addAdditionalProperty(SUPPORT_URL_QUERY, false)
-                    .addAdditionalProperty(JavaClientCodegen.OPENAPI_NULLABLE, false)
+                    .addAdditionalProperty(JavaClientCodegen.OPENAPI_NULLABLE, openApiNullable)
                     .addAdditionalProperty(BeanValidationFeatures.USE_BEANVALIDATION, false);
             if (library != null) {
                 config.setLibrary(library);
@@ -4442,6 +4479,15 @@ public class JavaClientCodegenTest {
                     // Vert.x also generates an RxJava wrapper with the same API file name.
                     .filter(file -> !"rxjava".equals(file.getParentFile().getName()))
                     .collect(Collectors.toMap(JavaClientCodegenTest::getUniqueName, Function.identity()));
+        }
+
+        boolean wrapsOptionalNullableProperties() {
+            return openApiNullable && JAVA_GENERATOR.equals(generator) && serializer == Serializer.JACKSON;
+        }
+
+        private ObjectMapper objectMapper() {
+            ObjectMapper mapper = new ObjectMapper();
+            return openApiNullable ? mapper.registerModule(new JsonNullableModule()) : mapper;
         }
 
         Object read(String json, Class<?> type) throws Exception {
@@ -4462,7 +4508,7 @@ public class JavaClientCodegenTest {
                     return binding.fromJson(json, type);
                 }
             }
-            ObjectMapper mapper = new ObjectMapper();
+            ObjectMapper mapper = objectMapper();
             if (!hasReadOnlyConstructor() && "EnumBundle".equals(type.getSimpleName())) {
                 // These clients expose the read-only $type through get$Type() without a
                 // Jackson mutator. The round-trip assertion checks the inherited id.
@@ -4504,7 +4550,7 @@ public class JavaClientCodegenTest {
                     return binding.toJson(model);
                 }
             }
-            return new ObjectMapper().writeValueAsString(model);
+            return objectMapper().writeValueAsString(model);
         }
     }
 
@@ -4574,7 +4620,7 @@ public class JavaClientCodegenTest {
                 () -> child.hasNoMethod("targetMember"));
     }
 
-    @Test(dataProvider = "allOfClientLibraries")
+    @Test(dataProvider = "nullableClientLibraries")
     public void testMultilevelReadOnlyConstructor(AllOfClient client) throws Exception {
         Map<String, File> files = client.constructorModels("issue_19537_multilevel");
         try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
@@ -4597,7 +4643,7 @@ public class JavaClientCodegenTest {
                 } else {
                     child = type.getConstructor().newInstance();
                 }
-                new ObjectMapper().readerForUpdating(child).readValue("{\"detail\":\"edited\",\"timestamp\":123,\"sequence\":7}");
+                client.objectMapper().readerForUpdating(child).readValue("{\"detail\":\"edited\",\"timestamp\":123,\"sequence\":7}");
             }
             assertThat(type.getMethod("getTimestamp").invoke(child)).isEqualTo(123L);
             assertThat(type.getMethod("getSequence").invoke(child)).isEqualTo(7);
@@ -4607,12 +4653,6 @@ public class JavaClientCodegenTest {
         assertOnlyRootDeclares(client, files, "sequence", "Change", "FieldChange");
         if (!client.usesConstructorDelegation()) {
             return;
-        }
-        if (NATIVE.equals(client.library)) {
-            // Also check nullable wrapping without adding JsonNullable to the compiler classpath.
-            files = client.generate("issue_19537_multilevel", config -> config
-                    .addAdditionalProperty(JavaClientCodegen.USE_JAKARTA_EE, true)
-                    .addAdditionalProperty(JavaClientCodegen.OPENAPI_NULLABLE, true));
         }
         var change = JavaFileAssert.assertThat(files.get("Change.java"))
                 .assertConstructor("Integer", "String", "String", "Long")
@@ -4627,11 +4667,12 @@ public class JavaClientCodegenTest {
                 .bodyContainsLines("super(sequence, kind, null, timestamp);");
         if (NATIVE.equals(client.library)) {
             fieldChange.assertMethod("actor", "String");
-            constructor.bodyContainsLines("this.detail = detail == null ? JsonNullable.<String>undefined() : JsonNullable.of(detail);");
         } else {
             change.bodyContainsLines("this.category = this.getClass().getSimpleName();");
-            constructor.bodyContainsLines("this.detail = detail;");
         }
+        constructor.bodyContainsLines(NATIVE.equals(client.library) && client.openApiNullable
+                ? "this.detail = detail == null ? JsonNullable.<String>undefined() : JsonNullable.of(detail);"
+                : "this.detail = detail;");
     }
 
     @Test(dataProvider = "allOfClientLibraries")
@@ -4830,7 +4871,7 @@ public class JavaClientCodegenTest {
                 + "}");
     }
 
-    @Test(dataProvider = "discriminatorClients")
+    @Test(dataProvider = "nullableClients")
     public void testInheritedFluentMethods_issue1904(AllOfClient client) throws Exception {
         Map<String, File> files = client.documentedModels("3_0/java/issue_1904");
         String update = client.hasFluentMethods()
@@ -4854,6 +4895,11 @@ public class JavaClientCodegenTest {
             assertThat(baz.getSuperclass()).isEqualTo(bar);
             assertThat(bar.getSuperclass()).isEqualTo(foo);
             Object value = baz.getConstructor().newInstance();
+            assertThat(foo.getDeclaredField("note").getType())
+                    .isEqualTo(client.wrapsOptionalNullableProperties() ? JsonNullable.class : String.class);
+            if (client.wrapsOptionalNullableProperties()) {
+                assertThat(client.write(value)).doesNotContain("\"note\"");
+            }
             assertThat(loader.loadClass("ModelUsage").getMethod("update", baz).invoke(null, value)).isSameAs(value);
             // Android already declares setId on Foo. Neither child should introduce a writer.
             for (Class<?> child : List.of(bar, baz)) {
@@ -4862,8 +4908,15 @@ public class JavaClientCodegenTest {
             if (client.hasFluentMethods() && foo.getMethod("note", String.class).isAnnotationPresent(Deprecated.class)) {
                 assertThat(baz.getMethod("note", String.class).isAnnotationPresent(Deprecated.class)).isTrue();
             }
-            Object restored = client.read(client.write(value), baz);
+            String json = client.write(value);
+            Object restored = client.read(json, baz);
+            if (client.wrapsOptionalNullableProperties()) {
+                // The inherited fluent call note(null) must change undefined to explicit null.
+                assertThat(json).containsOnlyOnce("\"note\":null");
+                assertThat(client.write(restored)).containsOnlyOnce("\"note\":null");
+            }
             for (Object instance : List.of(value, restored)) {
+                assertThat(foo.getMethod("getNote").invoke(instance)).isNull();
                 assertThat(foo.getMethod("getA").invoke(instance)).isEqualTo("a");
                 assertThat(foo.getMethod("getState").invoke(instance).toString()).isEqualTo("OPEN");
                 assertThat(bar.getMethod("getB").invoke(instance)).isEqualTo("b");
@@ -4922,7 +4975,7 @@ public class JavaClientCodegenTest {
         }
     }
 
-    @Test(dataProvider = "discriminatorClients")
+    @Test(dataProvider = "nullableClients")
     public void testFlattenedDocumentationInAllOf_issue7980(AllOfClient client) throws Exception {
         Map<String, File> files = client.documentedModels("3_0/java/allof-documentation");
         try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
@@ -4930,6 +4983,8 @@ public class JavaClientCodegenTest {
                 Class<?> record = loader.loadClass("org.openapitools.client.model." + name);
                 assertThat(record.getSuperclass()).isEqualTo(Object.class);
                 assertThat(record.getDeclaredField("number").getType()).isEqualTo(Long.class);
+                assertThat(record.getDeclaredField("name").getType())
+                        .isEqualTo(client.wrapsOptionalNullableProperties() ? JsonNullable.class : String.class);
                 assertThat(record.getMethod("getName").getReturnType()).isEqualTo(String.class);
                 assertThat(record.getMethod("getDetails").getReturnType().getSimpleName()).isEqualTo("Details");
                 assertThat(record.getMethod("getTags").getGenericReturnType().getTypeName())
@@ -4962,7 +5017,7 @@ public class JavaClientCodegenTest {
         }
     }
 
-    @Test(dataProvider = "discriminatorClients")
+    @Test(dataProvider = "nullableClients")
     public void testInheritedDocumentationInAllOf_issue7980(AllOfClient client) throws Exception {
         Map<String, File> files = client.documentedModels("3_1/java/allof-documentation");
         assertOnlyRootDeclares(client, files, "id", "Entity", "Record", "DetailedRecord");
@@ -5020,7 +5075,7 @@ public class JavaClientCodegenTest {
         assertThat(order.value()).as("property order of %s", model).containsExactly(properties);
     }
 
-    @Test(dataProvider = "discriminatorClients")
+    @Test(dataProvider = "nullableClients")
     public void testRequiredInheritedProperties_issue13158(AllOfClient client) throws Exception {
         Map<String, File> files = client.documentedModels("3_0/java/issue_13158");
         assertOnlyRootDeclares(client, files, "param", "BaseValue", "RequiredValue", "RepeatedValue",
@@ -5045,7 +5100,7 @@ public class JavaClientCodegenTest {
                 Class<?> child = loader.loadClass(pkg + name);
                 assertThat(child.getSuperclass()).isEqualTo(parent);
                 if (JAVA_GENERATOR.equals(client.generator) && client.serializer == Serializer.JACKSON) {
-                    ObjectMapper mapper = new ObjectMapper();
+                    ObjectMapper mapper = client.objectMapper();
                     assertThat(mapper.getDeserializationConfig().introspect(mapper.constructType(child)).findProperties())
                             .filteredOn(p -> "param".equals(p.getName())).singleElement()
                             .satisfies(p -> assertThat(p.isRequired()).isTrue());
@@ -5065,7 +5120,7 @@ public class JavaClientCodegenTest {
                 String json = client.write(value);
                 assertThat(json).containsOnlyOnce("\"param\"");
                 Object restored = client.isMicronaut()
-                        ? new ObjectMapper().readerForUpdating(child.getConstructor(String.class).newInstance("old")).readValue(json)
+                        ? client.objectMapper().readerForUpdating(child.getConstructor(String.class).newInstance("old")).readValue(json)
                         : client.readResponse(json, child);
                 assertThat(field.get(restored)).isEqualTo("updated");
                 if (client.validatesRequiredFields()) {
@@ -5121,21 +5176,26 @@ public class JavaClientCodegenTest {
         }
     }
 
-    @Test
-    public void testRequiredAccessorAnnotations_issue13158() throws IOException {
-        AllOfClient client = new AllOfClient(JAVA_GENERATOR, NATIVE, Serializer.JACKSON);
+    @Test(dataProvider = "openApiNullableModes")
+    public void testRequiredAccessorAnnotations_issue13158(boolean openApiNullable) throws IOException {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, NATIVE, Serializer.JACKSON, openApiNullable);
         Map<String, File> files = client.generate("issue_13158", config -> config
-                .addAdditionalProperty(BeanValidationFeatures.USE_BEANVALIDATION, true)
-                .addAdditionalProperty(JavaClientCodegen.OPENAPI_NULLABLE, true));
+                .addAdditionalProperty(BeanValidationFeatures.USE_BEANVALIDATION, true));
         for (String name : List.of("RequiredValue", "RepeatedValue", "DocumentedValue", "IntermediateValue")) {
             JavaFileAssert.assertThat(files.get(name + ".java")).assertMethod("getParam").hasAnnotation("NotNull");
             assertThat(readGenerated(files, name + ".java")).contains("@JsonProperty(value = JSON_PROPERTY_PARAM, required = true)");
         }
         assertThat(readGenerated(files, "OptionalValue.java")).doesNotContain("@NotNull");
         assertThat(readGenerated(files, "BaseValue.java")).contains("@Size(min=2)").doesNotContain("@NotNull");
-        assertThat(readGenerated(files, "Attributes.java")).contains("JsonNullable<String> note");
+        assertThat(readGenerated(files, "Attributes.java"))
+                .contains(openApiNullable ? "JsonNullable<String> note" : "private String note;");
         String attributes = readGenerated(files, "RequiredAttributes.java");
-        assertThat(attributes).doesNotContain("private JsonNullable", "private String note", "@JsonProperty(value = JSON_PROPERTY_NOTE");
+        assertThat(attributes).doesNotContain("private JsonNullable", "private String note");
+        if (openApiNullable) {
+            assertThat(attributes).doesNotContain("@JsonProperty(value = JSON_PROPERTY_NOTE");
+        } else {
+            assertThat(attributes).contains("@JsonProperty(value = JSON_PROPERTY_NOTE, required = false)");
+        }
         JavaFileAssert.assertThat(files.get("RequiredAttributes.java")).assertMethod("getSecret").hasAnnotation("NotNull");
         for (String name : List.of("RequiredAttributes", "FlatValue")) {
             assertThat(StaticJavaParser.parse(files.get(name + ".java")).getType(0).getMethodsByName("getNote"))
@@ -5154,12 +5214,11 @@ public class JavaClientCodegenTest {
         }
     }
 
-    @Test
-    public void testRequiredNullableBuilder_issue13158() throws IOException {
-        AllOfClient client = new AllOfClient(JAVA_GENERATOR, WEBCLIENT, Serializer.JACKSON);
+    @Test(dataProvider = "openApiNullableModes")
+    public void testRequiredNullableBuilder_issue13158(boolean openApiNullable) throws IOException {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, WEBCLIENT, Serializer.JACKSON, openApiNullable);
         Map<String, File> files = client.generate("issue_13158", config -> config
-                .addAdditionalProperty(AbstractJavaCodegen.GENERATE_BUILDERS, true)
-                .addAdditionalProperty(JavaClientCodegen.OPENAPI_NULLABLE, true));
+                .addAdditionalProperty(AbstractJavaCodegen.GENERATE_BUILDERS, true));
         assertThat(readGenerated(files, "RequiredAttributes.java"))
                 .contains("super.note(note);")
                 .doesNotContain("this.instance.note =");
@@ -5198,7 +5257,7 @@ public class JavaClientCodegenTest {
             }
         });
         try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
-            Assertions.assertAll(client + " " + client.serializer,
+            Assertions.assertAll(client.toString(),
                     () -> assertDiscriminatorSubsets(loader, client),
                     () -> assertNarrowedDiscriminator(loader, client, "HtmlComment", "HTML_COMMENT", "TEXTFIELD"),
                     () -> assertNarrowedDiscriminator(loader, client, "Textfield", "TEXTFIELD", "HTML_COMMENT"));
@@ -5477,21 +5536,21 @@ public class JavaClientCodegenTest {
         assertThat(readGenerated(files, "Detail.java")).doesNotContain("extends Constrained<");
     }
 
-    @Test
-    public void testUnconstrainedValueJsonNullable() throws IOException {
-        AllOfClient client = new AllOfClient(JAVA_GENERATOR, NATIVE, Serializer.JACKSON);
+    @Test(dataProvider = "openApiNullableModes")
+    public void testUnconstrainedValueJsonNullable(boolean openApiNullable) throws IOException {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, NATIVE, Serializer.JACKSON, openApiNullable);
         Map<String, File> files = client.generate("allof-unconstrained-value", config -> config
-                .addAdditionalProperty(JavaClientCodegen.OPENAPI_NULLABLE, true)
                 .addAdditionalProperty(SUPPORT_URL_QUERY, true));
         assertThat(readGenerated(files, "ValueHolder.java"))
-                .contains("JsonNullable<TValue> value = JsonNullable.<TValue>undefined()", "TValue getValue()", "void setValue(");
+                .contains(openApiNullable ? "JsonNullable<TValue> value = JsonNullable.<TValue>undefined()" : "private TValue value",
+                        "TValue getValue()", "void setValue(");
         assertThat(readGenerated(files, "UserListValue.java"))
                 .contains("extends LabeledValue<List<User>>", "addValueItem(User valueItem)")
                 .doesNotContain("private List<User> value", "private JsonNullable");
         assertThat(readGenerated(files, "StateSetValue.java")).contains("for (ValueEnum _item : getValue())");
     }
 
-    @Test(dataProvider = "discriminatorClients")
+    @Test(dataProvider = "nullableClients")
     public void testUnconstrainedValueDeclaredOnce(AllOfClient client) throws IOException {
         assertOnlyRootDeclares(client, unconstrainedValueModels(client), "value", "ValueHolder", "LabeledValue",
                 "UserValue", "UserListValue", "UserSetValue", "UserMapValue", "WordsValue", "FlagValue", "CountValue", "DecimalValue", "TextValue",
@@ -5499,7 +5558,7 @@ public class JavaClientCodegenTest {
                 "Album", "PhotoAlbum");
     }
 
-    @Test(dataProvider = "discriminatorClients")
+    @Test(dataProvider = "nullableClients")
     public void testUnconstrainedValueTypeSafety(AllOfClient client) throws IOException {
         Path output = compileAllOfModels(unconstrainedValueModels(client), client,
                 "import org.openapitools.client.model.*;\n"
@@ -5539,7 +5598,7 @@ public class JavaClientCodegenTest {
                 "void set(StateValue child) { child.setValue(\"done\"); }", "ValueEnum");
     }
 
-    @Test(dataProvider = "discriminatorClients")
+    @Test(dataProvider = "nullableClients")
     public void testUnconstrainedReadOnlyValues(AllOfClient client) throws Exception {
         Map<String, File> files = unconstrainedValueModels(client, "3_1/java/allof-unconstrained-readonly");
         for (String field : List.of("added", "removed")) {
@@ -5594,7 +5653,7 @@ public class JavaClientCodegenTest {
         }
     }
 
-    @Test(dataProvider = "discriminatorClients")
+    @Test(dataProvider = "nullableClients")
     public void testUnconstrainedValueParentAccess(AllOfClient client) throws Exception {
         Path output = compileAllOfModels(unconstrainedValueModels(client), client, null);
         try (URLClassLoader loader = modelLoader(output)) {
@@ -5606,7 +5665,7 @@ public class JavaClientCodegenTest {
                     "WordsValue", List.of("hello"), "FlagValue", true, "CountValue", 4294967296L, "TextValue", "hello");
             // Exercise the erased parent setter independently of the generic API and JSON binding.
             Method setter = parent.getMethod("setValue", Object.class);
-            Assertions.assertAll(client + " " + client.serializer, values.entrySet().stream().map(entry -> () -> {
+            Assertions.assertAll(client.toString(), values.entrySet().stream().map(entry -> () -> {
                 Class<?> child = loader.loadClass(pkg + entry.getKey());
                 Object model = child.getConstructor().newInstance();
                 if (entry.getValue() instanceof Collection || entry.getValue() instanceof Map) {
@@ -5637,7 +5696,7 @@ public class JavaClientCodegenTest {
         }
     }
 
-    @Test(dataProvider = "discriminatorClients")
+    @Test(dataProvider = "nullableClients")
     public void testUnconstrainedValueJsonRoundTrip(AllOfClient client) throws Exception {
         Path output = compileAllOfModels(unconstrainedValueModels(client), client, null);
         try (URLClassLoader loader = modelLoader(output)) {
@@ -5645,7 +5704,7 @@ public class JavaClientCodegenTest {
             Class<?> user = loader.loadClass("org.openapitools.client.model.User");
             String alice = "{\"login\":\"alice\"}";
             String pkg = parent.getPackageName() + ".";
-            Assertions.assertAll(client + " " + client.serializer,
+            Assertions.assertAll(client.toString(),
                     () -> assertValueRoundTrip(client, parent, "StateValue", "\"in-progress\"",
                             loader.loadClass(pkg + "StateValue$ValueEnum"), null),
                     () -> assertValueRoundTrip(client, parent, "CodeValue", "42",
@@ -5881,10 +5940,9 @@ public class JavaClientCodegenTest {
                 + "}\n");
     }
 
-    @Test(dataProvider = "allOfClientLibraries")
+    @Test(dataProvider = "nullableClientLibraries")
     public void testNarrowedCollectionReferences(AllOfClient client) throws IOException {
         Map<String, File> files = client.generate("allof-narrowed-collection-hierarchy", config -> config
-                .addAdditionalProperty(JavaClientCodegen.OPENAPI_NULLABLE, true)
                 .addGlobalProperty(APIS, "").addGlobalProperty(API_TESTS, "false").addGlobalProperty(API_DOCS, "false"));
         String api = readGenerated(files, "DefaultApi.java");
         if (NATIVE.equals(client.library) || OKHTTP_GSON.equals(client.library)) {
@@ -5899,12 +5957,12 @@ public class JavaClientCodegenTest {
             }
         }
         assertThat(readGenerated(files, "Shelf.java")).contains("List<Box<?, ?>> getBoxes()");
-        if (NATIVE.equals(client.library)) {
+        if (NATIVE.equals(client.library) && client.openApiNullable) {
             assertThat(readGenerated(files, "Box.java")).contains("equalsNullable(JsonNullable<?> a, JsonNullable<?> b)");
         }
     }
 
-    @Test(dataProvider = "allOfClientLibraries")
+    @Test(dataProvider = "nullableClientLibraries")
     public void testNarrowedCollectionHierarchy(AllOfClient client) throws Exception {
         Map<String, File> files = client.models("allof-narrowed-collection-hierarchy");
         String addValues = client.hasFluentMethods()
@@ -5949,6 +6007,16 @@ public class JavaClientCodegenTest {
             Object item = ((List<?>) type.getMethod("getValues").invoke(value)).get(0);
             Assert.assertEquals(item.getClass(), loader.loadClass("org.openapitools.client.model.BlueItem"));
             assertThat(serialized).containsOnlyOnce("\"values\"").contains("\"shade\":\"navy\"");
+
+            // The set is optional and nullable. Its wire value and narrowed element type
+            // must survive both storage modes, including access through the generic parent.
+            Class<?> unique = loader.loadClass("org.openapitools.client.model.UniqueBox");
+            String entries = "{\"kind\":\"UniqueBox\",\"entries\":[{\"kind\":\"BlueItem\",\"shade\":\"blue\"}]}";
+            String wire = client.write(client.read(entries, unique));
+            assertThat(wire).containsOnlyOnce("\"entries\"").contains("\"shade\":\"blue\"");
+            Object restored = client.read(wire, unique);
+            Set<?> items = (Set<?>) unique.getSuperclass().getMethod("getEntries").invoke(restored);
+            assertThat(items).singleElement().isExactlyInstanceOf(item.getClass());
         }
     }
 
