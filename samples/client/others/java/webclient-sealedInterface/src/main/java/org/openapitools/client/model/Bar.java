@@ -32,7 +32,6 @@ import com.fasterxml.jackson.annotation.JsonTypeName;
  * Bar
  */
 @JsonPropertyOrder({
-  Bar.JSON_PROPERTY_ID,
   Bar.JSON_PROPERTY_BAR_PROP_A,
   Bar.JSON_PROPERTY_FOO_PROP_B,
   Bar.JSON_PROPERTY_FOO
@@ -45,10 +44,6 @@ import com.fasterxml.jackson.annotation.JsonTypeName;
 @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, include = JsonTypeInfo.As.PROPERTY, property = "@type", visible = true)
 
 public final class Bar extends Entity implements BarRefOrValue {
-  public static final String JSON_PROPERTY_ID = "id";
-  @javax.annotation.Nonnull
-  private String id;
-
   public static final String JSON_PROPERTY_BAR_PROP_A = "barPropA";
   @javax.annotation.Nullable
   private String barPropA;
@@ -63,31 +58,6 @@ public final class Bar extends Entity implements BarRefOrValue {
 
   public Bar() {
 
-  }
-
-  public Bar id(@javax.annotation.Nonnull String id) {
-    
-    this.id = id;
-    return this;
-  }
-
-  /**
-   * Get id
-   * @return id
-   */
-  @javax.annotation.Nonnull
-  @JsonProperty(value = JSON_PROPERTY_ID, required = true)
-  @JsonInclude(value = JsonInclude.Include.ALWAYS)
-
-  public String getId() {
-    return id;
-  }
-
-
-  @JsonProperty(value = JSON_PROPERTY_ID, required = true)
-  @JsonInclude(value = JsonInclude.Include.ALWAYS)
-  public void setId(@javax.annotation.Nonnull String id) {
-    this.id = id;
   }
 
   public Bar barPropA(@javax.annotation.Nullable String barPropA) {
@@ -165,6 +135,26 @@ public final class Bar extends Entity implements BarRefOrValue {
     this.foo = foo;
   }
 
+  @Override
+  @javax.annotation.Nonnull
+  @JsonProperty(value = JSON_PROPERTY_ID, required = true)
+  @JsonInclude(value = JsonInclude.Include.ALWAYS)
+  public String getId() {
+    return super.getId();
+  }
+
+  @Override
+  @JsonProperty(value = JSON_PROPERTY_ID, required = true)
+  public void setId(@javax.annotation.Nonnull String id) {
+    super.setId(id);
+  }
+
+  @Override
+  public Bar id(@javax.annotation.Nonnull String id) {
+    super.id(id);
+    return this;
+  }
+
 
   @Override
   public boolean equals(Object o) {
@@ -175,8 +165,7 @@ public final class Bar extends Entity implements BarRefOrValue {
       return false;
     }
     Bar bar = (Bar) o;
-    return Objects.equals(this.id, bar.id) &&
-        Objects.equals(this.barPropA, bar.barPropA) &&
+    return Objects.equals(this.barPropA, bar.barPropA) &&
         Objects.equals(this.fooPropB, bar.fooPropB) &&
         Objects.equals(this.foo, bar.foo) &&
         super.equals(o);
@@ -184,7 +173,7 @@ public final class Bar extends Entity implements BarRefOrValue {
 
   @Override
   public int hashCode() {
-    return Objects.hash(id, barPropA, fooPropB, foo, super.hashCode());
+    return Objects.hash(barPropA, fooPropB, foo, super.hashCode());
   }
 
   @Override
@@ -192,7 +181,6 @@ public final class Bar extends Entity implements BarRefOrValue {
     StringBuilder sb = new StringBuilder();
     sb.append("class Bar {\n");
     sb.append("    ").append(toIndentedString(super.toString())).append("\n");
-    sb.append("    id: ").append(toIndentedString(id)).append("\n");
     sb.append("    barPropA: ").append(toIndentedString(barPropA)).append("\n");
     sb.append("    fooPropB: ").append(toIndentedString(fooPropB)).append("\n");
     sb.append("    foo: ").append(toIndentedString(foo)).append("\n");

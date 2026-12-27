@@ -36,8 +36,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Resolve documentation separately from the schema used to generate a Java property. */
-final class JavaAllOfDocumentation {
+/** Resolve the storage contract, requiredness and documentation of Java allOf properties. */
+final class JavaAllOfProperties {
     private static final Set<String> DOCUMENTATION = Set.of("title", "description", "example", "examples");
 
     private static final String INHERITED_FIELD = "x-java-inherited-field";
@@ -49,7 +49,7 @@ final class JavaAllOfDocumentation {
     private final OpenAPI api;
     private final Map<Schema, Map<String, Schema>> swaggerProperties;
 
-    JavaAllOfDocumentation(OpenAPI api, Map<Schema, Map<String, Schema>> swaggerProperties) {
+    JavaAllOfProperties(OpenAPI api, Map<Schema, Map<String, Schema>> swaggerProperties) {
         this.api = api;
         this.swaggerProperties = swaggerProperties;
     }
@@ -100,12 +100,18 @@ final class JavaAllOfDocumentation {
         collect(ModelUtils.getSchema(api, model.parentSchema), true);
         inherited.addAll(declarations.keySet());
         collect(schema, false);
+        // DefaultCodegen collects the union in allRequired, including members without
+        // properties. A local redeclaration would otherwise replace the required ancestor
+        // in allVars with an optional property from vars.
         declarations.forEach((name, schemas) -> {
-            if (schemas.size() < 2 || !allProperties.containsKey(name)
-                    || (inherited.contains(name) && required.contains(name) && !parentRequired.contains(name))) {
+            if (schemas.size() < 2 || !allProperties.containsKey(name)) {
                 return;
             }
-            Schema contract = contract(schemas);
+            // Leave identical declarations alone when both already require the property.
+            // In particular, DefaultCodegen reconciles identical inline enums by equality.
+            boolean changesRequired = allRequired.contains(name)
+                    && (!required.contains(name) || !parentRequired.contains(name));
+            Schema contract = contract(schemas, changesRequired);
             if (contract == null) {
                 return;
             }
@@ -159,8 +165,8 @@ final class JavaAllOfDocumentation {
         }
     }
 
-    private Schema contract(List<Schema> schemas) {
-        if (schemas.stream().noneMatch(s -> s.getTitle() != null || s.getDescription() != null
+    private Schema contract(List<Schema> schemas, boolean changesRequired) {
+        if (!changesRequired && schemas.stream().noneMatch(s -> s.getTitle() != null || s.getDescription() != null
                 || Boolean.TRUE.equals(s.getExampleSetFlag()) || s.getExamples() != null)) {
             return null;
         }

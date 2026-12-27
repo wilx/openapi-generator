@@ -4449,6 +4449,22 @@ public class JavaClientCodegenTest {
             return mapper.readValue(json, type);
         }
 
+        boolean validatesRequiredFields() {
+            return hasGeneratedGsonMethods() || (OKHTTP.equals(library) && serializer == Serializer.JSONB);
+        }
+
+        Object readResponse(String json, Class<?> type) throws Exception {
+            if (hasGeneratedGsonMethods()) {
+                // The model-only JSON stub has no registered factories. Install the same
+                // generated validator that the HTTP client's JSON helper registers.
+                Class<?> factory = type.getClassLoader().loadClass(type.getName() + "$CustomTypeAdapterFactory");
+                return new com.google.gson.GsonBuilder()
+                        .registerTypeAdapterFactory((com.google.gson.TypeAdapterFactory) factory.getConstructor().newInstance())
+                        .create().fromJson(json, type);
+            }
+            return read(json, type);
+        }
+
         Object readSubtype(String json, Class<?> parent, Class<?> child) throws Exception {
             // Some clients bind concrete models without discriminator dispatch.
             return read(json, usesDiscriminator() ? parent : child);
@@ -4812,7 +4828,7 @@ public class JavaClientCodegenTest {
                 + (client.hasFluentMethods() ? "    value = value.param(\"second\");\n" : "    value.setParam(\"second\");\n")
                 + "    return parent.getParam();\n"
                 + "  }\n"
-                + "  public static Attributes.StateEnum state(RequiredAttributes value) { return value.getState(); }\n"
+                + "  public static void state(RequiredAttributes value, Attributes.StateEnum state) { value.setState(state); }\n"
                 + "}");
         try (URLClassLoader loader = modelLoader(output)) {
             String pkg = "org.openapitools.client.model.";
@@ -4822,6 +4838,12 @@ public class JavaClientCodegenTest {
             for (String name : List.of("RequiredValue", "RepeatedValue", "DocumentedValue")) {
                 Class<?> child = loader.loadClass(pkg + name);
                 assertThat(child.getSuperclass()).isEqualTo(parent);
+                if (JAVA_GENERATOR.equals(client.generator) && client.serializer == Serializer.JACKSON) {
+                    ObjectMapper mapper = new ObjectMapper();
+                    assertThat(mapper.getDeserializationConfig().introspect(mapper.constructType(child)).findProperties())
+                            .filteredOn(p -> "param".equals(p.getName())).singleElement()
+                            .satisfies(p -> assertThat(p.isRequired()).isTrue());
+                }
                 Object value;
                 if (client.isMicronaut()) {
                     value = child.getConstructor(String.class).newInstance("initial");
@@ -4838,10 +4860,13 @@ public class JavaClientCodegenTest {
                 assertThat(json).containsOnlyOnce("\"param\"");
                 Object restored = client.isMicronaut()
                         ? new ObjectMapper().readerForUpdating(child.getConstructor(String.class).newInstance("old")).readValue(json)
-                        : client.read(json, child);
+                        : client.readResponse(json, child);
                 assertThat(field.get(restored)).isEqualTo("updated");
-                if (client.hasGeneratedGsonMethods() || (OKHTTP.equals(client.library) && client.serializer == Serializer.JSONB)) {
-                    assertThatThrownBy(() -> client.read("{}", child)).hasStackTraceContaining("param");
+                if (client.validatesRequiredFields()) {
+                    assertThatThrownBy(() -> client.readResponse("{}", child)).hasStackTraceContaining("param");
+                    if (client.hasGeneratedGsonMethods()) {
+                        assertThatThrownBy(() -> client.readResponse("{\"param\":null}", child)).hasStackTraceContaining("param");
+                    }
                 }
             }
             Class<?> flat = loader.loadClass(pkg + "FlatValue");
@@ -4849,20 +4874,30 @@ public class JavaClientCodegenTest {
             assertThat(flat.getDeclaredField("param").getType()).isEqualTo(String.class);
             Class<?> ranked = loader.loadClass(pkg + "RankedValue");
             assertThat(ranked.getSuperclass().getSimpleName()).isEqualTo("IntermediateValue");
-            assertThat(ranked.getMethods()).extracting(Method::getName).doesNotContain("setRank");
-            if (client.hasReadOnlyConstructor()) {
-                Object value = ranked.getConstructor(Integer.class).newInstance(17);
-                assertThat(ranked.getMethod("getRank").invoke(value)).isEqualTo(17);
+            // Android already exposes a setter for every field, including read-only fields.
+            assertThat(ranked.getDeclaredMethods()).extracting(Method::getName).doesNotContain("setRank");
+            if (!client.isAndroid()) {
+                assertThat(ranked.getMethods()).extracting(Method::getName).doesNotContain("setRank");
             }
-            if (client.hasGeneratedGsonMethods() || (OKHTTP.equals(client.library) && client.serializer == Serializer.JSONB)) {
+            if (client.hasReadOnlyConstructor() || client.isMicronaut()) {
+                Object value = client.isMicronaut()
+                        ? ranked.getConstructor(String.class, Integer.class).newInstance("provided", 17)
+                        : ranked.getConstructor(Integer.class).newInstance(17);
+                assertThat(ranked.getMethod("getRank").invoke(value)).isEqualTo(17);
+                if (client.isMicronaut()) {
+                    assertThat(parent.getMethod("getParam").invoke(value)).isEqualTo("provided");
+                }
+            }
+            if (client.validatesRequiredFields()) {
                 Class<?> attributes = loader.loadClass(pkg + "RequiredAttributes");
                 // A response may omit the write-only secret. A nullable property still needs a key.
-                client.read("{\"note\":null,\"sequence\":2,\"state\":\"open\"}", attributes);
-                assertThatThrownBy(() -> client.read("{\"sequence\":2,\"state\":\"open\"}", attributes))
+                client.readResponse("{\"note\":null,\"sequence\":2,\"state\":\"open\"}", attributes);
+                assertThatThrownBy(() -> client.readResponse("{\"sequence\":2,\"state\":\"open\"}", attributes))
                         .hasStackTraceContaining("note");
-                assertThatThrownBy(() -> client.read("{\"param\":\"ok\"}", ranked)).hasStackTraceContaining("rank");
-                assertThatThrownBy(() -> client.read("{}", flat)).hasStackTraceContaining("param");
-                client.read("{}", loader.loadClass(pkg + "OptionalValue"));
+                assertThatThrownBy(() -> client.readResponse("{\"param\":\"ok\"}", ranked)).hasStackTraceContaining("rank");
+                assertThatThrownBy(() -> client.readResponse("{\"note\":null}", flat)).hasStackTraceContaining("param");
+                client.readResponse("{\"param\":\"ok\",\"note\":null}", flat);
+                client.readResponse("{}", loader.loadClass(pkg + "OptionalValue"));
             }
         }
     }
@@ -4894,11 +4929,34 @@ public class JavaClientCodegenTest {
         assertThat(readGenerated(files, "BaseValue.java")).contains("@Size(min=2)").doesNotContain("@NotNull");
         assertThat(readGenerated(files, "Attributes.java")).contains("JsonNullable<String> note");
         String attributes = readGenerated(files, "RequiredAttributes.java");
-        assertThat(attributes).doesNotContain("private JsonNullable", "private String note");
+        assertThat(attributes).doesNotContain("private JsonNullable", "private String note", "@JsonProperty(value = JSON_PROPERTY_NOTE");
         JavaFileAssert.assertThat(files.get("RequiredAttributes.java")).assertMethod("getSecret").hasAnnotation("NotNull");
-        for (MethodDeclaration method : StaticJavaParser.parse(files.get("RequiredAttributes.java")).getType(0).getMethodsByName("getNote")) {
-            assertThat(method.getAnnotationByName("NotNull")).isEmpty();
+        for (String name : List.of("RequiredAttributes", "FlatValue")) {
+            assertThat(StaticJavaParser.parse(files.get(name + ".java")).getType(0).getMethodsByName("getNote"))
+                    .singleElement().satisfies(method -> assertThat(method.getAnnotationByName("NotNull")).isEmpty());
         }
+    }
+
+    @Test
+    public void testRequiredEnumGetterWithXml_issue13158() throws IOException {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, MICROPROFILE, Serializer.JACKSON);
+        Map<String, File> files = client.generate("issue_13158", config -> config
+                .addAdditionalProperty(SERIALIZATION_LIBRARY, "jackson")
+                .addAdditionalProperty(CodegenConstants.WITH_XML, true));
+        for (String name : List.of("Attributes", "RequiredAttributes")) {
+            assertThat(readGenerated(files, name + ".java")).contains("public String getState()", "void setState(StateEnum state)");
+        }
+    }
+
+    @Test
+    public void testRequiredNullableBuilder_issue13158() throws IOException {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, WEBCLIENT, Serializer.JACKSON);
+        Map<String, File> files = client.generate("issue_13158", config -> config
+                .addAdditionalProperty(AbstractJavaCodegen.GENERATE_BUILDERS, true)
+                .addAdditionalProperty(JavaClientCodegen.OPENAPI_NULLABLE, true));
+        assertThat(readGenerated(files, "RequiredAttributes.java"))
+                .contains("super.note(note);")
+                .doesNotContain("this.instance.note =");
     }
 
     @Test

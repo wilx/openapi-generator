@@ -171,8 +171,8 @@ public class ChildWithNullable extends ParentWithNullable {
       super.nullableProperty(nullableProperty);
       return this;
    }
-    public ChildWithNullable.Builder nullableProperty(JsonNullable<String> nullableProperty) {
-      this.instance.nullableProperty = nullableProperty;
+    public ChildWithNullable.Builder nullableProperty(org.openapitools.jackson.nullable.JsonNullable<String> nullableProperty) {
+      super.nullableProperty(nullableProperty);
       return this;
     }
 

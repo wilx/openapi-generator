@@ -1631,9 +1631,41 @@ public class JavaClientCodegen extends AbstractJavaCodegen
         model.vendorExtensions.put("x-jackson-oneof-coercion", needsCoercion);
     }
 
+    // OkHttp validates incoming JSON separately from the constructor and field lists.
+    // In OpenAPI 3.0 a write-only property is required only in requests.
+    private void configureResponseValidation(Map<String, ModelsMap> models) {
+        boolean directional = openAPI != null && StringUtils.startsWith(openAPI.getOpenapi(), "3.0.");
+        for (ModelsMap group : models.values()) {
+            for (ModelMap item : group.getModels()) {
+                CodegenModel model = item.getModel();
+                List<CodegenProperty> required = model.requiredVars.stream()
+                        .filter(p -> !directional || !p.isWriteOnly).collect(Collectors.toList());
+                item.put("responseRequiredVars", required);
+
+                // Reuse the normal field validators for a required inherited property even
+                // if the child has no local declaration. Never promote it to a backing field.
+                Map<String, CodegenProperty> checked = new LinkedHashMap<>();
+                for (CodegenProperty property : model.vars) {
+                    if (directional && property.isWriteOnly && property.required) {
+                        property = property.clone();
+                        property.required = false;
+                    }
+                    checked.put(property.baseName, property);
+                }
+                for (CodegenProperty property : required) {
+                    checked.putIfAbsent(property.baseName, property);
+                }
+                item.put("responseVars", new ArrayList<>(checked.values()));
+            }
+        }
+    }
+
     @Override
     public Map<String, ModelsMap> postProcessAllModels(Map<String, ModelsMap> objs) {
         objs = super.postProcessAllModels(objs);
+        if (getTag() == CodegenType.CLIENT && (isLibrary(OKHTTP_GSON) || isLibrary(OKHTTP))) {
+            configureResponseValidation(objs);
+        }
         if (getTag() == CodegenType.CLIENT && isLibrary(MICROPROFILE)
                 && Boolean.TRUE.equals(additionalProperties.get("jsonbPolymorphism"))) {
             configureJsonbInheritance(objs);

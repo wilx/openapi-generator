@@ -201,6 +201,24 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}}{{/pare
   {{/isReadOnly}}
 
   {{/vars}}
+{{#requiredOverrides}}
+  @Override
+  {{#swagger1AnnotationLibrary}}
+  @ApiModelProperty(required = true, value = "{{{description}}}")
+  {{/swagger1AnnotationLibrary}}
+  {{#swagger2AnnotationLibrary}}
+  @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "{{{description}}}")
+  {{/swagger2AnnotationLibrary}}
+  {{#useBeanValidation}}
+  {{^isNullable}}
+  @NotNull
+  {{/isNullable}}
+  {{/useBeanValidation}}
+  public {{#vendorExtensions.x-java-enum-value-getter}}{{{dataType}}}{{/vendorExtensions.x-java-enum-value-getter}}{{^vendorExtensions.x-java-enum-value-getter}}{{{datatypeWithEnum}}}{{/vendorExtensions.x-java-enum-value-getter}} {{getter}}() {
+    return super.{{getter}}();
+  }
+
+{{/requiredOverrides}}
 {{>java/inherited_fluent_overrides}}
   @Override
   public boolean equals(Object o) {

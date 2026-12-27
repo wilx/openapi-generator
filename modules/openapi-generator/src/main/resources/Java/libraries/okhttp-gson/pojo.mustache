@@ -184,6 +184,7 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
   {{/isReadOnly}}
 
   {{/vars}}
+{{>inherited_required_accessors}}
 {{>java/inherited_fluent_overrides}}
 {{>libraries/okhttp-gson/additional_properties}}
 
@@ -331,7 +332,7 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
 
     // a set of required properties/fields (JSON key names)
     {{#hasRequired}}
-    openapiRequiredFields = new HashSet<String>(Arrays.asList({{#requiredVars}}"{{baseName}}"{{^-last}}, {{/-last}}{{/requiredVars}}));
+    openapiRequiredFields = new HashSet<String>(Arrays.asList({{#responseRequiredVars}}"{{baseName}}"{{^-last}}, {{/-last}}{{/responseRequiredVars}}));
     {{/hasRequired}}
     {{^hasRequired}}
     openapiRequiredFields = new HashSet<String>(0);
@@ -361,7 +362,7 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
         }
       }
       {{/isAdditionalPropertiesTrue}}
-      {{#requiredVars}}
+      {{#responseRequiredVars}}
       {{#-first}}
 
       // check to make sure all required properties/fields are present in the JSON string
@@ -371,13 +372,13 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
         }
       }
       {{/-first}}
-      {{/requiredVars}}
+      {{/responseRequiredVars}}
       {{/hasChildren}}
       {{^discriminator}}
-      {{#model.hasVars}}
+      {{#responseVars}}
+      {{#-first}}
         JsonObject jsonObj = jsonElement.getAsJsonObject();
-      {{/model.hasVars}}
-      {{#model.vars}}
+      {{/-first}}
       {{#vendorExtensions.x-java-not-string-enum-values}}
         if (jsonObj.get("{{{baseName}}}") != null
                 && !jsonObj.get("{{{baseName}}}").isJsonNull()
@@ -501,7 +502,7 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
       {{/required}}
       {{/isEnumRef}}
       {{/isContainer}}
-      {{/model.vars}}
+      {{/responseVars}}
       {{/discriminator}}
       {{#narrowedDiscriminator}}
       validateDiscriminator(jsonElement);

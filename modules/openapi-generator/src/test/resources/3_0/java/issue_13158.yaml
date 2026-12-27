@@ -52,7 +52,7 @@ components:
       properties:
         note: { type: string, nullable: true }
         secret: { type: string, writeOnly: true }
-        sequence: { type: integer, format: int64, default: 42, minimum: 1 }
+        sequence: { type: integer, format: int32, default: 42, minimum: 1 }
         state: { type: string, enum: [open, closed] }
     RequiredAttributes:
       allOf:
@@ -63,7 +63,8 @@ components:
       type: object
       properties:
         param: { type: string }
+        note: { type: string, nullable: true }
     FlatValue:
       allOf:
-        - required: [param]
+        - required: [param, note]
         - $ref: '#/components/schemas/FlatBase'

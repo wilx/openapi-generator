@@ -89,6 +89,14 @@ Declare the class with extends and implements
         super({{#vendorExtensions.requiredParentVars}}{{name}}{{^-last}}, {{/-last}}{{/vendorExtensions.requiredParentVars}});
         {{/narrowedDiscriminator}}
         {{/parent}}
+        {{#requiredOverrides}}
+        {{#isReadOnly}}
+        super.{{vendorExtensions.x-java-readonly-initializer}}({{name}});
+        {{/isReadOnly}}
+        {{^isReadOnly}}
+        super.{{setter}}({{name}});
+        {{/isReadOnly}}
+        {{/requiredOverrides}}
         {{#vars}}
         {{#required}}
         this.{{name}} = {{name}};
@@ -249,6 +257,29 @@ Declare the class with extends and implements
 
         {{/isReadOnly}}
     {{/vars}}
+    {{#requiredOverrides}}
+    @Override
+    {{#useBeanValidation}}
+    {{^isNullable}}
+    @NotNull
+    {{/isNullable}}
+    {{/useBeanValidation}}
+    {{#generateSwagger1Annotations}}
+    @ApiModelProperty(required = true, value = "{{{description}}}")
+    {{/generateSwagger1Annotations}}
+    {{#generateSwagger2Annotations}}
+    @Schema(name = "{{{baseName}}}", requiredMode = Schema.RequiredMode.REQUIRED)
+    {{/generateSwagger2Annotations}}
+    {{^vendorExtensions.x-is-jackson-optional-nullable}}
+    {{#jackson}}
+{{>common/model/jackson_annotations}}
+    {{/jackson}}
+    {{/vendorExtensions.x-is-jackson-optional-nullable}}
+    public {{#useOptional}}Optional<{{/useOptional}}{{{datatypeWithEnum}}}{{#useOptional}}>{{/useOptional}} {{getter}}() {
+        return super.{{getter}}();
+    }
+
+    {{/requiredOverrides}}
 {{>java/inherited_fluent_overrides}}
     @Override
     public boolean equals(Object o) {

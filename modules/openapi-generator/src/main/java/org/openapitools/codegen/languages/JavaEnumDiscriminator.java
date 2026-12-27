@@ -58,7 +58,7 @@ final class JavaEnumDiscriminator {
 
     static JavaEnumDiscriminator find(CodegenModel model, CodegenConfig codegen) {
         for (CodegenProperty property : model.vars) {
-            if (!inlineEnum(property) || JavaAllOfDocumentation.inheritsField(property)) {
+            if (!inlineEnum(property) || JavaAllOfProperties.inheritsField(property)) {
                 continue;
             }
             CodegenProperty declaration = property;

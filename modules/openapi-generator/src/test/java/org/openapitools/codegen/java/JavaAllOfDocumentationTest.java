@@ -143,7 +143,8 @@ public class JavaAllOfDocumentationTest {
         assertThat(property(attributes, "secret").isWriteOnly).isTrue();
         assertThat(property(attributes, "state")._enum).containsExactly("open", "closed");
         assertThat(property(attributes, "sequence").minimum).isEqualTo("1");
-        assertThat(property(attributes, "sequence").defaultValue).isEqualTo("42L");
+        assertThat(property(attributes, "sequence").getFormat()).isEqualTo("int32");
+        assertThat(property(attributes, "sequence").defaultValue).isEqualTo("42");
     }
 
     @Test

@@ -42,8 +42,8 @@ public static class Builder {{#parentModel}}extends {{classname}}.Builder {{/par
       return this;
    }
     {{#vendorExtensions.x-is-jackson-optional-nullable}}
-    public {{classname}}.Builder {{name}}(JsonNullable<{{#removeAnnotations}}{{{datatypeWithEnum}}}{{/removeAnnotations}}> {{name}}) {
-      this.instance.{{name}} = {{name}};
+    public {{classname}}.Builder {{name}}(org.openapitools.jackson.nullable.JsonNullable<{{#removeAnnotations}}{{{datatypeWithEnum}}}{{/removeAnnotations}}> {{name}}) {
+      super.{{name}}({{name}});
       return this;
     }
     {{/vendorExtensions.x-is-jackson-optional-nullable}}

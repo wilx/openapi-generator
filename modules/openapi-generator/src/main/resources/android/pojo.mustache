@@ -33,6 +33,14 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
   }
 
   {{/vars}}
+{{#requiredOverrides}}
+  @Override
+  @ApiModelProperty(required = true, value = "{{{description}}}")
+  public {{{datatypeWithEnum}}} {{getter}}() {
+    return super.{{getter}}();
+  }
+
+{{/requiredOverrides}}
 {{#sharedDiscriminator}}
 {{>java/narrowed_discriminator}}
 {{/sharedDiscriminator}}

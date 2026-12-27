@@ -344,6 +344,7 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
   {{/isReadOnly}}
 
   {{/vars}}
+{{>inherited_required_accessors}}
 {{>java/inherited_fluent_overrides}}
 {{>additional_properties}}
 
@@ -497,7 +498,7 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
 
     // a set of required properties/fields (JSON key names)
     {{#hasRequired}}
-    openapiRequiredFields = new HashSet<String>(Arrays.asList({{#requiredVars}}"{{baseName}}"{{^-last}}, {{/-last}}{{/requiredVars}}));
+    openapiRequiredFields = new HashSet<String>(Arrays.asList({{#responseRequiredVars}}"{{baseName}}"{{^-last}}, {{/-last}}{{/responseRequiredVars}}));
     {{/hasRequired}}
     {{^hasRequired}}
     openapiRequiredFields = new HashSet<String>(0);
@@ -530,7 +531,7 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
         }
       }
       {{/isAdditionalPropertiesTrue}}
-      {{#requiredVars}}
+      {{#responseRequiredVars}}
       {{#-first}}
 
       // check to make sure all required properties/fields are present in the JSON string
@@ -540,7 +541,7 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
         }
       }
       {{/-first}}
-      {{/requiredVars}}
+      {{/responseRequiredVars}}
       {{/hasChildren}}
       {{^discriminator}}
       {{! allVars, like openapiRequiredFields above: a child model enforces its parent's
@@ -557,10 +558,10 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
       }
       {{/vendorExtensions.x-java-not-string-enum-values}}
       {{/allVars}}
-      {{#hasVars}}
+      {{#responseVars}}
+      {{#-first}}
         JsonObject jsonObj = jsonElement.getAsJsonObject();
-      {{/hasVars}}
-      {{#vars}}
+      {{/-first}}
       {{#isArray}}
       {{#items.isModel}}
       {{#required}}
@@ -672,7 +673,7 @@ public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/par
       {{/required}}
       {{/isEnumRef}}
       {{/isContainer}}
-      {{/vars}}
+      {{/responseVars}}
       {{/discriminator}}
       {{#narrowedDiscriminator}}
       validateDiscriminator(jsonElement);

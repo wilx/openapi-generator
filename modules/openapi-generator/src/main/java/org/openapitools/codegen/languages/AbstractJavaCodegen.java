@@ -469,7 +469,7 @@ public abstract class AbstractJavaCodegen extends DefaultCodegen implements Code
         useCodegenAsMustacheParentContext();
         super.processOpts();
         if (modelInheritance != null && getTag() == CodegenType.CLIENT) {
-            modelInheritance.swaggerProperties = JavaAllOfDocumentation.swaggerProperties(openAPI);
+            modelInheritance.swaggerProperties = JavaAllOfProperties.swaggerProperties(openAPI);
         }
 
         if (null != defaultDocumentationProvider()) {
@@ -876,6 +876,11 @@ public abstract class AbstractJavaCodegen extends DefaultCodegen implements Code
                         if (!propertyHash.containsKey(property.name)) {
                             propertyHash.put(property.name, property);
                             final CodegenProperty parentVar = property.clone();
+                            if (modelInheritance != null && getTag() == CodegenType.CLIENT
+                                    && codegenModel.allMandatory.contains(parentVar.name)) {
+                                // Builders and all-args constructors use this child-local copy.
+                                parentVar.required = true;
+                            }
                             parentVar.isInherited = true;
                             LOGGER.debug("adding parent variable {} to {}", property.name, codegenModel.name);
                             codegenModel.parentVars.add(parentVar);
@@ -2923,7 +2928,7 @@ public abstract class AbstractJavaCodegen extends DefaultCodegen implements Code
     protected void addVars(CodegenModel model, Map<String, Schema> properties, List<String> required,
                            Map<String, Schema> allProperties, List<String> allRequired) {
         if (modelInheritance != null && getTag() == CodegenType.CLIENT && allProperties != null) {
-            new JavaAllOfDocumentation(openAPI, modelInheritance.swaggerProperties)
+            new JavaAllOfProperties(openAPI, modelInheritance.swaggerProperties)
                     .resolve(model, properties, required, allProperties, allRequired);
         }
         super.addVars(model, properties, required, allProperties, allRequired);

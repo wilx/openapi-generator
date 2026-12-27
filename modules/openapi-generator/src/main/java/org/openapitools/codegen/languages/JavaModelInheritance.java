@@ -18,6 +18,7 @@ package org.openapitools.codegen.languages;
 
 import io.swagger.v3.oas.models.media.Schema;
 import org.openapitools.codegen.CodegenConfig;
+import org.openapitools.codegen.CodegenConstants;
 import org.openapitools.codegen.CodegenModel;
 import org.openapitools.codegen.CodegenOperation;
 import org.openapitools.codegen.CodegenParameter;
@@ -27,6 +28,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -116,6 +118,7 @@ final class JavaModelInheritance {
         // property, and a class between two declarations must pass the parameter on.
         Map<String, Map<String, TypeParameter>> bounds = new HashMap<>();
         Map<String, String> assignmentMethods = new HashMap<>();
+        Map<CodegenModel, RequiredProperties> requirements = new IdentityHashMap<>();
         Map<String, JavaEnumDiscriminator> discriminators = new HashMap<>();
         Set<String> methodNames = models.values().stream().flatMap(m -> m.vars.stream())
                 .map(p -> p.name).collect(Collectors.toSet());
@@ -123,6 +126,7 @@ final class JavaModelInheritance {
             if (model.parentModel == null || !rendersAsPojo(model)) {
                 continue;
             }
+            collectRequiredProperties(model, codegen, requirements, methodNames);
             JavaEnumDiscriminator discriminator = JavaEnumDiscriminator.find(model, codegen);
             if (discriminator != null) {
                 discriminators.put(model.classname, discriminator);
@@ -169,6 +173,15 @@ final class JavaModelInheritance {
             if (!rendersAsPojo(model)) {
                 continue;
             }
+            if (!model.allOf.isEmpty()) {
+                // In a flattened model the regular getter template handles this property.
+                // Requiring the key does not exclude null from the permitted values.
+                for (CodegenProperty property : model.vars) {
+                    if (property.required && property.isNullable) {
+                        property.vendorExtensions.put("x-java-required-nullable", true);
+                    }
+                }
+            }
             configureReadOnlyConstructor(model);
             Map<String, TypeParameter> own = bounds.getOrDefault(model.classname, Collections.emptyMap());
             Map<String, TypeParameter> inherited = bounds.getOrDefault(model.parent, Collections.emptyMap());
@@ -186,7 +199,8 @@ final class JavaModelInheritance {
             }
             JavaEnumDiscriminator discriminator = discriminators.get(model.classname);
             boolean shared = model.vendorExtensions.containsKey("x-java-shared-discriminator");
-            if (discriminator != null || shared || !inheritedFields.isEmpty() || !own.isEmpty() || !inherited.isEmpty()
+            if (requirements.containsKey(model) || discriminator != null || shared
+                    || !inheritedFields.isEmpty() || !own.isEmpty() || !inherited.isEmpty()
                     || (!wildcards.isEmpty() && model.allVars.stream().anyMatch(this::referencesGenericModel))) {
                 Map<String, Object> pojo = new HashMap<>();
                 model.vendorExtensions.put("x-java-pojo", pojo);
@@ -197,7 +211,8 @@ final class JavaModelInheritance {
                 if (discriminator != null) {
                     discriminator.configure(pojo, model, codegen, models);
                 }
-                configureModel(model, own, inherited, inheritedFields, models, gson, pojo, discriminator);
+                configureModel(model, own, inherited, inheritedFields, models, gson, pojo, discriminator,
+                        requirements.get(model));
             }
         }
     }
@@ -214,15 +229,86 @@ final class JavaModelInheritance {
         return candidate;
     }
 
+    private static final class RequiredProperties {
+        final List<CodegenProperty> overrides = new ArrayList<>();
+        final Map<String, String> initializers = new HashMap<>();
+    }
+
+    private static boolean needsRequiredOverrides(CodegenConfig codegen) {
+        if (codegen instanceof JavaHelidonClientCodegen) {
+            // Helidon attaches no requiredness annotations to getters.
+            return false;
+        }
+        if (codegen instanceof JavaCXFClientCodegen) {
+            return ((JavaCXFClientCodegen) codegen).isUseBeanValidation()
+                    || codegen.additionalProperties().containsKey("swagger1AnnotationLibrary")
+                    || codegen.additionalProperties().containsKey("swagger2AnnotationLibrary");
+        }
+        if (codegen instanceof JavaClientCodegen && JavaClientCodegen.MICROPROFILE.equals(codegen.getLibrary())) {
+            return ((JavaClientCodegen) codegen).isUseBeanValidation() || codegen.additionalProperties().containsKey("jackson");
+        }
+        return true;
+    }
+
+    private static void collectRequiredProperties(CodegenModel model, CodegenConfig codegen,
+                                                  Map<CodegenModel, RequiredProperties> requirements, Set<String> methodNames) {
+        if (!rendersAsPojo(model.parentModel) || !needsRequiredOverrides(codegen)) {
+            return;
+        }
+        boolean microProfileXml = codegen instanceof JavaClientCodegen && JavaClientCodegen.MICROPROFILE.equals(codegen.getLibrary())
+                && ((JavaClientCodegen) codegen).withXml;
+        // A required list need not redeclare the property. Compare effective properties
+        // with the immediate parent, even when neither class declares the field.
+        for (CodegenProperty property : model.requiredVars) {
+            CodegenProperty parent = findProperty(model.parentModel.allVars, property.baseName);
+            if (parent == null || parent.required
+                    || (findProperty(model.vars, property.baseName) != null && !inheritsField(model, property))) {
+                continue;
+            }
+            CodegenModel owner = fieldOwner(model.parentModel, property.baseName);
+            if (owner == null) {
+                continue;
+            }
+            CodegenProperty field = findProperty(owner.vars, property.baseName);
+            CodegenProperty override = property.clone();
+            // The declaring getter may still use a separate JsonNullable binding accessor.
+            if (Boolean.TRUE.equals(field.vendorExtensions.get(CodegenConstants.X_IS_JACKSON_OPTIONAL_NULLABLE))) {
+                override.vendorExtensions.put(CodegenConstants.X_IS_JACKSON_OPTIONAL_NULLABLE, true);
+            }
+            // CXF and MicroProfile with XML expose the enum's wire type on the getter only.
+            if (field.isEnum && !field.isContainer && (codegen instanceof JavaCXFClientCodegen || microProfileXml)) {
+                override.vendorExtensions.put("x-java-enum-value-getter", true);
+            }
+            requirements.computeIfAbsent(model, k -> new RequiredProperties()).overrides.add(override);
+            if (property.isReadOnly && codegen instanceof JavaMicronautAbstractCodegen
+                    && ((JavaMicronautAbstractCodegen) codegen).requiredPropertiesInConstructor) {
+                // The optional ancestor has neither a constructor argument nor a setter.
+                String method = requirements.computeIfAbsent(owner, k -> new RequiredProperties()).initializers
+                        .computeIfAbsent(field.baseName, k -> uniqueName("assign" + field.nameInPascalCase, methodNames::add));
+                override.vendorExtensions.put("x-java-readonly-initializer", method);
+            }
+        }
+    }
+
+    private static CodegenModel fieldOwner(CodegenModel model, String baseName) {
+        for (CodegenModel owner = model; owner != null && rendersAsPojo(owner); owner = owner.parentModel) {
+            CodegenProperty field = findProperty(owner.vars, baseName);
+            if (field != null && !inheritsField(owner, field)) {
+                return owner;
+            }
+        }
+        return null;
+    }
+
     private static boolean inheritsField(CodegenModel model, CodegenProperty property) {
         // Only the nearest declaration matters. An intermediate class can introduce
         // the property, change its contract, or just pass it on to its descendants.
         for (CodegenModel parent = model.parentModel; parent != null && rendersAsPojo(parent); parent = parent.parentModel) {
             CodegenProperty inherited = findProperty(parent.vars, property.baseName);
             if (inherited != null) {
-                if (JavaAllOfDocumentation.inheritsField(property)) {
-                    // A documentation-only redeclaration uses the ancestor's contract. The
-                    // model-specific discriminator default may legitimately differ.
+                if (JavaAllOfProperties.inheritsField(property)) {
+                    // The resolver checked the underlying contract independently of
+                    // documentation, requiredness and model-specific discriminator defaults.
                     return Objects.equals(property.datatypeWithEnum, inherited.datatypeWithEnum);
                 }
                 // jsonSchema includes constraints and extensions, but requiredness
@@ -308,7 +394,7 @@ final class JavaModelInheritance {
     private void configureModel(CodegenModel model, Map<String, TypeParameter> own,
                                 Map<String, TypeParameter> inherited, Set<String> inheritedFields,
                                 Map<String, CodegenModel> models, boolean gson, Map<String, Object> pojo,
-                                JavaEnumDiscriminator discriminator) {
+                                JavaEnumDiscriminator discriminator, RequiredProperties requirements) {
         // Scope the substitutions to the POJO template. Docs, validation and other
         // consumers of the schema still need the concrete properties and item names.
         Map<String, String> parameters = new LinkedHashMap<>();
@@ -360,7 +446,7 @@ final class JavaModelInheritance {
 
         // Redeclarations initially excluded these properties from parentVars. Forward them
         // in parent constructor order and expose the inherited builder methods.
-        if (discriminator != null || (model.parentModel != null && model.vars.stream().anyMatch(JavaAllOfDocumentation::inheritsField))) {
+        if (discriminator != null || (model.parentModel != null && model.vars.stream().anyMatch(JavaAllOfProperties::inheritsField))) {
             List<CodegenProperty> parentVars = new ArrayList<>(model.parentModel.vars);
             parentVars.addAll(model.parentModel.parentVars);
             pojo.put("parentVars", parentVars);
@@ -390,6 +476,9 @@ final class JavaModelInheritance {
             } else {
                 fields.add(typed);
                 parameter = own.get(property.baseName);
+                if (requirements != null && requirements.initializers.containsKey(property.baseName)) {
+                    assignments.add(Map.of("property", typed, "assignmentMethod", requirements.initializers.get(property.baseName)));
+                }
             }
             // The declaring class supplies the protected method. Only writable
             // refinements supply public setters and fluent methods that call it.
@@ -402,6 +491,10 @@ final class JavaModelInheritance {
         pojo.put("fluentOverrides", overrides);
         pojo.put("narrowedVars", narrowed);
         pojo.put("propertyAssignments", assignments);
+        if (requirements != null) {
+            pojo.put("requiredOverrides", requirements.overrides.stream()
+                    .map(p -> substitute(p, parameters)).collect(Collectors.toList()));
+        }
         pojo.put("requiredVars", model.requiredVars.stream()
                 .map(p -> substitute(p, parameters)).collect(Collectors.toList()));
         pojo.put("readOnlyVars", model.readOnlyVars.stream()
