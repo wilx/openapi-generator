@@ -5451,6 +5451,121 @@ public class JavaClientCodegenTest {
         }
     }
 
+    private static Map<String, File> unconstrainedValueModels(AllOfClient client) {
+        return client.generate("allof-unconstrained-value", config -> {
+            if (client.hasGeneratedGsonMethods()) {
+                configureOkhttpGson(client, config);
+            } else if (JAVA_GENERATOR.equals(client.generator)) {
+                config.addAdditionalProperty(SERIALIZATION_LIBRARY, client.serializer.toString());
+            } else if (client.isMicronaut()) {
+                config.addAdditionalProperty(JavaMicronautAbstractCodegen.OPT_REQUIRED_PROPERTIES_IN_CONSTRUCTOR, false);
+            }
+        });
+    }
+
+    @Test(dataProvider = "discriminatorClients")
+    public void testUnconstrainedValueDeclaredOnce(AllOfClient client) throws IOException {
+        assertOnlyRootDeclares(client, unconstrainedValueModels(client), "value", "ValueHolder", "LabeledValue",
+                "UserValue", "UserListValue", "UserSetValue", "UserMapValue", "WordsValue", "FlagValue", "CountValue", "TextValue");
+    }
+
+    @Test(dataProvider = "discriminatorClients")
+    public void testUnconstrainedValueTypeSafety(AllOfClient client) throws IOException {
+        Path output = compileAllOfModels(unconstrainedValueModels(client), client,
+                "import org.openapitools.client.model.*;\n"
+                + "import java.util.*;\n"
+                + "class ModelUsage {\n"
+                + "  <T> T update(ValueHolder<T> parent, T value) {\n"
+                + "    parent.setValue(value);\n"
+                + "    return parent.getValue();\n"
+                + "  }\n"
+                + "  void check(User user) {\n"
+                + "    User single = update(new UserValue(), user);\n"
+                + "    LabeledValue<List<User>> middle = new UserListValue();\n"
+                + "    List<User> users = update(middle, List.of(user));\n"
+                + "    Set<User> unique = update(new UserSetValue(), Set.of(user));\n"
+                + "    Map<String, User> names = update(new UserMapValue(), Map.of(\"author\", user));\n"
+                + "    List<String> words = update(new WordsValue(), List.of(\"hello\"));\n"
+                + "    Boolean flag = update(new FlagValue(), true);\n"
+                + "    Long count = update(new CountValue(), 4294967296L);\n"
+                + "    String text = update(new TextValue(), \"hello\");\n"
+                + "  }\n"
+                + "}\n");
+        assertIncompatibleModelUsage(output,
+                "void set(ValueHolder<Boolean> parent) { parent.setValue(\"wrong\"); }", "Boolean");
+        assertIncompatibleModelUsage(output,
+                "void set(UserListValue child) { child.setValue(java.util.List.of(\"wrong\")); }", "User");
+    }
+
+    @Test(dataProvider = "discriminatorClients")
+    public void testUnconstrainedValueParentAccess(AllOfClient client) throws Exception {
+        Path output = compileAllOfModels(unconstrainedValueModels(client), client, null);
+        try (URLClassLoader loader = modelLoader(output)) {
+            String pkg = "org.openapitools.client.model.";
+            Class<?> parent = loader.loadClass(pkg + "ValueHolder");
+            Object user = loader.loadClass(pkg + "User").getConstructor().newInstance();
+            Map<String, Object> values = Map.of("UserValue", user, "UserListValue", List.of(user),
+                    "UserSetValue", Set.of(user), "UserMapValue", Map.of("author", user),
+                    "WordsValue", List.of("hello"), "FlagValue", true, "CountValue", 4294967296L, "TextValue", "hello");
+            // Exercise the erased parent setter independently of the generic API and JSON binding.
+            Method setter = parent.getMethod("setValue", Object.class);
+            Assertions.assertAll(client + " " + client.serializer, values.entrySet().stream().map(entry -> () -> {
+                Class<?> child = loader.loadClass(pkg + entry.getKey());
+                Object model = child.getConstructor().newInstance();
+                setter.invoke(model, entry.getValue());
+                assertThat(child.getMethod("getValue").invoke(model)).as("%s child getter", child).isSameAs(entry.getValue());
+                assertThat(parent.getMethod("getValue").invoke(model)).as("%s parent getter", child).isSameAs(entry.getValue());
+            }));
+        }
+    }
+
+    @Test(dataProvider = "discriminatorClients")
+    public void testUnconstrainedValueJsonRoundTrip(AllOfClient client) throws Exception {
+        Path output = compileAllOfModels(unconstrainedValueModels(client), client, null);
+        try (URLClassLoader loader = modelLoader(output)) {
+            Class<?> parent = loader.loadClass("org.openapitools.client.model.ValueHolder");
+            Class<?> user = loader.loadClass("org.openapitools.client.model.User");
+            String alice = "{\"login\":\"alice\"}";
+            Assertions.assertAll(client + " " + client.serializer,
+                    () -> assertValueRoundTrip(client, parent, "UserValue", alice, user, null),
+                    () -> assertValueRoundTrip(client, parent, "UserListValue", "[" + alice + "]", List.class, user),
+                    () -> assertValueRoundTrip(client, parent, "UserSetValue", "[" + alice + "]", Set.class, user),
+                    () -> assertValueRoundTrip(client, parent, "UserMapValue", "{\"author\":" + alice + "}", Map.class, user),
+                    () -> assertValueRoundTrip(client, parent, "WordsValue", "[\"hello\"]", List.class, String.class),
+                    () -> assertValueRoundTrip(client, parent, "FlagValue", "true", Boolean.class, null),
+                    () -> assertValueRoundTrip(client, parent, "CountValue", "4294967296", Long.class, null),
+                    () -> assertValueRoundTrip(client, parent, "TextValue", "\"hello\"", String.class, null));
+        }
+    }
+
+    private static void assertValueRoundTrip(AllOfClient client, Class<?> parent, String name, String jsonValue,
+                                             Class<?> valueType, Class<?> elementType) throws Exception {
+        Class<?> child = parent.getClassLoader().loadClass(parent.getPackageName() + "." + name);
+        Class<?> declared = client.usesDiscriminator() || client.hasGeneratedGsonMethods() ? parent : child;
+        String kind = "\"kind\":\"" + name + "\"";
+        String label = name.equals("UserListValue") ? ",\"label\":\"people\"" : "";
+        String json = "{" + kind + label + ",\"value\":" + jsonValue + "}";
+        Assertions.assertAll(name,
+                // Duplicate fields can prevent Gson from binding even when the optional value is absent.
+                () -> assertThat(client.read("{" + kind + "}", declared)).isExactlyInstanceOf(child),
+                () -> {
+                    String serialized = client.write(client.read(json, child));
+                    assertThat(serialized).containsOnlyOnce("\"value\"");
+                    assertThat(JsonParser.parseString(serialized)).isEqualTo(JsonParser.parseString(json));
+
+                    Object restored = client.read(serialized, declared);
+                    assertThat(restored).isExactlyInstanceOf(child);
+                    Object value = parent.getMethod("getValue").invoke(restored);
+                    assertThat(value).as("%s.value", name).isInstanceOf(valueType);
+                    assertThat(child.getMethod("getValue").invoke(restored)).isSameAs(value);
+                    if (value instanceof Collection) {
+                        assertThat((Collection<?>) value).singleElement().isInstanceOf(elementType);
+                    } else if (value instanceof Map) {
+                        assertThat(((Map<?, ?>) value).get("author")).isInstanceOf(elementType);
+                    }
+                });
+    }
+
     @Test(dataProvider = "allOfClientLibraries")
     public void testNarrowedObjectDeclaredOnce(AllOfClient client) throws IOException {
         Map<String, File> files = client.models("allof-narrowed-object");

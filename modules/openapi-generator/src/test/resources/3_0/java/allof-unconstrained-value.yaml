@@ -1,0 +1,81 @@
+openapi: 3.0.1
+info: { title: Refining an unconstrained inherited value, version: "1" }
+paths: {}
+components:
+  schemas:
+    ValueHolder:
+      type: object
+      required: [kind]
+      discriminator:
+        propertyName: kind
+      properties:
+        kind: { type: string }
+        # An empty schema permits both objects and non-object values.
+        value: {}
+    User:
+      type: object
+      properties:
+        login: { type: string }
+    UserValue:
+      allOf:
+        - $ref: '#/components/schemas/ValueHolder'
+        - type: object
+          properties:
+            value: { $ref: '#/components/schemas/User' }
+    LabeledValue:
+      allOf:
+        - $ref: '#/components/schemas/ValueHolder'
+        - type: object
+          properties:
+            label: { type: string }
+    UserListValue:
+      allOf:
+        - $ref: '#/components/schemas/LabeledValue'
+        - type: object
+          properties:
+            value:
+              type: array
+              items: { $ref: '#/components/schemas/User' }
+    UserSetValue:
+      allOf:
+        - $ref: '#/components/schemas/ValueHolder'
+        - type: object
+          properties:
+            value:
+              type: array
+              uniqueItems: true
+              items: { $ref: '#/components/schemas/User' }
+    UserMapValue:
+      allOf:
+        - $ref: '#/components/schemas/ValueHolder'
+        - type: object
+          properties:
+            value:
+              type: object
+              additionalProperties: { $ref: '#/components/schemas/User' }
+    WordsValue:
+      allOf:
+        - $ref: '#/components/schemas/ValueHolder'
+        - type: object
+          properties:
+            value:
+              type: array
+              items: { type: string }
+    FlagValue:
+      allOf:
+        - $ref: '#/components/schemas/ValueHolder'
+        - type: object
+          properties:
+            value: { type: boolean }
+    CountValue:
+      allOf:
+        - $ref: '#/components/schemas/ValueHolder'
+        - type: object
+          properties:
+            value: { type: integer, format: int64 }
+    TextValue:
+      allOf:
+        - $ref: '#/components/schemas/ValueHolder'
+        - type: object
+          properties:
+            value: { type: string }
