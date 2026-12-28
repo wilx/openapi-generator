@@ -5173,8 +5173,7 @@ public class JavaClientCodegenTest {
         try (URLClassLoader loader = modelLoader(output)) {
             String pkg = "org.openapitools.client.model.";
             Class<?> parent = loader.loadClass(pkg + "BaseValue");
-            Field field = parent.getDeclaredField("param");
-            field.setAccessible(true);
+            Method getter = parent.getMethod("getParam");
             for (String name : List.of("RequiredValue", "RepeatedValue", "DocumentedValue")) {
                 Class<?> child = loader.loadClass(pkg + name);
                 assertThat(child.getSuperclass()).isEqualTo(parent);
@@ -5187,7 +5186,7 @@ public class JavaClientCodegenTest {
                 Object value;
                 if (client.isMicronaut()) {
                     value = child.getConstructor(String.class).newInstance("initial");
-                    assertThat(field.get(value)).isEqualTo("initial");
+                    assertThat(getter.invoke(value)).isEqualTo("initial");
                 } else {
                     value = child.getConstructor().newInstance();
                 }
@@ -5195,13 +5194,13 @@ public class JavaClientCodegenTest {
                     assertThat(loader.loadClass("ModelUsage").getMethod("update", child).invoke(null, value)).isEqualTo("second");
                 }
                 child.getMethod("setParam", String.class).invoke(value, "updated");
-                assertThat(field.get(value)).isEqualTo("updated");
+                assertThat(getter.invoke(value)).isEqualTo("updated");
                 String json = client.write(value);
                 assertThat(json).containsOnlyOnce("\"param\"");
                 Object restored = client.isMicronaut()
                         ? client.objectMapper().readerForUpdating(child.getConstructor(String.class).newInstance("old")).readValue(json)
                         : client.readResponse(json, child);
-                assertThat(field.get(restored)).isEqualTo("updated");
+                assertThat(getter.invoke(restored)).isEqualTo("updated");
                 if (client.validatesRequiredFields()) {
                     assertThatThrownBy(() -> client.readResponse("{}", child)).hasStackTraceContaining("param");
                     if (client.hasGeneratedGsonMethods()) {
@@ -5316,10 +5315,11 @@ public class JavaClientCodegenTest {
                 + "  public static RepeatedValue construct() { return new RepeatedValue(\"built\"); }\n"
                 + "}");
         try (URLClassLoader loader = modelLoader(output)) {
-            Field field = loader.loadClass("org.openapitools.client.model.BaseValue").getDeclaredField("param");
-            field.setAccessible(true);
+            Method getter = loader.loadClass("org.openapitools.client.model.BaseValue").getMethod("getParam");
+            Class<?> usage = loader.loadClass("ModelUsage");
             for (String method : List.of("build", "construct")) {
-                assertThat(field.get(loader.loadClass("ModelUsage").getMethod(method).invoke(null))).isEqualTo("built");
+                Object value = usage.getMethod(method).invoke(null);
+                assertThat(getter.invoke(value)).isEqualTo("built");
             }
         }
     }
