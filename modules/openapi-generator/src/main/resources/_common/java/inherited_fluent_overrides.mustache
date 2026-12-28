@@ -18,17 +18,12 @@
 {{#property}}
   {{#isReadOnly}}
   protected final void {{assignmentMethod}}({{>java/inherited_argument}} {{name}}) {
-    {{#jackson}}
-    {{#vendorExtensions.x-is-jackson-optional-nullable}}
+    {{#wrapped}}
     this.{{name}} = JsonNullable.<{{{datatypeWithEnum}}}>of({{name}});
-    {{/vendorExtensions.x-is-jackson-optional-nullable}}
-    {{^vendorExtensions.x-is-jackson-optional-nullable}}
+    {{/wrapped}}
+    {{^wrapped}}
     this.{{name}} = {{name}};
-    {{/vendorExtensions.x-is-jackson-optional-nullable}}
-    {{/jackson}}
-    {{^jackson}}
-    this.{{name}} = {{name}};
-    {{/jackson}}
+    {{/wrapped}}
   }
 
   {{/isReadOnly}}

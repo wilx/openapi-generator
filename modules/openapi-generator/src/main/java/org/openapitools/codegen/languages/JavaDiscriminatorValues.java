@@ -18,7 +18,6 @@ package org.openapitools.codegen.languages;
 
 import io.swagger.v3.core.util.Json;
 import org.openapitools.codegen.CodegenConfig;
-import org.openapitools.codegen.CodegenConstants;
 import org.openapitools.codegen.CodegenDiscriminator;
 import org.openapitools.codegen.CodegenDiscriminator.MappedModel;
 import org.openapitools.codegen.CodegenModel;
@@ -130,9 +129,8 @@ final class JavaDiscriminatorValues {
             List<Map<String, Object>> helpers = new ArrayList<>();
             byProperty.forEach((property, method) -> {
                 CodegenProperty field = JavaModelInheritance.findProperty(owner.vars, property);
-                boolean wrapped = Boolean.TRUE.equals(field.vendorExtensions.get(CodegenConstants.X_IS_JACKSON_OPTIONAL_NULLABLE))
-                        && !(codegen instanceof JavaHelidonClientCodegen);
-                helpers.add(Map.of("method", method, "field", field.name, "wrapped", wrapped));
+                helpers.add(Map.of("method", method, "field", field.name,
+                        "wrapped", JavaModelInheritance.usesJsonNullable(field, codegen)));
             });
             owner.vendorExtensions.put("x-java-discriminator-initializers", helpers);
         });

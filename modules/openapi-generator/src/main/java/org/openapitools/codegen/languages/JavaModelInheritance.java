@@ -573,13 +573,13 @@ final class JavaModelInheritance {
                 fields.add(typed);
                 parameter = own.get(property.baseName);
                 if (requirements != null && requirements.initializers.containsKey(property.baseName)) {
-                    assignments.add(Map.of("property", typed, "assignmentMethod", requirements.initializers.get(property.baseName)));
+                    assignments.add(propertyAssignment(typed, requirements.initializers.get(property.baseName), codegen));
                 }
             }
             // The declaring class supplies the protected method. Only writable
             // refinements supply public setters and fluent methods that call it.
             if (parameter != null && parameter.assignmentMethod != null) {
-                assignments.add(Map.of("property", typed, "assignmentMethod", parameter.assignmentMethod));
+                assignments.add(propertyAssignment(typed, parameter.assignmentMethod, codegen));
             }
         }
         for (CodegenProperty property : fluentOverrides) {
@@ -615,6 +615,16 @@ final class JavaModelInheritance {
         boolean jsonb = Boolean.TRUE.equals(codegen.additionalProperties().get("isJsonb"));
         pojo.put("allVars", model.allVars.stream()
                 .map(p -> jsonb ? jsonbProperty(model, p, parameters, bounds) : substitute(p, parameters)).collect(Collectors.toList()));
+    }
+
+    static boolean usesJsonNullable(CodegenProperty field, CodegenConfig codegen) {
+        // Helidon marks optional nullable properties for Jackson but stores the plain value in both MP and SE.
+        return Boolean.TRUE.equals(field.vendorExtensions.get(CodegenConstants.X_IS_JACKSON_OPTIONAL_NULLABLE))
+                && !(codegen instanceof JavaHelidonClientCodegen);
+    }
+
+    private static Map<String, Object> propertyAssignment(CodegenProperty property, String method, CodegenConfig codegen) {
+        return Map.of("property", property, "assignmentMethod", method, "wrapped", usesJsonNullable(property, codegen));
     }
 
     private static String refinementArgument(CodegenProperty property, CodegenProperty bound, CodegenModel model,
