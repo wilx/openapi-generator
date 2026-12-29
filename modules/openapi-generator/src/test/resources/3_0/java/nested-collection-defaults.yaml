@@ -1,0 +1,65 @@
+openapi: 3.0.3
+info:
+  title: Nested collection defaults
+  version: '1'
+paths:
+  /orders:
+    post:
+      operationId: createOrder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderRequest'
+      responses:
+        '204':
+          description: OK
+components:
+  schemas:
+    # Keep the request free of direct containers that would supply the missing imports.
+    OrderRequest:
+      type: object
+      properties:
+        cart:
+          $ref: '#/components/schemas/Cart'
+    Cart:
+      type: object
+      default:
+        items: [first, second]
+      properties:
+        items:
+          type: array
+          items:
+            type: string
+    ShipmentRequest:
+      type: object
+      properties:
+        shipment:
+          $ref: '#/components/schemas/Shipment'
+    Shipment:
+      type: object
+      default:
+        order:
+          cart:
+            items: []
+        labels: [red, blue]
+      properties:
+        order:
+          $ref: '#/components/schemas/OrderRequest'
+        labels:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+    GroupRequest:
+      type: object
+      properties:
+        groups:
+          type: array
+          default: [[first, second]]
+          items:
+            type: array
+            uniqueItems: true
+            items:
+              type: string
