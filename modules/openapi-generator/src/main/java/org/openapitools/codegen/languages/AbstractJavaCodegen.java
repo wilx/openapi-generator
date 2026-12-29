@@ -127,6 +127,7 @@ public abstract class AbstractJavaCodegen extends DefaultCodegen implements Code
      * or {@code HashMap} unless overridden.
      */
     public static final String X_JAVA_CONTAINER_INSTANTIATION_TYPE = "x-java-container-instantiation-type";
+    static final String X_JAVA_DEFAULT_VALUE_IMPORTS = "x-java-default-value-imports";
     public static final String DISABLE_DISCRIMINATOR_JSON_IGNORE_PROPERTIES = "disableDiscriminatorJsonIgnoreProperties";
 
     public static final String CAMEL_CASE_DOLLAR_SIGN = "camelCaseDollarSign";
@@ -2211,12 +2212,11 @@ public abstract class AbstractJavaCodegen extends DefaultCodegen implements Code
     }
 
     /**
-     * Import the class the {@code add<Name>Item}/{@code put<Name>Item} helpers instantiate. A fully qualified name
+     * Import a type used by a container helper or a nested default expression. A fully qualified name
      * needs no import; a simple name is imported through {@code importMapping}, which gets a {@code java.util} entry
      * when the name is a {@code java.util} collection or map that isn't mapped yet.
      */
-    private void addContainerInstantiationTypeImport(CodegenModel model, CodegenProperty property) {
-        Object type = property.vendorExtensions.get(X_JAVA_CONTAINER_INSTANTIATION_TYPE);
+    private void addContainerInstantiationTypeImport(CodegenModel model, Object type) {
         if (!(type instanceof String) || ((String) type).contains(".")) {
             return;
         }
@@ -2513,11 +2513,7 @@ public abstract class AbstractJavaCodegen extends DefaultCodegen implements Code
     }
 
     private String getDefaultCollectionType(String arrayFormat, String defaultValues, boolean isSet) {
-        if (isSet) {
-            return String.format(Locale.ROOT, arrayFormat,
-                    instantiationTypes().getOrDefault("set", "LinkedHashSet"), defaultValues);
-        }
-        return String.format(Locale.ROOT, arrayFormat, instantiationTypes().getOrDefault("array", "ArrayList"), defaultValues);
+        return String.format(Locale.ROOT, arrayFormat, containerInstantiationType(isSet ? "set" : "array"), defaultValues);
     }
 
     @Override
@@ -3000,7 +2996,17 @@ public abstract class AbstractJavaCodegen extends DefaultCodegen implements Code
         } else if ("map".equals(property.containerType)) {
             model.imports.add("HashMap");
         }
-        addContainerInstantiationTypeImport(model, property);
+        addContainerInstantiationTypeImport(model, property.vendorExtensions.get(X_JAVA_CONTAINER_INSTANTIATION_TYPE));
+        Object defaultImports = property.vendorExtensions.get(X_JAVA_DEFAULT_VALUE_IMPORTS);
+        if (defaultImports instanceof Set<?>) {
+            for (Object type : (Set<?>) defaultImports) {
+                // Other Java client libraries already supply Arrays in model.mustache or above.
+                if ("Arrays".equals(type) && this instanceof JavaClientCodegen && !isLibrary(JavaClientCodegen.OKHTTP)) {
+                    continue;
+                }
+                addContainerInstantiationTypeImport(model, type);
+            }
+        }
 
         if (!BooleanUtils.toBoolean(model.isEnum)) {
             // needed by all pojos, but not enums

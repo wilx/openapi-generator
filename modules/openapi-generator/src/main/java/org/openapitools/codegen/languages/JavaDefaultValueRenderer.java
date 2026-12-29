@@ -9,8 +9,10 @@ import org.openapitools.codegen.utils.ModelUtils;
 
 import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 
@@ -54,35 +56,46 @@ public final class JavaDefaultValueRenderer {
             return "null";
         }
 
-        if (ModelUtils.isArraySchema(resolvedSchema) && defaultNode.isArray() && property != null
-                && property.items != null) {
-            return this.renderArrayDefault(property, resolvedSchema, defaultNode);
-        }
         if (defaultNode.isValueNode()
                 && (ModelUtils.isByteArraySchema(resolvedSchema) || ModelUtils.isBinarySchema(resolvedSchema))) {
             return this.renderDefaultScalar(property, resolvedSchema, defaultNode, null);
         }
-        if (this.isObjectLike(resolvedSchema) && defaultNode.isObject()) {
-            return this.renderObjectDefault(property, resolvedSchema, defaultNode);
+        final Set<String> imports = new LinkedHashSet<>();
+        final String expression;
+        if (ModelUtils.isArraySchema(resolvedSchema) && defaultNode.isArray() && property != null
+                && property.items != null) {
+            expression = this.renderArrayDefault(property, resolvedSchema, defaultNode, imports);
+        } else if (this.isObjectLike(resolvedSchema) && defaultNode.isObject()) {
+            expression = this.renderObjectDefault(property, resolvedSchema, defaultNode, imports);
+        } else {
+            return null;
         }
-
-        return null;
+        if (expression != null && !imports.isEmpty()) {
+            property.vendorExtensions.put(AbstractJavaCodegen.X_JAVA_DEFAULT_VALUE_IMPORTS, Set.copyOf(imports));
+        }
+        return expression;
     }
 
-    private String renderArrayDefault(CodegenProperty property, Schema schema, JsonNode defaultNode) {
+    private String renderArrayDefault(CodegenProperty property, Schema schema, JsonNode defaultNode, Set<String> imports) {
         if (defaultNode.isEmpty()) {
             return this.context.defaultCollectionType().apply(schema, "");
         }
 
+        // A single unsupported item discards the entire array, including earlier items' imports.
+        final Set<String> itemImports = new LinkedHashSet<>();
         final List<String> values = new ArrayList<>();
         for (final JsonNode item : defaultNode) {
-            final String value = this.renderDefaultValue(property.items, schema.getItems(), item, null);
+            final String value = this.renderDefaultValue(property.items, schema.getItems(), item, null, itemImports);
             if (value == null) {
                 return null;
             }
             values.add(value);
         }
-        return this.context.defaultCollectionType().apply(schema, this.formatDefaultValues(values));
+        final String expression = this.context.defaultCollectionType().apply(schema, this.formatDefaultValues(values));
+        if (expression != null) {
+            imports.addAll(itemImports);
+        }
+        return expression;
     }
 
     private String formatDefaultValues(List<String> values) {
@@ -94,7 +107,8 @@ public final class JavaDefaultValueRenderer {
         return "\n        " + String.join(",\n        ", values) + "\n      ";
     }
 
-    private String renderDefaultValue(CodegenProperty property, Schema schema, JsonNode value, String ownerType) {
+    private String renderDefaultValue(CodegenProperty property, Schema schema, JsonNode value, String ownerType,
+            Set<String> imports) {
         if (value == null || value.isNull()) {
             return "null";
         }
@@ -104,10 +118,21 @@ public final class JavaDefaultValueRenderer {
             return null;
         }
         if (ModelUtils.isArraySchema(resolvedSchema) && value.isArray() && property != null && property.items != null) {
-            return this.renderArrayDefault(property, resolvedSchema, value);
+            final String expression = this.renderArrayDefault(property, resolvedSchema, value, imports);
+            if (expression != null) {
+                // This constructor appears in the enclosing initializer, outside the nested property's model.
+                Object type = property.vendorExtensions.get(AbstractJavaCodegen.X_JAVA_CONTAINER_INSTANTIATION_TYPE);
+                if (type instanceof String) {
+                    imports.add((String) type);
+                }
+                if (!value.isEmpty()) {
+                    imports.add("Arrays");
+                }
+            }
+            return expression;
         }
         if (this.isObjectLike(resolvedSchema) && value.isObject()) {
-            return this.renderObjectDefault(property, resolvedSchema, value);
+            return this.renderObjectDefault(property, resolvedSchema, value, imports);
         }
         if (ModelUtils.isMapSchema(resolvedSchema)) {
             return null;
@@ -115,7 +140,7 @@ public final class JavaDefaultValueRenderer {
         return this.renderDefaultScalar(property, resolvedSchema, value, ownerType);
     }
 
-    private String renderObjectDefault(CodegenProperty property, Schema schema, JsonNode defaultNode) {
+    private String renderObjectDefault(CodegenProperty property, Schema schema, JsonNode defaultNode, Set<String> imports) {
         if (defaultNode == null || defaultNode.isNull()) {
             return "null";
         }
@@ -146,7 +171,7 @@ public final class JavaDefaultValueRenderer {
             final CodegenProperty nestedProperty = this.context.fromProperty().apply(defaultProperty.getKey(),
                     propertySchema);
             final String propertyExpression = this.renderDefaultValue(nestedProperty, propertySchema,
-                    defaultProperty.getValue(), targetProperty.datatypeWithEnum);
+                    defaultProperty.getValue(), targetProperty.datatypeWithEnum, imports);
             if (propertyExpression != null) {
                 expression.append(".").append(this.context.toVarName().apply(defaultProperty.getKey())).append("(")
                         .append(propertyExpression).append(")");
