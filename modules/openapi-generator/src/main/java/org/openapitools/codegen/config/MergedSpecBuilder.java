@@ -2,16 +2,20 @@ package org.openapitools.codegen.config;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectWriter;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import com.google.common.collect.ImmutableMap;
 import io.swagger.parser.OpenAPIParser;
 import io.swagger.v3.parser.OpenAPIResolver;
 import io.swagger.v3.core.util.Json;
+import io.swagger.v3.core.util.Json31;
 import io.swagger.v3.core.util.Yaml;
+import io.swagger.v3.core.util.Yaml31;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.Operation;
 import io.swagger.v3.oas.models.PathItem;
+import io.swagger.v3.oas.models.SpecVersion;
 import io.swagger.v3.oas.models.info.Info;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.servers.Server;
@@ -25,7 +29,6 @@ import org.slf4j.LoggerFactory;
 
 import java.io.File;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -381,10 +384,14 @@ public class MergedSpecBuilder {
 
         try {
             Files.createDirectories(mergedFilePath.getParent());
-            String content = parsed.isJson
-                    ? Json.mapper().writerWithDefaultPrettyPrinter().writeValueAsString(merged)
-                    : Yaml.mapper().writerWithDefaultPrettyPrinter().writeValueAsString(merged);
-            Files.write(mergedFilePath, content.getBytes(StandardCharsets.UTF_8), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+            // OpenAPI 3.1 stores even a single schema type in Schema.getTypes(), which the 3.0 writers omit.
+            ObjectWriter writer;
+            if (merged.getSpecVersion() == SpecVersion.V31) {
+                writer = parsed.isJson ? Json31.pretty() : Yaml31.pretty();
+            } else {
+                writer = parsed.isJson ? Json.pretty() : Yaml.pretty();
+            }
+            Files.write(mergedFilePath, writer.writeValueAsBytes(merged), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
         } catch (JsonProcessingException e) {
             throw new RuntimeException("Failed to serialize merged spec", e);
         } catch (IOException e) {
@@ -417,8 +424,9 @@ public class MergedSpecBuilder {
      * key conflicts.</p>
      */
     OpenAPI mergeSpecs(List<OpenAPI> specs, List<Server> allServers) {
-        OpenAPI merged = new OpenAPI();
-        merged.openapi(resolveOutputVersion(specs));
+        String version = resolveOutputVersion(specs);
+        SpecVersion specVersion = "3.1".equals(majorMinor(version)) ? SpecVersion.V31 : SpecVersion.V30;
+        OpenAPI merged = new OpenAPI(specVersion).openapi(version);
 
         Info info = new Info()
                 .title(mergedFileInfoName)
