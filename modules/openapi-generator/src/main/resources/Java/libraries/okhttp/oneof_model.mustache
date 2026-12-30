@@ -366,9 +366,9 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
             if (!{{classname}}.class.isAssignableFrom(type.getRawType())) {
                 return null; // this class only serializes '{{classname}}' and its subtypes
             }
-            {{#vendorExtensions.x-gson-large-oneof}}
+            {{#gsonLargeOneOf}}
             return (TypeAdapter<T>) new TypeAdapter<{{classname}}>() {
-            {{/vendorExtensions.x-gson-large-oneof}}
+            {{/gsonLargeOneOf}}
             final TypeAdapter<JsonElement> elementAdapter = gson.getAdapter(JsonElement.class);
             {{#composedSchemas}}
             {{#oneOf}}
@@ -376,9 +376,9 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
             {{/oneOf}}
             {{/composedSchemas}}
 
-            {{^vendorExtensions.x-gson-large-oneof}}
+            {{^gsonLargeOneOf}}
             return (TypeAdapter<T>) new TypeAdapter<{{classname}}>() {
-            {{/vendorExtensions.x-gson-large-oneof}}
+            {{/gsonLargeOneOf}}
                 @Override
                 public void write(JsonWriter out, {{classname}} value) throws IOException {
                     if (value == null || value.getActualInstance() == null) {
@@ -392,7 +392,7 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
                     {{^vendorExtensions.x-duplicated-data-type}}
                     // check if the actual instance is of the type `{{{dataType}}}`
                     if (value.getActualInstance() instanceof {{#isArray}}List<?>{{/isArray}}{{#isMap}}Map<?, ?>{{/isMap}}{{^isMap}}{{^isArray}}{{{dataType}}}{{/isArray}}{{/isMap}}) {
-                        element = adapter{{#sanitizeDataType}}{{{dataType}}}{{/sanitizeDataType}}.toJsonTree(({{{dataType}}})value.getActualInstance());
+                        element = adapter{{#gsonAlternativeName}}{{{dataType}}}{{/gsonAlternativeName}}.toJsonTree(({{{dataType}}})value.getActualInstance());
                     }
                     {{/vendorExtensions.x-duplicated-data-type}}
                     {{/oneOf}}
@@ -424,7 +424,7 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
                     String discriminatorValue = jsonObject.get("{{{propertyBaseName}}}").getAsString();
                     {{#mappedModels}}
                     if ("{{{mappingName}}}".equals(discriminatorValue)) {
-                        deserialized = adapter{{#sanitizeDataType}}{{{modelName}}}{{/sanitizeDataType}}.fromJsonTree(jsonElement);
+                        deserialized = adapter{{#gsonAlternativeName}}{{{modelName}}}{{/gsonAlternativeName}}.fromJsonTree(jsonElement);
                         {{classname}} ret = new {{classname}}();
                         ret.setActualInstance(deserialized);
                         {{#isAdditionalPropertiesTrue}}
@@ -582,7 +582,7 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
                         {{/isPrimitiveType}}
                         {{/isNumber}}
                         {{/isModel}}
-                        actualAdapter = adapter{{#sanitizeDataType}}{{{dataType}}}{{/sanitizeDataType}};
+                        actualAdapter = adapter{{#gsonAlternativeName}}{{{dataType}}}{{/gsonAlternativeName}};
                         match++;
                         log.log(Level.FINER, "Input data matches schema '{{{dataType}}}'");
                     } catch (Exception e) {
@@ -1071,7 +1071,7 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
      * @throws ClassCastException if the instance is not `{{{dataType}}}`
      */
     @SuppressWarnings("unchecked")
-    public {{{dataType}}} get{{#sanitizeDataType}}{{{dataType}}}{{/sanitizeDataType}}() throws ClassCastException {
+    public {{{dataType}}} get{{#isGson}}{{#gsonAlternativeName}}{{{dataType}}}{{/gsonAlternativeName}}{{/isGson}}{{^isGson}}{{#sanitizeDataType}}{{{dataType}}}{{/sanitizeDataType}}{{/isGson}}() throws ClassCastException {
         return ({{{dataType}}})super.getActualInstance();
     }
 

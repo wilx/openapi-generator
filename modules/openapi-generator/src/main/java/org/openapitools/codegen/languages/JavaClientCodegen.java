@@ -17,6 +17,7 @@
 
 package org.openapitools.codegen.languages;
 
+import com.samskivert.mustache.Mustache;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.Operation;
 import io.swagger.v3.oas.models.media.Schema;
@@ -68,7 +69,7 @@ public class JavaClientCodegen extends AbstractJavaCodegen
 
     static final String MEDIA_TYPE = "mediaType";
     private static final int GSON_ADAPTERS_PER_BATCH = 200;
-    // Container variants may capture both a type token and an adapter.
+    // Avoid capturing too many adapters in the anonymous class constructor.
     private static final int GSON_ONEOF_FIELD_THRESHOLD = 100;
     private static final int JACKSON_ONEOF_VARIANTS_PER_METHOD = 100;
 
@@ -1657,13 +1658,6 @@ public class JavaClientCodegen extends AbstractJavaCodegen
             // continues through it like through any other ancestor
             final boolean composedParentHasNoBag = isLibrary(OKHTTP_GSON);
             for (CodegenModel cm : getAllModels(objs).values()) {
-                if (cm.getComposedSchemas() != null && cm.getComposedSchemas().getOneOf() != null
-                        && cm.getComposedSchemas().getOneOf().size() > GSON_ONEOF_FIELD_THRESHOLD) {
-                    cm.vendorExtensions.put("x-gson-large-oneof", true);
-                    for (CodegenProperty variant : cm.getComposedSchemas().getOneOf()) {
-                        variant.vendorExtensions.put("x-gson-large-oneof", true);
-                    }
-                }
                 if (!composedParentHasNoBag && !rendersAsPojo(cm)) {
                     // an okhttp wrapper extends AbstractOpenApiSchema, so it cannot inherit a bag from
                     // its allOf parent; it keeps declaring its own
@@ -1901,6 +1895,38 @@ public class JavaClientCodegen extends AbstractJavaCodegen
         return objs;
     }
 
+    private void configureGsonAlternatives(ModelMap wrapper) {
+        CodegenComposedSchemas schemas = wrapper.getModel().getComposedSchemas();
+        if (schemas == null) {
+            return;
+        }
+        List<CodegenProperty> variants = schemas.getOneOf() != null ? schemas.getOneOf() : schemas.getAnyOf();
+        if (variants == null) {
+            return;
+        }
+
+        // fromProperty caches alternatives across models. Both the names and the adapter
+        // factory scope belong to this wrapper, never to the shared CodegenProperty.
+        wrapper.put("gsonLargeOneOf", schemas.getOneOf() != null && variants.size() > GSON_ONEOF_FIELD_THRESHOLD);
+
+        // Allocate independently of matching order. Prefer named types over containers,
+        // and reserve every natural name before adding suffixes (e.g. MapStringObject2).
+        Map<String, String> names = new LinkedHashMap<>();
+        variants.stream().sorted(Comparator.comparing((CodegenProperty p) -> p.isContainer)
+                        .thenComparing(p -> p.dataType))
+                .forEach(p -> names.put(p.dataType, sanitizeDataType(p.dataType)));
+        Set<String> reserved = new HashSet<>(names.values());
+        Set<String> assigned = new HashSet<>();
+        names.replaceAll((type, name) -> assigned.add(name) ? name : JavaIdentifiers.uniqueName(name, reserved::add));
+
+        // Discriminator mappings refer to the same alternatives by modelName.
+        wrapper.put("gsonAlternativeName", (Mustache.Lambda) (fragment, writer) -> {
+            String type = fragment.execute();
+            String name = names.get(type);
+            writer.write(name != null ? name : sanitizeDataType(type));
+        });
+    }
+
     @SuppressWarnings("unchecked")
     @Override
     public ModelsMap postProcessModels(ModelsMap objs) {
@@ -1954,6 +1980,9 @@ public class JavaClientCodegen extends AbstractJavaCodegen
                     cm.isNullable = true;
                     cm.anyOf.remove("ModelNull");
                 }
+            }
+            if ((isLibrary(OKHTTP_GSON) || isLibrary(OKHTTP)) && SERIALIZATION_LIBRARY_GSON.equals(getSerializationLibrary())) {
+                configureGsonAlternatives(mo);
             }
             if (this.parcelableModel && !cm.isEnum) {
                 ((ArrayList<String>) cm.getVendorExtensions().get(X_IMPLEMENTS)).add("Parcelable");

@@ -1,7 +1,7 @@
 {{#composedSchemas.anyOf}}
 {{#isMap}}
 {{^vendorExtensions.x-duplicated-data-type}}
-    private static void validate{{#sanitizeDataType}}{{{dataType}}}{{/sanitizeDataType}}(JsonElement jsonElement) throws IOException {
+    private static void validate{{#gsonAlternativeName}}{{{dataType}}}{{/gsonAlternativeName}}(JsonElement jsonElement) throws IOException {
         if (!jsonElement.isJsonObject()) {
             throw new IllegalArgumentException("Expected a JSON object but got " + jsonElement);
         }

@@ -190,7 +190,7 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
         try {
             // validate the JSON object to see if any exception is thrown
             {{#isMap}}
-            validate{{#sanitizeDataType}}{{{dataType}}}{{/sanitizeDataType}}(jsonElement);
+            validate{{#gsonAlternativeName}}{{{dataType}}}{{/gsonAlternativeName}}(jsonElement);
             {{/isMap}}
             {{^isMap}}
             {{#isModel}}
@@ -321,7 +321,7 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
                     {{^vendorExtensions.x-duplicated-data-type}}
                     // check if the actual instance is of the type `{{{dataType}}}`
                     if (value.getActualInstance() instanceof {{#isArray}}List<?>{{/isArray}}{{#isMap}}Map<?, ?>{{/isMap}}{{^isMap}}{{^isArray}}{{{dataType}}}{{/isArray}}{{/isMap}}) {
-                        element = adapter{{#sanitizeDataType}}{{{dataType}}}{{/sanitizeDataType}}.toJsonTree(({{{dataType}}})value.getActualInstance());
+                        element = adapter{{#gsonAlternativeName}}{{{dataType}}}{{/gsonAlternativeName}}.toJsonTree(({{{dataType}}})value.getActualInstance());
                     }
                     {{/vendorExtensions.x-duplicated-data-type}}
                     {{/anyOf}}
@@ -360,7 +360,7 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
                             switch (discriminatorElement.getAsString()) {
                             {{#mappedModels}}
                                 case "{{{mappingName}}}":
-                                    deserialized = adapter{{#sanitizeDataType}}{{{modelName}}}{{/sanitizeDataType}}.fromJsonTree(jsonObject);
+                                    deserialized = adapter{{#gsonAlternativeName}}{{{modelName}}}{{/gsonAlternativeName}}.fromJsonTree(jsonObject);
                                     new{{classname}}.setActualInstance(deserialized);
                                     {{#isAdditionalPropertiesTrue}}
                                     collectUnconsumedProperties(new{{classname}}, jsonElement, gson);
@@ -385,7 +385,7 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
                     try {
                         // validate the JSON object to see if any exception is thrown
                         {{#isMap}}
-                        validate{{#sanitizeDataType}}{{{dataType}}}{{/sanitizeDataType}}(jsonElement);
+                        validate{{#gsonAlternativeName}}{{{dataType}}}{{/gsonAlternativeName}}(jsonElement);
                         {{/isMap}}
                         {{^isMap}}
                         {{#isModel}}
@@ -474,7 +474,7 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
                         {{/isModel}}
                         {{/isMap}}
                         {{classname}} ret = new {{classname}}();
-                        ret.setActualInstance(adapter{{#sanitizeDataType}}{{{dataType}}}{{/sanitizeDataType}}.fromJsonTree(jsonElement));
+                        ret.setActualInstance(adapter{{#gsonAlternativeName}}{{{dataType}}}{{/gsonAlternativeName}}.fromJsonTree(jsonElement));
                         {{#isAdditionalPropertiesTrue}}
                         collectUnconsumedProperties(ret, jsonElement, gson);
                         {{/isAdditionalPropertiesTrue}}
@@ -963,7 +963,7 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
      * @throws ClassCastException if the instance is not `{{{dataType}}}`
      */
     @SuppressWarnings("unchecked")
-    public {{{dataType}}} get{{#sanitizeDataType}}{{{dataType}}}{{/sanitizeDataType}}() throws ClassCastException {
+    public {{{dataType}}} get{{#isGson}}{{#gsonAlternativeName}}{{{dataType}}}{{/gsonAlternativeName}}{{/isGson}}{{^isGson}}{{#sanitizeDataType}}{{{dataType}}}{{/sanitizeDataType}}{{/isGson}}() throws ClassCastException {
         return ({{{dataType}}})super.getActualInstance();
     }
 

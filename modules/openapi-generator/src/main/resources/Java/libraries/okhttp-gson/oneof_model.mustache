@@ -44,9 +44,9 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
             if (!{{classname}}.class.isAssignableFrom(type.getRawType())) {
                 return null; // this class only serializes '{{classname}}' and its subtypes
             }
-            {{#vendorExtensions.x-gson-large-oneof}}
+            {{#gsonLargeOneOf}}
             return (TypeAdapter<T>) new TypeAdapter<{{classname}}>() {
-            {{/vendorExtensions.x-gson-large-oneof}}
+            {{/gsonLargeOneOf}}
             final TypeAdapter<JsonElement> elementAdapter = gson.getAdapter(JsonElement.class);
             {{#composedSchemas}}
             {{#oneOf}}
@@ -54,9 +54,9 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
             {{/oneOf}}
             {{/composedSchemas}}
 
-            {{^vendorExtensions.x-gson-large-oneof}}
+            {{^gsonLargeOneOf}}
             return (TypeAdapter<T>) new TypeAdapter<{{classname}}>() {
-            {{/vendorExtensions.x-gson-large-oneof}}
+            {{/gsonLargeOneOf}}
                 @Override
                 public void write(JsonWriter out, {{classname}} value) throws IOException {
                     if (value == null || value.getActualInstance() == null) {
@@ -72,18 +72,18 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
                     {{#isPrimitiveType}}
                     {{^isMap}}
                     {{#isArray}}
-                        JsonArray array = adapter{{#sanitizeDataType}}{{{dataType}}}{{/sanitizeDataType}}.toJsonTree(({{{dataType}}})value.getActualInstance()).getAsJsonArray();
+                        JsonArray array = adapter{{#gsonAlternativeName}}{{{dataType}}}{{/gsonAlternativeName}}.toJsonTree(({{{dataType}}})value.getActualInstance()).getAsJsonArray();
                         elementAdapter.write(out, array);
                         return;
                     {{/isArray}}
                     {{^isArray}}
-                        JsonPrimitive primitive = adapter{{#sanitizeDataType}}{{{dataType}}}{{/sanitizeDataType}}.toJsonTree(({{{dataType}}})value.getActualInstance()).getAsJsonPrimitive();
+                        JsonPrimitive primitive = adapter{{#gsonAlternativeName}}{{{dataType}}}{{/gsonAlternativeName}}.toJsonTree(({{{dataType}}})value.getActualInstance()).getAsJsonPrimitive();
                         elementAdapter.write(out, primitive);
                         return;
                     {{/isArray}}
                     {{/isMap}}
                     {{#isMap}}
-                        JsonObject object = adapter{{#sanitizeDataType}}{{{dataType}}}{{/sanitizeDataType}}.toJsonTree(({{{dataType}}})value.getActualInstance()).getAsJsonObject();
+                        JsonObject object = adapter{{#gsonAlternativeName}}{{{dataType}}}{{/gsonAlternativeName}}.toJsonTree(({{{dataType}}})value.getActualInstance()).getAsJsonObject();
                         elementAdapter.write(out, object);
                         return;
                     {{/isMap}}
@@ -92,7 +92,7 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
                     {{#isArray}}
                         List<?> list = (List<?>) value.getActualInstance();
                         if (!list.isEmpty() && list.get(0) instanceof {{{items.dataType}}}) {
-                            JsonArray array = adapter{{#sanitizeDataType}}{{{dataType}}}{{/sanitizeDataType}}.toJsonTree(({{{dataType}}})value.getActualInstance()).getAsJsonArray();
+                            JsonArray array = adapter{{#gsonAlternativeName}}{{{dataType}}}{{/gsonAlternativeName}}.toJsonTree(({{{dataType}}})value.getActualInstance()).getAsJsonArray();
                             elementAdapter.write(out, array);
                             return;
                         }
@@ -101,7 +101,7 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
                     {{^isMap}}
                     {{^isArray}}
                     {{^isPrimitiveType}}
-                        JsonElement element = adapter{{#sanitizeDataType}}{{{dataType}}}{{/sanitizeDataType}}.toJsonTree(({{{dataType}}})value.getActualInstance());
+                        JsonElement element = adapter{{#gsonAlternativeName}}{{{dataType}}}{{/gsonAlternativeName}}.toJsonTree(({{{dataType}}})value.getActualInstance());
                         elementAdapter.write(out, element);
                         return;
                     {{/isPrimitiveType}}
@@ -132,7 +132,7 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
                         switch (jsonObject.get("{{{propertyBaseName}}}").getAsString()) {
                         {{#mappedModels}}
                             case "{{{mappingName}}}":
-                                deserialized = adapter{{modelName}}.fromJsonTree(jsonObject);
+                                deserialized = adapter{{#gsonAlternativeName}}{{{modelName}}}{{/gsonAlternativeName}}.fromJsonTree(jsonObject);
                                 new{{classname}}.setActualInstance(deserialized);
                                 return new{{classname}};
                         {{/mappedModels}}
@@ -160,14 +160,14 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
                         if (!jsonElement.getAsJsonPrimitive().isNumber()) {
                             throw new IllegalArgumentException(String.format(java.util.Locale.ROOT, "Expected json element to be of type Number in the JSON string but got `%s`", jsonElement.toString()));
                         }
-                        actualAdapter = adapter{{#sanitizeDataType}}{{{dataType}}}{{/sanitizeDataType}};
+                        actualAdapter = adapter{{#gsonAlternativeName}}{{{dataType}}}{{/gsonAlternativeName}};
                     {{/isNumber}}
                     {{^isNumber}}
                     {{#isPrimitiveType}}
                         if (!jsonElement.getAsJsonPrimitive().is{{#isBoolean}}Boolean{{/isBoolean}}{{#isString}}String{{/isString}}{{^isString}}{{^isBoolean}}Number{{/isBoolean}}{{/isString}}()) {
                             throw new IllegalArgumentException(String.format(java.util.Locale.ROOT, "Expected json element to be of type {{#isBoolean}}Boolean{{/isBoolean}}{{#isString}}String{{/isString}}{{^isString}}{{^isBoolean}}Number{{/isBoolean}}{{/isString}} in the JSON string but got `%s`", jsonElement.toString()));
                         }
-                        actualAdapter = adapter{{#sanitizeDataType}}{{{dataType}}}{{/sanitizeDataType}};
+                        actualAdapter = adapter{{#gsonAlternativeName}}{{{dataType}}}{{/gsonAlternativeName}};
                     {{/isPrimitiveType}}
                     {{/isNumber}}
                     {{^isNumber}}
@@ -178,7 +178,7 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
                     {{^isUuid}}
                         {{#sanitizeDataType}}{{{dataType}}}{{/sanitizeDataType}}.validateJsonElement(jsonElement);
                     {{/isUuid}}
-                        actualAdapter = adapter{{#sanitizeDataType}}{{{dataType}}}{{/sanitizeDataType}};
+                        actualAdapter = adapter{{#gsonAlternativeName}}{{{dataType}}}{{/gsonAlternativeName}};
                     {{/isPrimitiveType}}
                     {{/isNumber}}
                     {{/isMap}}
@@ -211,7 +211,7 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
                         {{/isNumber}}
                         {{/items}}
                         }
-                        actualAdapter = adapter{{#sanitizeDataType}}{{{dataType}}}{{/sanitizeDataType}};
+                        actualAdapter = adapter{{#gsonAlternativeName}}{{{dataType}}}{{/gsonAlternativeName}};
                     {{/isArray}}
                     {{#isMap}}
                         if (!jsonElement.isJsonObject()) {
@@ -243,7 +243,7 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
                         {{/items}}
                         }
                         {{/isFreeFormObject}}
-                        actualAdapter = adapter{{#sanitizeDataType}}{{{dataType}}}{{/sanitizeDataType}};
+                        actualAdapter = adapter{{#gsonAlternativeName}}{{{dataType}}}{{/gsonAlternativeName}};
                     {{/isMap}}
                         match++;
                         log.log(Level.FINER, "Input data matches schema '{{{dataType}}}'");
@@ -258,7 +258,7 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
                     try {
                         // validate the JSON object to see if any exception is thrown
                         {{.}}.validateJsonElement(jsonElement);
-                        actualAdapter = adapter{{.}};
+                        actualAdapter = adapter{{#gsonAlternativeName}}{{{dataType}}}{{/gsonAlternativeName}};
                         match++;
                         log.log(Level.FINER, "Input data matches schema '{{{.}}}'");
                     } catch (Exception e) {
@@ -372,7 +372,7 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
      * @throws ClassCastException if the instance is not `{{dataType}}`
      */
     @SuppressWarnings("unchecked")
-    public {{{dataType}}} get{{#sanitizeDataType}}{{{dataType}}}{{/sanitizeDataType}}() throws ClassCastException {
+    public {{{dataType}}} get{{#gsonAlternativeName}}{{{dataType}}}{{/gsonAlternativeName}}() throws ClassCastException {
         return ({{{dataType}}})super.getActualInstance();
     }
 
