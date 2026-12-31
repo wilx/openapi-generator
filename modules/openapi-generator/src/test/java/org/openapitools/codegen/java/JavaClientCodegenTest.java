@@ -4862,9 +4862,30 @@ public class JavaClientCodegenTest {
         return client.read(wire, type);
     }
 
+    private Iterator<AllOfClient> newWrapperClients(Serializer serializer) {
+        List<AllOfClient> clients = new ArrayList<>();
+        nprDocumentClients().forEachRemaining(client -> {
+            if (!existingWrapper(client) && client.serializer == serializer) {
+                clients.add(client);
+            }
+        });
+        return clients.iterator();
+    }
+
+    @DataProvider
+    public Iterator<AllOfClient> jacksonWrapperClients() {
+        return newWrapperClients(Serializer.JACKSON);
+    }
+
+    @Test(dataProvider = "jacksonWrapperClients")
+    public void testJacksonAnyOfWrapper(AllOfClient client) throws Exception {
+        checkAnyOfWrapper(client);
+    }
+
     private static ClientOptInput compositionInput(AllOfClient client, String fixture) {
         return client.modelInput("src/test/resources/3_0/java/" + fixture + ".yaml", config -> {
-            if (JAVA_GENERATOR.equals(client.generator)) {
+            config.addGlobalProperty(SUPPORTING_FILES, "AbstractOpenApiSchema.java");
+            if (JAVA_GENERATOR.equals(client.generator) || "java-helidon-client".equals(client.generator)) {
                 config.addAdditionalProperty(SERIALIZATION_LIBRARY, client.serializer.toString());
                 if (Set.of(NATIVE, JERSEY2, JERSEY3, OKHTTP, OKHTTP_GSON).contains(client.library)) {
                     // Compile with the actual serializers, including JSON.GenericType for narrowed collections.
