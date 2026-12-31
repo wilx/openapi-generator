@@ -3514,6 +3514,9 @@ public class DefaultCodegen implements CodegenConfig {
             // Reconciled properties now use the enum and methods inherited from the parent.
             setOverrideFlags(codegenModel);
         }
+        // An inherited enum may have been the last property declared by the child.
+        codegenModel.emptyVars = codegenModel.vars.isEmpty();
+        codegenModel.hasVars = !codegenModel.emptyVars;
         return codegenModel;
     }
 
