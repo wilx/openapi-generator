@@ -245,6 +245,9 @@ public class JavaClientCodegen extends AbstractJavaCodegen
     public JavaClientCodegen() {
         super();
         modelInheritance = new JavaModelInheritance();
+        if (getTag() == CodegenType.CLIENT) {
+            cliOptions.add(JavaCompositionAnalyzer.cliOption());
+        }
 
         // TODO: Move GlobalFeature.ParameterizedServer to library: jersey after moving featureSet to generatorMetadata
         modifyFeatureSet(features -> features

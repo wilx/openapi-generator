@@ -677,6 +677,9 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
             {{^vendorExtensions.x-duplicated-data-type}}
             // deserialize {{{dataType}}}
             try {
+                {{#vendorExtensions.x-java-anyof-match}}
+{{>java/anyof_jackson_match}}
+                {{/vendorExtensions.x-java-anyof-match}}
                 {{^useJackson3}}
                 deserialized = tree.traverse(jp.getCodec()).readValueAs(new TypeReference<{{{dataType}}}>() {});
                 {{/useJackson3}}

@@ -27,14 +27,14 @@ import org.openapitools.codegen.model.ModelsMap;
 import org.openapitools.codegen.utils.ModelUtils;
 
 import java.nio.file.Paths;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.stream.Collectors;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /** Assemble explicit Java unions before DefaultCodegen connects the parent and child models. */
 final class JavaAnyOfModels {
@@ -115,13 +115,14 @@ final class JavaAnyOfModels {
                                              Map<String, Schema> schemas) {
         CodegenModel parent = group.getModels().get(0).getModel();
         parent.vendorExtensions.put("x-java-anyof-hierarchy", true);
-        boolean gson = config instanceof AndroidClientCodegen || config.additionalProperties().containsKey("gson")
-                || Boolean.TRUE.equals(config.additionalProperties().get("isGson"));
+        boolean gson = usesGson(config);
         if ((gson && !Set.of("okhttp-gson", "okhttp").contains(config.getLibrary()))
-                || "java-helidon-client".equals(config.getName()) || "jaxrs-cxf-client".equals(config.getName())) {
+                || config.additionalProperties().containsKey("micronaut_serde_jackson")
+                || config instanceof JavaHelidonClientCodegen || config instanceof JavaCXFClientCodegen) {
             // These clients normally bind the requested parent without consulting the discriminator.
             List<CodegenProperty> alternatives = schema.getAnyOf().stream()
                     .map(branch -> config.fromProperty("anyOf", branch, false)).collect(Collectors.toList());
+            group.put("javaAnyOfSerdeBase", config.additionalProperties().containsKey("micronaut_serde_jackson"));
             group.put("javaAnyOfDispatch", metadata(config, parent, schema, schemas, alternatives));
         }
     }
@@ -130,6 +131,7 @@ final class JavaAnyOfModels {
                                            Schema<?> schema, Map<String, Schema> schemas, List<CodegenModel> implementors) {
         Map<String, Object> metadata = metadata(config, union, schema, schemas, union.getComposedSchemas().getAnyOf());
         Set<String> getters = new LinkedHashSet<>();
+        metadata.put("interfaceUnion", true);
         for (CodegenModel model : implementors) {
             if (Boolean.TRUE.equals(metadata.get("jacksonUnion"))) {
                 // Jackson inherits @JsonDeserialize from interfaces. Reset it on the concrete
@@ -152,7 +154,7 @@ final class JavaAnyOfModels {
                 }
                 String type = property.datatypeWithEnum;
                 if (property.isEnum && !property.isEnumRef) {
-                    type = "jaxrs-cxf-client".equals(config.getName()) ? property.dataType : model.classname + "." + type;
+                    type = config instanceof JavaCXFClientCodegen ? property.dataType : model.classname + "." + type;
                 }
                 getters.add(type + " " + property.getter + "()");
             }
@@ -167,7 +169,16 @@ final class JavaAnyOfModels {
                                        Schema<?> schema, Map<String, Schema> schemas) {
         String library = config.getLibrary();
         if ("java".equals(config.getName()) && Set.of("native", "jersey2", "jersey3", "okhttp", "okhttp-gson").contains(library)) {
-            // These libraries already provide public, library-specific wrapper APIs.
+            // Keep the existing public API. Check shape before Jackson can coerce
+            // a number to a string. Properties may be shared with unrelated models.
+            List<CodegenProperty> alternatives = new ArrayList<>();
+            for (CodegenProperty original : union.getComposedSchemas().getAnyOf()) {
+                CodegenProperty property = original.clone();
+                Schema<?> branch = schema.getAnyOf().get(alternatives.size());
+                property.vendorExtensions.put("x-java-anyof-match", match(config, property, branch, schemas));
+                alternatives.add(property);
+            }
+            union.getComposedSchemas().setAnyOf(alternatives);
             group.put("useOneOfDiscriminatorLookup", true);
             return;
         }
@@ -182,12 +193,16 @@ final class JavaAnyOfModels {
         group.put("javaAnyOf", metadata);
     }
 
+    private static boolean usesGson(DefaultCodegen config) {
+        return config instanceof AndroidClientCodegen || config.additionalProperties().containsKey("gson")
+                || Boolean.TRUE.equals(config.additionalProperties().get("isGson"));
+    }
+
     private static Map<String, Object> metadata(DefaultCodegen config, CodegenModel union, Schema<?> schema,
                                                 Map<String, Schema> schemas, List<CodegenProperty> properties) {
         Map<String, Object> metadata = new LinkedHashMap<>();
         metadata.put("nullableUnion", union.isNullable);
-        boolean gson = config instanceof AndroidClientCodegen || config.additionalProperties().containsKey("gson")
-                || Boolean.TRUE.equals(config.additionalProperties().get("isGson"));
+        boolean gson = usesGson(config);
         metadata.put("gsonUnion", gson);
         metadata.put("okHttpGson", gson && Set.of("okhttp-gson", "okhttp").contains(config.getLibrary()));
         boolean jsonb = config.additionalProperties().containsKey("jsonb")
@@ -210,7 +225,7 @@ final class JavaAnyOfModels {
             CodegenProperty property = properties.get(i);
             String type = property.dataType;
             String raw = type.contains("<") ? type.substring(0, type.indexOf('<')) : type;
-            Map<String, Object> item = new LinkedHashMap<>();
+            Map<String, Object> item = match(config, property, schema.getAnyOf().get(i), schemas);
             item.put("type", type);
             item.put("raw", raw);
             item.put("constructor", constructors.add(raw));
@@ -219,11 +234,6 @@ final class JavaAnyOfModels {
                 item.put("accessor", getter);
             }
             item.put("queryModel", property.isModel && !property.isContainer);
-            item.put(shape(property), true);
-            Set<String> required = new LinkedHashSet<>();
-            Schema<?> branch = schema.getAnyOf().get(i);
-            JavaCompositionAnalyzer.collectRequired(branch, schemas, required, new HashSet<>());
-            item.put("requiredKeys", required.stream().map(config::escapeText).collect(Collectors.toList()));
             if (union.discriminator != null && union.discriminator.getMappedModels() != null) {
                 metadata.put("discriminatorKey", config.escapeText(union.discriminator.getPropertyBaseName()));
                 union.discriminator.getMappedModels().stream().filter(m -> raw.equals(m.getModelName())).forEach(mapping -> {
@@ -238,6 +248,16 @@ final class JavaAnyOfModels {
         metadata.put("alternatives", alternatives);
         metadata.put("bindings", bindings);
         return metadata;
+    }
+
+    private static Map<String, Object> match(DefaultCodegen config, CodegenProperty property,
+                                             Schema<?> branch, Map<String, Schema> schemas) {
+        Map<String, Object> match = new LinkedHashMap<>();
+        match.put(shape(property), true);
+        Set<String> required = new LinkedHashSet<>();
+        JavaCompositionAnalyzer.collectRequired(branch, schemas, required, new HashSet<>());
+        match.put("requiredKeys", required.stream().map(config::escapeText).collect(Collectors.toList()));
+        return match;
     }
 
     private static String shape(CodegenProperty property) {

@@ -25,8 +25,7 @@ import {{rootJavaEEPackage}}.json.bind.annotation.JsonbCreator;
 {{#vendorExtensions.x-class-extra-annotation}}
 {{{.}}}
 {{/vendorExtensions.x-class-extra-annotation}}
-{{#javaAnyOfDispatch}}{{>java/anyof_dispatch}}{{/javaAnyOfDispatch}}{{#vendorExtensions.x-java-anyof-jackson}}@{{.}}.databind.annotation.JsonDeserialize
-{{/vendorExtensions.x-java-anyof-jackson}}public {{#vendorExtensions.x-java-anyof-base}}abstract {{/vendorExtensions.x-java-anyof-base}}class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}}{{/parent}}{{#vendorExtensions.x-implements}}{{#-first}} implements {{{.}}}{{/-first}}{{^-first}}, {{{.}}}{{/-first}}{{/vendorExtensions.x-implements}} {
+{{#javaAnyOfDispatch}}{{>java/anyof_dispatch}}{{/javaAnyOfDispatch}}{{#vendorExtensions.x-java-anyof-jackson}}{{>java/anyof_jackson_implementation}}{{/vendorExtensions.x-java-anyof-jackson}}public {{#vendorExtensions.x-java-anyof-base}}abstract {{/vendorExtensions.x-java-anyof-base}}class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}}{{/parent}}{{#vendorExtensions.x-implements}}{{#-first}} implements {{{.}}}{{/-first}}{{^-first}}, {{{.}}}{{/-first}}{{/vendorExtensions.x-implements}} {
 {{#javaAnyOfDispatch}}{{#gsonUnion}}{{>java/anyof_gson}}{{/gsonUnion}}{{#jsonbUnion}}{{>java/anyof_jsonb}}{{/jsonbUnion}}{{/javaAnyOfDispatch}}  {{#vars}}{{#isEnum}}{{^isContainer}}
 {{>enumClass}}{{/isContainer}}{{#isContainer}}{{#mostInnerItems}}
 {{>enumClass}}{{/mostInnerItems}}{{/isContainer}}{{/isEnum}}

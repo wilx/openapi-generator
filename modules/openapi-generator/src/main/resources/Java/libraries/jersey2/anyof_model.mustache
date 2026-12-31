@@ -72,6 +72,9 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
             {{#anyOf}}
             // deserialize {{{dataType}}}{{#isNullable}} (nullable){{/isNullable}}
             try {
+                {{#vendorExtensions.x-java-anyof-match}}
+{{>java/anyof_jackson_match}}
+                {{/vendorExtensions.x-java-anyof-match}}
                 {{^isArray}}
                 {{^isMap}}
                 deserialized = tree.traverse(jp.getCodec()).readValueAs({{{dataType}}}.class);

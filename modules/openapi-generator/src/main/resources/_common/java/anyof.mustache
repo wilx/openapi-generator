@@ -8,9 +8,7 @@ import java.util.Map;
 import java.util.Set;
 
 {{#jacksonUnion}}
-{{#wrapperUnion}}
 @{{jacksonRoot}}.databind.annotation.JsonSerialize(using = {{classname}}.Serializer.class)
-{{/wrapperUnion}}
 @{{jacksonRoot}}.databind.annotation.JsonDeserialize(using = {{classname}}.Deserializer.class)
 {{/jacksonUnion}}
 {{#gsonUnion}}
@@ -92,7 +90,11 @@ public class {{classname}} extends AbstractOpenApiSchema {
         }
         {{/queryModel}}
         {{/alternatives}}
-        return value == null ? "" : prefix + "=" + {{invokerPackage}}.ApiClient.urlEncode(String.valueOf(value));
+        try {
+            return value == null ? "" : prefix + "=" + java.net.URLEncoder.encode(String.valueOf(value), "UTF-8").replace("+", "%20");
+        } catch (java.io.UnsupportedEncodingException impossible) {
+            throw new IllegalStateException(impossible);
+        }
     }
     {{/supportUrlQuery}}
 {{/wrapperUnion}}

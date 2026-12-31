@@ -1,10 +1,10 @@
-{{#wrapperUnion}}
+{{^interfaceUnion}}
     @jakarta.inject.Singleton
     public static final class Serializer implements io.micronaut.serde.Serializer<{{classname}}> {
         @Override
         public void serialize(io.micronaut.serde.Encoder encoder, EncoderContext context,
                 io.micronaut.core.type.Argument<? extends {{classname}}> type, {{classname}} value) throws java.io.IOException {
-            Object item = value.getActualInstance();
+            Object item = {{#wrapperUnion}}value.getActualInstance(){{/wrapperUnion}}{{^wrapperUnion}}value{{/wrapperUnion}};
             if (item == null) {
                 encoder.encodeNull();
             } else {
@@ -15,11 +15,11 @@
         private <T> void write(io.micronaut.serde.Encoder encoder, EncoderContext context, Object item,
                 Class<T> target) throws java.io.IOException {
             io.micronaut.core.type.Argument<T> arg = io.micronaut.core.type.Argument.of(target);
-            context.findSerializer(arg).createSpecific(context, arg).serialize(encoder, context, arg, target.cast(item));
+            context.findSerializer({{#wrapperUnion}}arg{{/wrapperUnion}}{{^wrapperUnion}}io.micronaut.core.type.Argument.OBJECT_ARGUMENT{{/wrapperUnion}}).createSpecific(context, arg).serialize(encoder, context, arg, target.cast(item));
         }
     }
 
-{{/wrapperUnion}}
+{{/interfaceUnion}}
     @jakarta.inject.Singleton
     public static final class Deserializer implements io.micronaut.serde.Deserializer<{{classname}}> {
         private final jakarta.inject.Provider<io.micronaut.json.JsonMapper> mapper;

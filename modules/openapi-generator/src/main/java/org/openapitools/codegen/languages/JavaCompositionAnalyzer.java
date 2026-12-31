@@ -20,6 +20,7 @@ import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.SpecVersion;
 import io.swagger.v3.oas.models.media.ComposedSchema;
 import io.swagger.v3.oas.models.media.Schema;
+import org.openapitools.codegen.CliOption;
 import org.openapitools.codegen.CodegenConfig;
 import org.openapitools.codegen.CodegenModel;
 import org.openapitools.codegen.utils.ModelUtils;
@@ -44,6 +45,15 @@ final class JavaCompositionAnalyzer {
     static final String OPTION = "anyOfRepresentation";
     static final String REPRESENTATION = "x-java-anyof-representation";
     private static final Logger LOGGER = LoggerFactory.getLogger(JavaCompositionAnalyzer.class);
+
+    static CliOption cliOption() {
+        return CliOption.newString(OPTION, "Select how the Java client represents anyOf schemas. "
+                        + "Explicit interface and inheritance requests fall back to a wrapper for ineligible unions.", "auto")
+                .addEnum("auto", "Keep the library default, including inheritance for discriminated anyOf parents.")
+                .addEnum("wrapper", "Store one matching alternative in an AbstractOpenApiSchema wrapper.")
+                .addEnum("interface", "Use an interface for generated objects distinguished by a discriminator or required fields.")
+                .addEnum("inheritance", "Use a POJO when every alternative directly extends the discriminated parent via allOf.");
+    }
 
     static String option(CodegenConfig config) {
         String value = String.valueOf(config.additionalProperties().getOrDefault(OPTION, "auto"));

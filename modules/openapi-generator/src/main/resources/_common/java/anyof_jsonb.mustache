@@ -19,7 +19,6 @@
         }
     }
 
-
 {{/jsonbSerializer}}
     public static final class Deserializer implements {{rootJavaEEPackage}}.json.bind.serializer.JsonbDeserializer<{{classname}}> {
         private abstract static class TypeRef<T> {
@@ -50,6 +49,10 @@
                     {{{type}}} item = {{invokerPackage}}.JSON.getJsonb().fromJson(node.toString(), {{{raw}}}.class);
                     {{/okHttpJsonb}}
                     {{^okHttpJsonb}}
+                    // Scalar deserializers read the current token. Container deserializers advance the parser.
+                    if (object == null && shape != {{rootJavaEEPackage}}.json.JsonValue.ValueType.ARRAY) {
+                        input.next();
+                    }
                     {{{type}}} item = context.deserialize(new TypeRef<{{{type}}}>() {}.type(), input);
                     {{/okHttpJsonb}}
                     {{#wrapperUnion}}

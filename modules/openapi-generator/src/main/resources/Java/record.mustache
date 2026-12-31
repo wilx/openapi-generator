@@ -37,7 +37,7 @@ import {{invokerPackage}}.ApiClient;
 {{#vendorExtensions.x-class-extra-annotation}}
 {{{.}}}
 {{/vendorExtensions.x-class-extra-annotation}}
-public record {{classname}}(
+{{#vendorExtensions.x-java-anyof-jackson}}{{>java/anyof_jackson_implementation}}{{/vendorExtensions.x-java-anyof-jackson}}public record {{classname}}(
 {{#vars}}
     {{#vendorExtensions.x-field-extra-annotation}}
     {{{.}}}

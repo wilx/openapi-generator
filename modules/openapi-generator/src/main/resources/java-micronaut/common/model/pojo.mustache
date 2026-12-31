@@ -11,6 +11,10 @@
 {{/description}}
 {{#micronaut_serde_jackson}}
 @io.micronaut.serde.annotation.Serdeable
+{{#javaAnyOfDispatch}}
+@io.micronaut.serde.annotation.Serdeable.Serializable(using = {{classname}}.Serializer.class)
+@io.micronaut.serde.annotation.Serdeable.Deserializable(using = {{classname}}.Deserializer.class)
+{{/javaAnyOfDispatch}}
 {{/micronaut_serde_jackson}}
 {{#jackson}}
 {{! model.vars keeps redeclared properties in order even when they reuse inherited fields. }}
@@ -36,8 +40,8 @@
 {{{.}}}
 {{/vendorExtensions.x-class-extra-annotation}}{{!
 Declare the class with extends and implements
-}}{{#vendorExtensions.x-java-anyof-jackson}}@{{.}}.databind.annotation.JsonDeserialize
-{{/vendorExtensions.x-java-anyof-jackson}}public {{#vendorExtensions.x-java-anyof-base}}abstract {{/vendorExtensions.x-java-anyof-base}}class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{parent}}} {{/parent}}{{#vendorExtensions.x-implements}}{{#-first}}implements {{{.}}}{{/-first}}{{^-first}}, {{{.}}}{{/-first}}{{#-last}} {{/-last}}{{/vendorExtensions.x-implements}}{
+}}{{#vendorExtensions.x-java-anyof-jackson}}{{>java/anyof_jackson_implementation}}{{/vendorExtensions.x-java-anyof-jackson}}public {{#vendorExtensions.x-java-anyof-base}}abstract {{/vendorExtensions.x-java-anyof-base}}class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{parent}}} {{/parent}}{{#vendorExtensions.x-implements}}{{#-first}}implements {{{.}}}{{/-first}}{{^-first}}, {{{.}}}{{/-first}}{{#-last}} {{/-last}}{{/vendorExtensions.x-implements}}{
+{{#javaAnyOfDispatch}}{{>java/anyof_serde}}{{/javaAnyOfDispatch}}
     {{#serializableModel}}
     private static final long serialVersionUID = 1L;
 

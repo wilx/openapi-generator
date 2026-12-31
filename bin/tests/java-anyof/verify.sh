@@ -9,7 +9,7 @@ sed -e '/additionalProperties: false/d' -e '/^    Test:$/a\      required: [type
 check() {
     echo "Checking $*"
     local generator=$1 options=$2 probe=$3 mode=$4
-    local project="$work/$generator-$probe-$mode"
+    local project="$work/$generator-${library:-default}-$probe-$mode"
     local cli=(java -jar modules/openapi-generator-cli/target/openapi-generator-cli.jar)
     if [[ -n ${CLI:-} ]]; then cli=("$CLI"); fi
     "${cli[@]}" generate -g "$generator" -i "$work/open.yaml" -o "$project" \
@@ -24,6 +24,13 @@ check() {
 }
 
 for mode in wrapper interface inheritance; do
-    check java library=apache-httpclient,serializationLibrary=jackson,useJackson3=true Jackson3Probe "$mode"
+    for library in native apache-httpclient jersey3 okhttp microprofile rest-assured webclient restclient resttemplate; do
+        options="library=$library,serializationLibrary=jackson,useJackson3=true"
+        case "$library" in
+            microprofile) options+=",microprofileRestClientVersion=3.0" ;;
+            webclient|restclient|resttemplate) options+=",useSpringBoot4=true" ;;
+        esac
+        check java "$options" Jackson3Probe "$mode"
+    done
     check java-micronaut-client serializationLibrary=micronaut_serde_jackson,build=maven,configureAuth=false SerdeProbe "$mode"
 done

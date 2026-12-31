@@ -124,6 +124,7 @@ public class AndroidClientCodegen extends DefaultCodegen implements CodegenConfi
 
     public AndroidClientCodegen() {
         super();
+        cliOptions.add(JavaCompositionAnalyzer.cliOption());
         supportsInheritance = true;
 
         // TODO: Android client maintainer review.

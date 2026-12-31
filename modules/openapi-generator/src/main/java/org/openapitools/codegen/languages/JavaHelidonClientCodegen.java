@@ -69,6 +69,7 @@ public class JavaHelidonClientCodegen extends JavaHelidonCommonCodegen {
      */
     public JavaHelidonClientCodegen() {
         modelInheritance = new JavaModelInheritance();
+        cliOptions.add(JavaCompositionAnalyzer.cliOption());
         // beta for now
         generatorMetadata = GeneratorMetadata.newBuilder(generatorMetadata)
                 .stability(Stability.BETA)

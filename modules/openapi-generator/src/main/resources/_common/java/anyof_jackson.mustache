@@ -1,4 +1,4 @@
-{{#wrapperUnion}}
+
     public static final class Serializer extends {{jacksonRoot}}.databind.ser.std.StdSerializer<{{classname}}> {
         public Serializer() {
             super({{classname}}.class);
@@ -7,12 +7,11 @@
         @Override
         public void serialize({{classname}} value, {{jacksonRoot}}.core.JsonGenerator writer,
                 {{jacksonRoot}}.databind.{{^useJackson3}}SerializerProvider{{/useJackson3}}{{#useJackson3}}SerializationContext{{/useJackson3}} context){{^useJackson3}} throws java.io.IOException{{/useJackson3}} {
-            {{^useJackson3}}writer.writeObject(value.getActualInstance());{{/useJackson3}}
-            {{#useJackson3}}context.writeValue(writer, value.getActualInstance());{{/useJackson3}}
+            {{^useJackson3}}writer.writeObject({{#wrapperUnion}}value.getActualInstance(){{/wrapperUnion}}{{^wrapperUnion}}value{{/wrapperUnion}});{{/useJackson3}}
+            {{#useJackson3}}context.writeValue(writer, {{#wrapperUnion}}value.getActualInstance(){{/wrapperUnion}}{{^wrapperUnion}}value{{/wrapperUnion}});{{/useJackson3}}
         }
     }
 
-{{/wrapperUnion}}
     public static final class Deserializer extends {{jacksonRoot}}.databind.deser.std.StdDeserializer<{{classname}}> {
         public Deserializer() {
             super({{classname}}.class);

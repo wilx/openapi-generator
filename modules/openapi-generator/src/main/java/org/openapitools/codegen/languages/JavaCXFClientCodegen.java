@@ -71,6 +71,7 @@ public class JavaCXFClientCodegen extends AbstractJavaCodegen
     public JavaCXFClientCodegen() {
         super();
         modelInheritance = new JavaModelInheritance();
+        cliOptions.add(JavaCompositionAnalyzer.cliOption());
 
         supportsInheritance = true;
 
