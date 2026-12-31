@@ -4930,6 +4930,43 @@ public class JavaClientCodegenTest {
         }
     }
 
+    private static ClientOptInput membershipInput(AllOfClient client, String mode) {
+        ClientOptInput input = compositionInput(client, "anyof-memberships");
+        input.getConfig().additionalProperties().put("anyOfRepresentation", mode);
+        return input;
+    }
+
+    @Test(dataProvider = "nprDocumentClients")
+    public void testAnyOfInterfaceHierarchy(AllOfClient client) throws Exception {
+        Map<String, File> files = client.generateModels(anyOfInput(client, "interface", false));
+        String type = "jaxrs-cxf-client".equals(client.generator) ? "String" : "TestBase.TypeEnum";
+        Path classes = compileAllOfModels(files, client, "import org.openapitools.client.model.*; "
+                + "class ModelUsage { TestBase a = new TestA(); Test t = a; Test u = new TestB(); "
+                + type + " type = t.getType(); }");
+        try (URLClassLoader loader = modelLoader(classes)) {
+            Class<?> union = loader.loadClass("org.openapitools.client.model.Test");
+            assertThat(union.isInterface()).isTrue();
+            assertThat(loader.loadClass("org.openapitools.client.model.TestBase").getDeclaredField("type")).isNotNull();
+            assertThat(union.getDeclaredFields()).noneMatch(field -> field.getName().startsWith("key"));
+        }
+    }
+
+    @Test(dataProvider = "nprDocumentClients")
+    public void testAnyOfInterfaceMemberships(AllOfClient client) throws Exception {
+        Map<String, File> files = client.generateModels(membershipInput(client, "interface"));
+        String usage = "import org.openapitools.client.model.*; "
+                + "class ModelUsage { void use(User user, Article article, Project project, Envelope envelope) {"
+                + "Result r = user; Auditable a = user; r = article; a = project; envelope.setResult(r); } }";
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, usage))) {
+            for (String name : List.of("Result", "Auditable")) {
+                assertThat(loader.loadClass("org.openapitools.client.model." + name).isInterface()).isTrue();
+            }
+            Class<?> user = loader.loadClass("org.openapitools.client.model.User");
+            assertThat(user.getSuperclass()).isEqualTo(Object.class);
+            assertThat(user.getDeclaredFields()).noneMatch(field -> Set.of("headline", "projectId").contains(field.getName()));
+        }
+    }
+
     private static ClientOptInput compositionInput(AllOfClient client, String fixture) {
         return client.modelInput("src/test/resources/3_0/java/" + fixture + ".yaml", config -> {
             config.addGlobalProperty(SUPPORTING_FILES, "AbstractOpenApiSchema.java");

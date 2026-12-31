@@ -1,0 +1,38 @@
+openapi: 3.0.3
+info:
+  title: Multiple anyOf memberships
+  version: '1'
+paths: {}
+components:
+  schemas:
+    Result:
+      anyOf:
+        - $ref: '#/components/schemas/User'
+        - $ref: '#/components/schemas/Article'
+    Auditable:
+      anyOf:
+        - $ref: '#/components/schemas/Project'
+        - $ref: '#/components/schemas/User'
+    User:
+      type: object
+      required: [username]
+      properties:
+        username:
+          type: string
+    Article:
+      type: object
+      required: [headline]
+      properties:
+        headline:
+          type: string
+    Project:
+      type: object
+      required: [projectId]
+      properties:
+        projectId:
+          type: integer
+    Envelope:
+      type: object
+      properties:
+        result:
+          $ref: '#/components/schemas/Result'
