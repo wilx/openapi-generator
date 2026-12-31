@@ -5,11 +5,12 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 spec=modules/openapi-generator/src/test/resources/3_0/java/issue_19009.yaml
 sed -e '/additionalProperties: false/d' -e '/^    Test:$/a\      required: [type]' "$spec" > "$work/open.yaml"
+failed=0
 
 check() {
     echo "Checking $*"
     local generator=$1 options=$2 probe=$3 mode=$4
-    local project="$work/$generator-${library:-default}-$probe-$mode"
+    local project="$work/$generator-${options%%,*}-$probe-$mode"
     local cli=(java -jar modules/openapi-generator-cli/target/openapi-generator-cli.jar)
     if [[ -n ${CLI:-} ]]; then cli=("$CLI"); fi
     "${cli[@]}" generate -g "$generator" -i "$work/open.yaml" -o "$project" \
@@ -20,10 +21,15 @@ check() {
         org.apache.maven.plugins:maven-dependency-plugin:3.9.0:build-classpath -Dmdep.outputFile="$project/cp"
     local classpath="$project/target/classes:$(cat "$project/cp")"
     javac -proc:none -cp "$classpath" -d "$project" "$(dirname "$0")/$probe.java"
-    java -cp "$project:$classpath" "$probe" "$mode"
+    # Report every failing representation even if the first probe fails.
+    if ! java -cp "$project:$classpath" "$probe" "$mode"; then
+        echo "Failed $generator $options $probe $mode" >&2
+        failed=1
+    fi
 }
 
 for mode in wrapper interface inheritance; do
+    check java-helidon-client library=se,helidonVersion=3.2.7,serializationLibrary=jsonb HelidonJsonbProbe "$mode"
     for library in native apache-httpclient jersey3 okhttp microprofile rest-assured webclient restclient resttemplate; do
         options="library=$library,serializationLibrary=jackson,useJackson3=true"
         case "$library" in
@@ -34,3 +40,4 @@ for mode in wrapper interface inheritance; do
     done
     check java-micronaut-client serializationLibrary=micronaut_serde_jackson,build=maven,configureAuth=false SerdeProbe "$mode"
 done
+exit "$failed"
