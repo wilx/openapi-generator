@@ -22,6 +22,8 @@ import io.swagger.v3.oas.models.media.ComposedSchema;
 import io.swagger.v3.oas.models.media.ObjectSchema;
 import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.media.StringSchema;
+import org.openapitools.codegen.CodegenConfig;
+import org.openapitools.codegen.CodegenConfigLoader;
 import org.openapitools.codegen.TestUtils;
 import org.openapitools.codegen.utils.ModelUtils;
 import org.testng.annotations.DataProvider;
@@ -37,6 +39,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.openapitools.codegen.languages.JavaCompositionAnalyzer.Representation.DEFAULT;
 import static org.openapitools.codegen.languages.JavaCompositionAnalyzer.Representation.DISCRIMINATED_INHERITANCE;
 
@@ -150,6 +153,43 @@ public class JavaCompositionAnalyzerTest {
             codegen.setOpenAPI(api);
             codegen.processOpts();
             assertThat(codegen.fromModel("Test", parent).anyOf.isEmpty()).isEqualTo(recursive);
+        }
+    }
+
+    @Test
+    public void rejectInvalidRepresentation() {
+        for (String name : List.of("java", "android", "java-helidon-client", "java-micronaut-client", "jaxrs-cxf-client")) {
+            CodegenConfig config = CodegenConfigLoader.forName(name);
+            config.setOpenAPI(TestUtils.parseSpec(SPEC));
+            config.additionalProperties().put("anyOfRepresentation", "unknown");
+            assertThatThrownBy(config::processOpts)
+                    .as(name).isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("anyOfRepresentation").hasMessageContaining("unknown");
+        }
+        for (String name : List.of("spring", "java-microprofile", "jaxrs-cxf", "groovy")) {
+            assertThat(CodegenConfigLoader.forName(name).cliOptions())
+                    .noneMatch(option -> option.getOpt().equals("anyOfRepresentation"));
+        }
+    }
+
+    @Test
+    public void chooseRepresentationPerUnion() {
+        // Check the analyzer before adding implements clauses to any of the alternatives.
+        OpenAPI api = TestUtils.parseSpec(SPEC);
+        Map<String, Schema> schemas = ModelUtils.getSchemas(api);
+        Schema<?> parent = schemas.get("Test");
+        schemas.put("Search", new ComposedSchema().addAnyOfItem(ref("Left")).addAnyOfItem(ref("Right")));
+        schemas.put("Left", new ObjectSchema().addProperty("x", new StringSchema()).addRequiredItem("x"));
+        schemas.put("Right", new ObjectSchema().addProperty("y", new StringSchema()).addRequiredItem("y"));
+        JavaClientCodegen config = new JavaClientCodegen();
+        for (String mode : List.of("auto", "inheritance", "wrapper", "interface")) {
+            config.setOpenAPI(api);
+            config.additionalProperties().put("anyOfRepresentation", mode);
+            config.processOpts();
+            assertThat(config.fromModel("Test", parent).anyOf.isEmpty()).as(mode)
+                    .isEqualTo(mode.equals("auto") || mode.equals("inheritance"));
+            assertThat(config.fromModel("Search", schemas.get("Search")).vendorExtensions.get("x-java-anyof-representation"))
+                    .as(mode).isEqualTo(mode.equals("auto") ? null : mode.equals("interface") ? "interface" : "wrapper");
         }
     }
 }
