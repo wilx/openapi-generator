@@ -1,4 +1,4 @@
-{{>licenseInfo}}
+{{#javaAnyOf}}{{>java/anyof}}{{/javaAnyOf}}{{^javaAnyOf}}{{>licenseInfo}}
 
 package {{package}};
 
@@ -78,3 +78,4 @@ import java.util.StringJoiner;
 {{#isEnum}}{{>modelEnum}}{{/isEnum}}{{^isEnum}}{{#vendorExtensions.x-is-one-of-interface}}{{>oneof_interface}}{{/vendorExtensions.x-is-one-of-interface}}{{^vendorExtensions.x-is-one-of-interface}}{{#vendorExtensions.x-java-pojo}}{{>pojo}}{{/vendorExtensions.x-java-pojo}}{{^vendorExtensions.x-java-pojo}}{{>pojo}}{{/vendorExtensions.x-java-pojo}}{{/vendorExtensions.x-is-one-of-interface}}{{/isEnum}}
 {{/model}}
 {{/models}}
+{{/javaAnyOf}}

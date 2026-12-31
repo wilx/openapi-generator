@@ -23,6 +23,7 @@ import org.openapitools.codegen.CodegenDiscriminator.MappedModel;
 import org.openapitools.codegen.CodegenModel;
 import org.openapitools.codegen.CodegenProperty;
 import org.openapitools.codegen.VendorExtension;
+import org.openapitools.codegen.model.EnumVarMap;
 import org.openapitools.codegen.utils.EnumUtils;
 import org.openapitools.codegen.utils.ModelUtils;
 
@@ -118,6 +119,10 @@ final class JavaDiscriminatorValues {
                         List<Object> allowed = EnumUtils.getEnumValues(field.allowableValues);
                         if (allowed != null && allowed.contains(value)) {
                             setJacksonTypeName(model, property, value, false, codegen);
+                            if (Boolean.TRUE.equals(owner.vendorExtensions.get("x-java-anyof-base"))
+                                    && owner != model && !field.isReadOnly && !(codegen instanceof JavaClientCodegen)) {
+                                initializeUnionEnum(model, field, value, codegen);
+                            }
                         }
                     }
                     return;
@@ -154,6 +159,25 @@ final class JavaDiscriminatorValues {
 
     // A final helper must not hide another one in the hierarchy. Unrelated models
     // using the same discriminator should not change each other's generated names.
+    private static void initializeUnionEnum(CodegenModel model, CodegenProperty field, String value, CodegenConfig config) {
+        if (config instanceof AndroidClientCodegen) {
+            ((AndroidClientCodegen) config).updateCodegenPropertyEnum(field);
+            field.vendorExtensions.put("x-java-shared-discriminator", true);
+        }
+        List<EnumVarMap> constants = EnumUtils.getEnumVars(field.allowableValues);
+        if (constants != null) {
+            for (EnumVarMap constant : constants) {
+                if (value.equals(constant.getEnumRawValue())) {
+                    defaults(model).add(Map.of("property", field.baseName, "method", "super." + field.setter,
+                            "value", field.datatypeWithEnum + "." + constant.getEnumName(),
+                            "requiredParameter", JavaModelInheritance.findProperty(model.requiredVars, field.baseName) != null,
+                            "readOnlyParameter", false));
+                    return;
+                }
+            }
+        }
+    }
+
     private static String initializerName(CodegenModel owner, CodegenProperty field, Set<String> methodNames,
                                           Map<String, Set<String>> reserved) {
         CodegenModel root = owner;

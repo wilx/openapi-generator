@@ -1,0 +1,83 @@
+package {{package}};
+
+{{#imports}}
+import {{import}};
+{{/imports}}
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+{{#jacksonUnion}}
+@{{jacksonRoot}}.databind.annotation.JsonSerialize(using = {{classname}}.Serializer.class)
+@{{jacksonRoot}}.databind.annotation.JsonDeserialize(using = {{classname}}.Deserializer.class)
+{{/jacksonUnion}}
+public class {{classname}} extends AbstractOpenApiSchema {
+    public static final Map<String, Class<?>> schemas = new java.util.LinkedHashMap<>();
+
+    static {
+        {{#alternatives}}
+        schemas.put("{{{type}}}", {{{raw}}}.class);
+        {{/alternatives}}
+    }
+
+    public {{classname}}() {
+        super("anyOf", {{nullableUnion}});
+    }
+    {{#alternatives}}
+    {{#constructor}}
+
+    public {{classname}}({{{type}}} value) {
+        this();
+        setActualInstance(value);
+    }
+    {{/constructor}}
+    {{#accessor}}
+
+    @SuppressWarnings("unchecked")
+    public {{{type}}} {{accessor}}() {
+        return ({{{type}}}) getActualInstance();
+    }
+    {{/accessor}}
+    {{/alternatives}}
+
+    @Override
+    public Map<String, Class<?>> getSchemas() {
+        return schemas;
+    }
+
+    @Override
+    public void setActualInstance(Object value) {
+        if (value == this || !(value == null ? isNullable() : (
+                {{#alternatives}}value instanceof {{{raw}}}{{^-last}} ||
+                {{/-last}}{{/alternatives}}))) {
+            throw new IllegalArgumentException("Invalid {{classname}} instance. Expected one of " + schemas.keySet());
+        }
+        super.setActualInstance(value);
+    }
+
+    @Override
+    public Object getActualInstance() {
+        return super.getActualInstance();
+    }
+    {{#supportUrlQuery}}
+
+    public String toUrlQueryString() {
+        return toUrlQueryString("");
+    }
+
+    public String toUrlQueryString(String prefix) {
+        Object value = getActualInstance();
+        {{#alternatives}}
+        {{#queryModel}}
+        if (value instanceof {{{raw}}}) {
+            return (({{{raw}}}) value).toUrlQueryString(prefix);
+        }
+        {{/queryModel}}
+        {{/alternatives}}
+        return value == null ? "" : prefix + "=" + {{invokerPackage}}.ApiClient.urlEncode(String.valueOf(value));
+    }
+    {{/supportUrlQuery}}
+{{#jacksonUnion}}
+{{>java/anyof_jackson}}
+{{/jacksonUnion}}
+}

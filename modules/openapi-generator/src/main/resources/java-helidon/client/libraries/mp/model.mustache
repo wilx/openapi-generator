@@ -1,4 +1,4 @@
-{{>licenseInfo}}
+{{#javaAnyOf}}{{>java/anyof}}{{/javaAnyOf}}{{^javaAnyOf}}{{>licenseInfo}}
 package {{package}};
 
 {{#imports}}import {{import}};
@@ -26,3 +26,4 @@ import java.io.Serializable;
 {{/isEnum}}
 {{/model}}
 {{/models}}
+{{/javaAnyOf}}

@@ -1,0 +1,42 @@
+
+    public static final class Serializer extends {{jacksonRoot}}.databind.ser.std.StdSerializer<{{classname}}> {
+        public Serializer() {
+            super({{classname}}.class);
+        }
+
+        @Override
+        public void serialize({{classname}} value, {{jacksonRoot}}.core.JsonGenerator writer,
+                {{jacksonRoot}}.databind.{{^useJackson3}}SerializerProvider{{/useJackson3}}{{#useJackson3}}SerializationContext{{/useJackson3}} context){{^useJackson3}} throws java.io.IOException{{/useJackson3}} {
+            {{^useJackson3}}writer.writeObject(value.getActualInstance());{{/useJackson3}}
+            {{#useJackson3}}context.writeValue(writer, value.getActualInstance());{{/useJackson3}}
+        }
+    }
+
+    public static final class Deserializer extends {{jacksonRoot}}.databind.deser.std.StdDeserializer<{{classname}}> {
+        public Deserializer() {
+            super({{classname}}.class);
+        }
+
+        @Override
+        public {{classname}} deserialize({{jacksonRoot}}.core.JsonParser parser,
+                {{jacksonRoot}}.databind.DeserializationContext context){{^useJackson3}} throws java.io.IOException{{/useJackson3}} {
+            {{jacksonRoot}}.databind.JsonNode node = context.readTree(parser);
+            {{#discriminatorKey}}
+            String tag = node.path("{{{discriminatorKey}}}").asText(null);
+            {{/discriminatorKey}}
+            {{#bindings}}
+            if ({{#tag}}"{{{tag}}}".equals(tag) && {{/tag}}{{#object}}node.isObject(){{/object}}{{#array}}node.isArray(){{/array}}{{#string}}node.isTextual(){{/string}}{{#number}}node.isNumber(){{/number}}{{#bool}}node.isBoolean(){{/bool}}{{#any}}true{{/any}}{{#requiredKeys}} && node.has("{{{.}}}"){{/requiredKeys}}) {
+                try {
+                    {{{type}}} item = context.readTreeAsValue(node, context.getTypeFactory().constructType(
+                            new {{jacksonRoot}}.core.type.TypeReference<{{{type}}}>() {}));
+                    {{classname}} result = new {{classname}}();
+                    result.setActualInstance(item);
+                    return result;
+                } catch ({{^useJackson3}}java.io.IOException | {{/useJackson3}}RuntimeException mismatch) {
+                    // Try the next candidate in schema order.
+                }
+            }
+            {{/bindings}}
+            throw {{jacksonRoot}}.databind.{{#useJackson3}}DatabindException{{/useJackson3}}{{^useJackson3}}JsonMappingException{{/useJackson3}}.from(parser, "No matching alternative for {{classname}}");
+        }
+    }

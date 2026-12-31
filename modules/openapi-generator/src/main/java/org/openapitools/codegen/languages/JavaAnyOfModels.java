@@ -19,11 +19,17 @@ package org.openapitools.codegen.languages;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.media.Schema;
 import org.openapitools.codegen.CodegenModel;
+import org.openapitools.codegen.CodegenProperty;
 import org.openapitools.codegen.DefaultCodegen;
+import org.openapitools.codegen.SupportingFile;
 import org.openapitools.codegen.model.ModelMap;
 import org.openapitools.codegen.model.ModelsMap;
 import org.openapitools.codegen.utils.ModelUtils;
 
+import java.nio.file.Paths;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.stream.Collectors;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -58,6 +64,7 @@ final class JavaAnyOfModels {
             union.allMandatory.clear();
             union.hasVars = union.hasOptional = union.hasRequired = union.hasEnums = false;
             union.emptyVars = true;
+            configureUnion(config, models.get(name), union, schema, schemas);
             Schema<?> view = analyzer.effectiveSchema(schema);
             if (schema != view) {
                 String key = JavaModelInheritance.uniqueName(name + "Base",
@@ -80,6 +87,78 @@ final class JavaAnyOfModels {
                 models.put(key, modelGroup(config, base));
             }
         }
+    }
+
+    private static void configureUnion(DefaultCodegen config, ModelsMap group, CodegenModel union,
+                                       Schema<?> schema, Map<String, Schema> schemas) {
+        String library = config.getLibrary();
+        if ("java".equals(config.getName()) && Set.of("native", "jersey2", "jersey3", "okhttp", "okhttp-gson").contains(library)) {
+            // These libraries already provide public, library-specific wrapper APIs.
+            group.put("useOneOfDiscriminatorLookup", true);
+            return;
+        }
+        if (config.supportingFiles().stream().noneMatch(f -> f.getDestinationFilename().equals("AbstractOpenApiSchema.java"))) {
+            String folder = Paths.get(config.outputFolder()).toAbsolutePath()
+                    .relativize(Paths.get(config.modelFileFolder()).toAbsolutePath()).toString();
+            config.supportingFiles().add(new SupportingFile("java/anyof_base.mustache", folder, "AbstractOpenApiSchema.java"));
+        }
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        group.put("javaAnyOf", metadata);
+        metadata.put("nullableUnion", union.isNullable);
+        metadata.put("jacksonUnion", true);
+        metadata.put("jacksonRoot", config.additionalProperties().getOrDefault("jacksonPackage", "com.fasterxml.jackson"));
+        List<Map<String, Object>> alternatives = new ArrayList<>();
+        List<Map<String, Object>> bindings = new ArrayList<>();
+        Set<String> constructors = new HashSet<>();
+        Set<String> getters = new HashSet<>();
+        List<CodegenProperty> properties = union.getComposedSchemas().getAnyOf();
+        for (int i = 0; i < properties.size(); i++) {
+            CodegenProperty property = properties.get(i);
+            String type = property.dataType;
+            String raw = type.contains("<") ? type.substring(0, type.indexOf('<')) : type;
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("type", type);
+            item.put("raw", raw);
+            item.put("constructor", constructors.add(raw));
+            String getter = "get" + type.replaceAll("[^a-zA-Z0-9_$]", "");
+            if (getters.add(getter)) {
+                item.put("accessor", getter);
+            }
+            item.put("queryModel", property.isModel && !property.isContainer);
+            item.put(shape(property), true);
+            Set<String> required = new LinkedHashSet<>();
+            Schema<?> branch = schema.getAnyOf().get(i);
+            JavaCompositionAnalyzer.collectRequired(branch, schemas, required, new HashSet<>());
+            item.put("requiredKeys", required.stream().map(config::escapeText).collect(Collectors.toList()));
+            if (union.discriminator != null && union.discriminator.getMappedModels() != null) {
+                metadata.put("discriminatorKey", config.escapeText(union.discriminator.getPropertyBaseName()));
+                union.discriminator.getMappedModels().stream().filter(m -> raw.equals(m.getModelName())).forEach(mapping -> {
+                    Map<String, Object> mapped = new LinkedHashMap<>(item);
+                    mapped.put("tag", config.escapeText(mapping.getMappingName()));
+                    bindings.add(mapped);
+                });
+            }
+            alternatives.add(item);
+        }
+        bindings.addAll(alternatives);
+        metadata.put("alternatives", alternatives);
+        metadata.put("bindings", bindings);
+    }
+
+    private static String shape(CodegenProperty property) {
+        if (property.isArray) {
+            return "array";
+        }
+        if (property.isBoolean) {
+            return "bool";
+        }
+        if (property.isNumeric || property.isInteger || property.isLong || property.isNumber) {
+            return "number";
+        }
+        if (property.isString || property.isDate || property.isDateTime || property.isUuid) {
+            return "string";
+        }
+        return property.isAnyType ? "any" : "object";
     }
 
     private static ModelsMap modelGroup(DefaultCodegen config, CodegenModel base) {

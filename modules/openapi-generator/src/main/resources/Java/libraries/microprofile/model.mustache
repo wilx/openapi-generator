@@ -1,4 +1,4 @@
-{{>licenseInfo}}
+{{#javaAnyOf}}{{>java/anyof}}{{/javaAnyOf}}{{^javaAnyOf}}{{>licenseInfo}}
 package {{package}};
 
 {{#useReflectionEqualsHashCode}}
@@ -74,4 +74,4 @@ import {{rootJavaEEPackage}}.validation.Valid;
 
 {{/isEnum}}
 {{/model}}
-{{/models}}
+{{/models}}{{/javaAnyOf}}

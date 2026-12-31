@@ -1,4 +1,4 @@
-{{>common/licenseInfo}}
+{{#javaAnyOf}}{{>java/anyof}}{{/javaAnyOf}}{{^javaAnyOf}}{{>common/licenseInfo}}
 package {{package}};
 
 {{#useReflectionEqualsHashCode}}
@@ -65,4 +65,4 @@ import io.swagger.v3.oas.annotations.media.Schema;
             {{/vendorExtensions.x-is-one-of-interface}}
         {{/isEnum}}
     {{/model}}
-{{/models}}
+{{/models}}{{/javaAnyOf}}

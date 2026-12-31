@@ -1,4 +1,4 @@
-package {{package}};
+{{#javaAnyOf}}{{>java/anyof}}{{/javaAnyOf}}{{^javaAnyOf}}package {{package}};
 
 {{#imports}}import {{import}};
 {{/imports}}
@@ -29,3 +29,4 @@ import {{javaxPackage}}.validation.Valid;
 {{/isEnum}}
 {{/model}}
 {{/models}}
+{{/javaAnyOf}}
