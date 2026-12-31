@@ -23,6 +23,7 @@ import org.openapitools.codegen.CodegenDiscriminator.MappedModel;
 import org.openapitools.codegen.CodegenModel;
 import org.openapitools.codegen.CodegenProperty;
 import org.openapitools.codegen.VendorExtension;
+import org.openapitools.codegen.utils.EnumUtils;
 import org.openapitools.codegen.utils.ModelUtils;
 
 import java.io.IOException;
@@ -38,7 +39,7 @@ import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-/** Resolve string discriminator defaults on the Java hierarchy, before rendering individual POJOs. */
+/** Resolve discriminator wire names and string defaults before rendering individual Java POJOs. */
 final class JavaDiscriminatorValues {
     private JavaDiscriminatorValues() {
     }
@@ -105,8 +106,23 @@ final class JavaDiscriminatorValues {
                     return;
                 }
                 CodegenProperty field = JavaModelInheritance.findProperty(owner.vars, property);
-                if (field.isEnum || field.isEnumRef || field.isContainer
-                        || !("String".equals(field.dataType) || "java.lang.String".equals(field.dataType))) {
+                if (field.isContainer) {
+                    return;
+                }
+                if (field.isEnum || field.isEnumRef) {
+                    // Enum initialization is handled separately. Jackson still needs the wire
+                    // name when a template would otherwise emit the schema name as @JsonTypeName.
+                    Set<String> explicit = mappingNames(candidates, model.classname, true);
+                    if (explicit.size() == 1 && field.allowableValues != null) {
+                        String value = explicit.iterator().next();
+                        List<Object> allowed = EnumUtils.getEnumValues(field.allowableValues);
+                        if (allowed != null && allowed.contains(value)) {
+                            setJacksonTypeName(model, property, value, false, codegen);
+                        }
+                    }
+                    return;
+                }
+                if (!("String".equals(field.dataType) || "java.lang.String".equals(field.dataType))) {
                     return;
                 }
                 Set<String> values = preferredValues(model, property, candidates, JavaDiscriminatorValues::propertyName);
@@ -162,13 +178,20 @@ final class JavaDiscriminatorValues {
         if (property.equals(propertyName(model))) {
             model.vendorExtensions.put("x-java-initializes-discriminator", true);
         }
+        if (value != null) {
+            setJacksonTypeName(model, property, value, values.size() > 1, codegen);
+        }
+    }
+
+    private static void setJacksonTypeName(CodegenModel model, String property, String value, boolean hasAliases,
+                                           CodegenConfig codegen) {
         // Jackson's type id comes from the runtime type. When two discriminators
         // meet, the parent discriminator names this model in the outer hierarchy.
         String parentProperty = propertyName(model.parentModel);
-        if (value != null && property.equals(parentProperty == null ? propertyName(model) : parentProperty)) {
-            model.vendorExtensions.put("x-java-discriminator-type-name", escaped);
+        if (property.equals(parentProperty == null ? propertyName(model) : parentProperty)) {
+            model.vendorExtensions.put("x-java-discriminator-type-name", codegen.escapeText(value));
             // Without a type name Jackson can pick the first alias or leak a Java prefix/suffix.
-            if (values.size() > 1 || (value.equals(model.name) && model.getIsClassnameSanitized())) {
+            if (hasAliases || (value.equals(model.name) && model.getIsClassnameSanitized())) {
                 model.vendorExtensions.put("x-java-requires-type-name", true);
             }
         }
