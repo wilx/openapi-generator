@@ -445,6 +445,11 @@ use `BigDecimal`. Float and double formats have the usual floating-point roundin
 An unset optional non-nullable wrapper property is omitted. Explicit JSON null is accepted for
 nullable unions. Populate a non-nullable wrapper constructed with no arguments before serializing it.
 
+A scalar schema default initializes the property using the selected wrapper. For example, a
+`default: false` on `Total` produces `new Total(false)`. A missing JSON property keeps that
+default, while an explicit value selects its own alternative. If the generator cannot construct
+a compatible initializer, it logs a warning and omits the initializer.
+
 This automatic choice is independent of `anyOfRepresentation`. Explicit `useOneOfInterfaces` and
 external model mappings keep their existing behavior. Object, mixed, container, nested and enum
 alternatives, formatted strings and constraints such as patterns and `multipleOf` retain the

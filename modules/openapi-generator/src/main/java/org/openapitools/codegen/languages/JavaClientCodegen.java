@@ -1737,13 +1737,24 @@ public class JavaClientCodegen extends AbstractJavaCodegen
                 && JavaUnionDefaultValueRenderer.scalarDefault(resolvedSchema) != null;
     }
 
+    @Override
+    void applyDeferredModelDefaults(Map<String, CodegenModel> models) {
+        if (getTag() == CodegenType.CLIENT) {
+            new JavaUnionDefaultValueRenderer(this, openAPI).apply(models);
+        }
+    }
+
     private boolean usesUnionWrappers() {
         return isLibrary(JERSEY2) || isLibrary(JERSEY3) || isLibrary(NATIVE) || isLibrary(OKHTTP_GSON) || isLibrary(OKHTTP);
     }
 
-    // Of the libraries with wrapper templates, only okhttp selects oneof_interface before oneof_model.
     boolean rendersUnionWrapper(CodegenModel model) {
-        return usesUnionWrappers() && !model.isEnum && (hasOneOf(model) || hasAnyOf(model))
+        if (JavaCompositionAnalyzer.selectedWrapper(model)) {
+            return true;
+        }
+        // An explicitly selected anyOf interface also takes precedence over library defaults.
+        return usesUnionWrappers() && !model.vendorExtensions.containsKey(JavaCompositionAnalyzer.REPRESENTATION)
+                && !model.isEnum && (hasOneOf(model) || hasAnyOf(model))
                 && !(isLibrary(OKHTTP) && Boolean.TRUE.equals(model.vendorExtensions.get(X_IS_ONE_OF_INTERFACE)));
     }
 
@@ -1823,10 +1834,6 @@ public class JavaClientCodegen extends AbstractJavaCodegen
                     }
                 }
             }
-        }
-        // Resolve union initializers after interface selection and before records copy the expressions.
-        if (getTag() == CodegenType.CLIENT) {
-            new JavaUnionDefaultValueRenderer(this, openAPI).apply(allModels);
         }
         if (isLibrary(OKHTTP)) {
             pruneUnusedOkHttpModelImports(objs);

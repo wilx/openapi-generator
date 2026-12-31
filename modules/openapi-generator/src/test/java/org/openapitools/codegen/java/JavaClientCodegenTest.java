@@ -4847,6 +4847,24 @@ public class JavaClientCodegenTest {
     }
 
     @Test
+    public void testRestClientPrimitiveOneOfDefault() throws Exception {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, RESTCLIENT, Serializer.JACKSON);
+        ClientOptInput input = compositionInput(client, "oneof-primitives");
+        input.getOpenAPI().getComponents().getSchemas().get("LogsGroupByTotal").setDefault(false);
+        Map<String, File> files = client.generateModels(input);
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            Class<?> group = loader.loadClass("org.openapitools.client.model.LogsGroupBy");
+            ObjectMapper mapper = client.objectMapper();
+            assertThat(mapper.writeValueAsString(group.getConstructor().newInstance())).isEqualTo("{\"total\":false}");
+            assertThat(mapper.writeValueAsString(mapper.readValue("{}", group))).isEqualTo("{\"total\":false}");
+            for (String token : List.of("true", "\"false\"", "1.25")) {
+                String wire = "{\"total\":" + token + "}";
+                assertThat(mapper.writeValueAsString(mapper.readValue(wire, group))).isEqualTo(wire);
+            }
+        }
+    }
+
+    @Test
     public void testRestClientOneOfAndAnyOfNumericOverlap() throws Exception {
         AllOfClient client = new AllOfClient(JAVA_GENERATOR, RESTCLIENT, Serializer.JACKSON);
         ClientOptInput input = compositionInput(client, "oneof-primitives");

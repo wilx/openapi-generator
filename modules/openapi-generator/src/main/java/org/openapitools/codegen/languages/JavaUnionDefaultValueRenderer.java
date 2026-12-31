@@ -43,7 +43,8 @@ final class JavaUnionDefaultValueRenderer {
 
     void apply(Map<String, CodegenModel> models) {
         for (CodegenModel owner : models.values()) {
-            for (CodegenProperty property : owner.vars) {
+            for (int i = 0; i < owner.vars.size(); i++) {
+                CodegenProperty property = owner.vars.get(i);
                 // Inline unions are also extracted into components. The reference itself has no alternatives.
                 if (property.getRef() == null || property.getIsEnumOrRef() || property.defaultValue != null) {
                     continue;
@@ -55,11 +56,16 @@ final class JavaUnionDefaultValueRenderer {
                     continue;
                 }
                 CodegenModel target = models.get(property.datatypeWithEnum);
-                property.defaultValue = render(property, schema, value, target);
-                if (property.defaultValue == null) {
+                String initializer = render(property, schema, value, target);
+                if (initializer == null) {
                     LOGGER.warn("Omitting scalar default for {}.{} because {} cannot represent it unambiguously",
                             owner.classname, property.baseName, property.datatypeWithEnum);
+                    continue;
                 }
+                // The original property may be cached and shared by other models.
+                CodegenProperty local = property.clone();
+                local.defaultValue = initializer;
+                owner.vars.set(i, local);
             }
         }
     }

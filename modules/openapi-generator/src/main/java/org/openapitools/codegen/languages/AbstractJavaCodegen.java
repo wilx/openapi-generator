@@ -805,6 +805,8 @@ public abstract class AbstractJavaCodegen extends DefaultCodegen implements Code
         objs = super.updateAllModels(objs);
 
         Map<String, CodegenModel> allModels = getAllModels(objs);
+        // Interface selection is complete. Resolve defaults before inheritance and records copy properties.
+        applyDeferredModelDefaults(allModels);
 
         if (!additionalModelTypeAnnotations.isEmpty()) {
             for (String modelName : objs.keySet()) {
@@ -2444,6 +2446,10 @@ public abstract class AbstractJavaCodegen extends DefaultCodegen implements Code
     /** Some defaults depend on the representation selected during model post-processing. */
     boolean deferDefaultValue(CodegenProperty property, Schema<?> resolvedSchema) {
         return false;
+    }
+
+    void applyDeferredModelDefaults(Map<String, CodegenModel> models) {
+        // Only generators that defer defaults need a second pass.
     }
 
     private String renderComplexDefaultValue(CodegenProperty property, Schema schema, Schema resolvedSchema) {

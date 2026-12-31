@@ -68,15 +68,27 @@ public class JavaClientUnionDefaultsTest {
     }
 
     @Test
-    public void omitsIncompatibleInitializers() {
+    public void usesSelectedRestClientWrappers() {
         assertThat(generate(config("restclient")).resolve(MODEL)).content().contains(
-                "LogsGroupByTotal total;", "LogsGroupByIdValue idValue;", "LogsGroupByAmount amount;",
-                "count = JsonNullable.<LogsGroupByCount>undefined();", "Boolean enabled = false;");
+                "LogsGroupByTotal total = new LogsGroupByTotal(false);",
+                "LogsGroupByIdValue idValue = new LogsGroupByIdValue(\"string\");",
+                "LogsGroupByFlag flag = new LogsGroupByFlag(\"false\");",
+                "LogsGroupByAmount amount;", "count = JsonNullable.<LogsGroupByCount>undefined();");
+        assertThat(generate(config("restclient").addAdditionalProperty("anyOfRepresentation", "wrapper")).resolve(MODEL))
+                .content().contains("total = new LogsGroupByTotal(false);", "amount = new LogsGroupByAmount(1.25d);",
+                        "new LogsGroupByCount(7l)", "first = new LogsGroupByFirst(42d);");
+        assertThat(generate(config("restclient").addAdditionalProperty("useRecords", true)).resolve(MODEL))
+                .content().contains("record LogsGroupBy(", "total = new LogsGroupByTotal(false);", "enabled = false;")
+                .doesNotContain("total = false;", "idValue = string;", "of(7)");
+    }
+
+    @Test
+    public void omitsIncompatibleInitializers() {
+        assertThat(generate(config("restclient").addAdditionalProperty("useOneOfInterfaces", true)).resolve(MODEL))
+                .content().contains("LogsGroupByTotal total;", "LogsGroupByIdValue idValue;", "LogsGroupByAmount amount;",
+                        "count = JsonNullable.<LogsGroupByCount>undefined();", "Boolean enabled = false;");
         assertThat(generate(config("okhttp").addAdditionalProperty("useOneOfInterfaces", true)).resolve(MODEL))
                 .content().contains("LogsGroupByTotal total;");
-        assertThat(generate(config("restclient").addAdditionalProperty("useRecords", true)).resolve(MODEL))
-                .content().contains("record LogsGroupBy(", "enabled = false;")
-                .doesNotContain("total = false;", "idValue = string;", "of(7)");
     }
 
     @Test
