@@ -33,7 +33,10 @@
 @com.google.gson.annotations.JsonAdapter({{classname}}.{{gsonAdapter}}.class)
 {{/gsonAdapter}}
 {{#javaAnyOfDispatch}}{{>java/anyof_dispatch}}{{/javaAnyOfDispatch}}{{#vendorExtensions.x-java-anyof-jackson}}{{>java/anyof_jackson_implementation}}{{/vendorExtensions.x-java-anyof-jackson}}public {{#vendorExtensions.x-java-anyof-base}}abstract {{/vendorExtensions.x-java-anyof-base}}class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtensions.x-implements}}{{#-first}}implements {{{.}}}{{/-first}}{{^-first}}, {{{.}}}{{/-first}}{{#-last}} {{/-last}}{{/vendorExtensions.x-implements}}{
-{{#javaAnyOfDispatch}}{{#gsonUnion}}{{>java/anyof_gson}}{{/gsonUnion}}{{#jsonbUnion}}{{>java/anyof_jsonb}}{{/jsonbUnion}}{{/javaAnyOfDispatch}}{{>java/bounded_type_adapter}}
+{{#javaAnyOfDispatch}}
+{{#gsonUnion}}{{>java/anyof_gson}}{{/gsonUnion}}{{#jsonbUnion}}{{>java/anyof_jsonb}}{{/jsonbUnion}}
+{{/javaAnyOfDispatch}}
+{{>java/bounded_type_adapter}}
 {{#serializableModel}}
   private static final long serialVersionUID = 1L;
 

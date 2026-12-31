@@ -2,7 +2,10 @@
 @com.google.gson.annotations.JsonAdapter({{classname}}.{{gsonAdapter}}.class)
 {{/gsonAdapter}}
 {{#javaAnyOfDispatch}}{{>java/anyof_dispatch}}{{/javaAnyOfDispatch}}public {{#vendorExtensions.x-java-anyof-base}}abstract {{/vendorExtensions.x-java-anyof-base}}class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/parent}}{{#serializableModel}}implements java.io.Serializable {{/serializableModel}}{{#vendorExtensions.x-java-anyof-interfaces}}{{#-first}}{{^serializableModel}}implements {{/serializableModel}}{{#serializableModel}}, {{/serializableModel}}{{/-first}}{{^-first}}, {{/-first}}{{{.}}} {{/vendorExtensions.x-java-anyof-interfaces}}{
-{{#javaAnyOfDispatch}}{{#gsonUnion}}{{>java/anyof_gson}}{{/gsonUnion}}{{#jsonbUnion}}{{>java/anyof_jsonb}}{{/jsonbUnion}}{{/javaAnyOfDispatch}}{{>java/bounded_type_adapter}}
+{{#javaAnyOfDispatch}}
+{{#gsonUnion}}{{>java/anyof_gson}}{{/gsonUnion}}{{#jsonbUnion}}{{>java/anyof_jsonb}}{{/jsonbUnion}}
+{{/javaAnyOfDispatch}}
+{{>java/bounded_type_adapter}}
   {{#refinedEnums}}
   {{^isString}}
   @com.google.gson.annotations.JsonAdapter({{datatypeWithEnum}}.Adapter.class)

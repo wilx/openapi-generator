@@ -5092,7 +5092,9 @@ public class JavaClientCodegenTest {
         // Android has never consumed x-implements. Only generated anyOf memberships should be added.
         input.getOpenAPI().getComponents().getSchemas().get("User").addExtension("x-implements", List.of("Existing"));
         Map<String, File> files = client.generateModels(input);
-        assertThat(readGenerated(files, "User.java")).doesNotContain("implements Existing");
+        assertThat(readGenerated(files, "User.java"))
+                .doesNotContain("implements Existing")
+                .containsPattern("public class User \\{\\R\\h*@SerializedName");
     }
 
     private static ClientOptInput compositionInput(AllOfClient client, String fixture) {
