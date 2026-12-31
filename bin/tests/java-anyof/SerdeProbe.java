@@ -11,7 +11,8 @@ public class SerdeProbe {
             Argument<Test> type = Argument.of(Test.class);
             Test value = mapper.readValue("{\"type\":\"B\",\"keyB\":\"hello\"}", type);
             Test copy = mapper.readValue(mapper.writeValueAsBytes(type, value), type);
-            if (!(copy.getActualInstance() instanceof TestB) || !"hello".equals(copy.getTestB().getKeyB())) {
+            Object item = args[0].equals("wrapper") ? Test.class.getMethod("getActualInstance").invoke(copy) : copy;
+            if (!(item instanceof TestB) || !"hello".equals(((TestB) item).getKeyB())) {
                 throw new AssertionError(copy);
             }
         }

@@ -157,6 +157,18 @@ public class JavaCompositionAnalyzerTest {
     }
 
     @Test
+    public void advertiseAnyOfRepresentation() {
+        for (String name : List.of("java", "android", "java-helidon-client", "java-micronaut-client", "jaxrs-cxf-client")) {
+            assertThat(CodegenConfigLoader.forName(name).cliOptions()).as(name)
+                    .filteredOn(option -> option.getOpt().equals("anyOfRepresentation"))
+                    .singleElement().satisfies(option -> {
+                        assertThat(option.getDefault()).isEqualTo("auto");
+                        assertThat(option.getEnum()).containsOnlyKeys("auto", "inheritance", "interface", "wrapper");
+                    });
+        }
+    }
+
+    @Test
     public void rejectInvalidRepresentation() {
         for (String name : List.of("java", "android", "java-helidon-client", "java-micronaut-client", "jaxrs-cxf-client")) {
             CodegenConfig config = CodegenConfigLoader.forName(name);

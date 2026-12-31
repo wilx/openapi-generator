@@ -4998,6 +4998,32 @@ public class JavaClientCodegenTest {
         }
     }
 
+    @Test(dataProvider = "nprDocumentClients")
+    public void testAnyOfFallbacks(AllOfClient client) throws Exception {
+        ClientOptInput input = membershipInput(client, "inheritance");
+        Map<String, Schema> schemas = input.getOpenAPI().getComponents().getSchemas();
+        schemas.put("Identifier", new io.swagger.v3.oas.models.media.ComposedSchema()
+                .addAnyOfItem(new io.swagger.v3.oas.models.media.StringSchema()).addAnyOfItem(new io.swagger.v3.oas.models.media.IntegerSchema()));
+        if (client.isMicronaut()) {
+            input.getConfig().additionalProperties().put(JavaMicronautAbstractCodegen.OPT_REQUIRED_PROPERTIES_IN_CONSTRUCTOR, false);
+        }
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(client.generateModels(input), client, null))) {
+            String prefix = "org.openapitools.client.model.";
+            Class<?> wrapper = loader.loadClass(prefix + "AbstractOpenApiSchema");
+            Class<?> result = loader.loadClass(prefix + "Result");
+            Class<?> identifier = loader.loadClass(prefix + "Identifier");
+            assertThat(wrapper.isAssignableFrom(result)).isTrue();
+            assertThat(wrapper.isAssignableFrom(identifier)).isTrue();
+            Method actual = wrapper.getMethod("getActualInstance");
+            Object article = readAnyOf(client, loader, result, "{\"headline\":\"news\"}");
+            assertThat(actual.invoke(article)).isExactlyInstanceOf(loader.loadClass(prefix + "Article"));
+            for (String wire : List.of("123", "\"id\"")) {
+                Object value = readAnyOf(client, loader, identifier, wire);
+                assertThat(writeAnyOf(client, loader, identifier, value)).isEqualTo(wire);
+            }
+        }
+    }
+
     private static ClientOptInput compositionInput(AllOfClient client, String fixture) {
         return client.modelInput("src/test/resources/3_0/java/" + fixture + ".yaml", config -> {
             config.addGlobalProperty(SUPPORTING_FILES, "AbstractOpenApiSchema.java");

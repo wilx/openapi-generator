@@ -7,8 +7,9 @@ spec=modules/openapi-generator/src/test/resources/3_0/java/issue_19009.yaml
 sed -e '/additionalProperties: false/d' -e '/^    Test:$/a\      required: [type]' "$spec" > "$work/open.yaml"
 
 check() {
+    echo "Checking $*"
     local generator=$1 options=$2 probe=$3 mode=$4
-    local project="$work/$probe-$mode"
+    local project="$work/$generator-$probe-$mode"
     local cli=(java -jar modules/openapi-generator-cli/target/openapi-generator-cli.jar)
     if [[ -n ${CLI:-} ]]; then cli=("$CLI"); fi
     "${cli[@]}" generate -g "$generator" -i "$work/open.yaml" -o "$project" \
@@ -18,8 +19,11 @@ check() {
     "${MVN:-mvn}" -B -ntp -q -f "$project/pom.xml" -DskipTests compile \
         org.apache.maven.plugins:maven-dependency-plugin:3.9.0:build-classpath -Dmdep.outputFile="$project/cp"
     local classpath="$project/target/classes:$(cat "$project/cp")"
-    javac -proc:none -cp "$classpath" -d "$project" "bin/tests/java-anyof/$probe.java"
+    javac -proc:none -cp "$classpath" -d "$project" "$(dirname "$0")/$probe.java"
     java -cp "$project:$classpath" "$probe" "$mode"
 }
 
-check java-micronaut-client serializationLibrary=micronaut_serde_jackson,build=maven,configureAuth=false SerdeProbe wrapper
+for mode in wrapper interface inheritance; do
+    check java library=apache-httpclient,serializationLibrary=jackson,useJackson3=true Jackson3Probe "$mode"
+    check java-micronaut-client serializationLibrary=micronaut_serde_jackson,build=maven,configureAuth=false SerdeProbe "$mode"
+done
