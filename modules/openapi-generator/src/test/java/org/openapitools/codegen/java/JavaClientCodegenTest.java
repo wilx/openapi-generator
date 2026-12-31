@@ -4967,6 +4967,37 @@ public class JavaClientCodegenTest {
         }
     }
 
+    @Test(dataProvider = "nprDocumentClients")
+    public void testAnyOfInterfacePolymorphism(AllOfClient client) throws Exception {
+        checkAnyOfPolymorphism(client, "interface");
+    }
+
+    @Test(dataProvider = "nprDocumentClients")
+    public void testAnyOfInterfaceBinding(AllOfClient client) throws Exception {
+        ClientOptInput input = membershipInput(client, "interface");
+        if (client.isMicronaut()) {
+            input.getConfig().additionalProperties().put(JavaMicronautAbstractCodegen.OPT_REQUIRED_PROPERTIES_IN_CONSTRUCTOR, false);
+        }
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(client.generateModels(input), client, null))) {
+            String prefix = "org.openapitools.client.model.";
+            Class<?> envelope = loader.loadClass(prefix + "Envelope");
+            Class<?> user = loader.loadClass(prefix + "User");
+            Class<?> result = loader.loadClass(prefix + "Result");
+            Class<?> auditable = loader.loadClass(prefix + "Auditable");
+            String wire = "{\"result\":{\"username\":\"alice\"}}";
+            Object container = readAnyOf(client, loader, envelope, wire);
+            assertThat(envelope.getMethod("getResult").invoke(container)).isExactlyInstanceOf(user);
+            assertThat(new ObjectMapper().readTree(writeAnyOf(client, loader, envelope, container)))
+                    .isEqualTo(new ObjectMapper().readTree(wire));
+            assertThat(readAnyOf(client, loader, result, "{\"headline\":\"news\"}"))
+                    .isExactlyInstanceOf(loader.loadClass(prefix + "Article"));
+            assertThat(readAnyOf(client, loader, auditable, "{\"username\":\"alice\"}")).isExactlyInstanceOf(user);
+            assertThat(readAnyOf(client, loader, auditable, "{\"projectId\":123}"))
+                    .isExactlyInstanceOf(loader.loadClass(prefix + "Project"));
+            assertThatThrownBy(() -> readAnyOf(client, loader, result, "{}")).isInstanceOf(Exception.class);
+        }
+    }
+
     private static ClientOptInput compositionInput(AllOfClient client, String fixture) {
         return client.modelInput("src/test/resources/3_0/java/" + fixture + ".yaml", config -> {
             config.addGlobalProperty(SUPPORTING_FILES, "AbstractOpenApiSchema.java");
