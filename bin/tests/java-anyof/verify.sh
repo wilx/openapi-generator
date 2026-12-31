@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Run from the repository root with a built CLI and JDK 17+, using Maven 3.9.x.
+set -euo pipefail
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+spec=modules/openapi-generator/src/test/resources/3_0/java/issue_19009.yaml
+sed -e '/additionalProperties: false/d' -e '/^    Test:$/a\      required: [type]' "$spec" > "$work/open.yaml"
+
+check() {
+    local generator=$1 options=$2 probe=$3 mode=$4
+    local project="$work/$probe-$mode"
+    local cli=(java -jar modules/openapi-generator-cli/target/openapi-generator-cli.jar)
+    if [[ -n ${CLI:-} ]]; then cli=("$CLI"); fi
+    "${cli[@]}" generate -g "$generator" -i "$work/open.yaml" -o "$project" \
+        --global-property models,supportingFiles,modelTests=false,modelDocs=false \
+        --model-package example.model \
+        --additional-properties "anyOfRepresentation=$mode,requiredPropertiesInConstructor=false,openApiNullable=false,useBeanValidation=false,$options"
+    "${MVN:-mvn}" -B -ntp -q -f "$project/pom.xml" -DskipTests compile \
+        org.apache.maven.plugins:maven-dependency-plugin:3.9.0:build-classpath -Dmdep.outputFile="$project/cp"
+    local classpath="$project/target/classes:$(cat "$project/cp")"
+    javac -proc:none -cp "$classpath" -d "$project" "bin/tests/java-anyof/$probe.java"
+    java -cp "$project:$classpath" "$probe" "$mode"
+}
+
+check java-micronaut-client serializationLibrary=micronaut_serde_jackson,build=maven,configureAuth=false SerdeProbe wrapper

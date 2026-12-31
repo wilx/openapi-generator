@@ -4892,6 +4892,16 @@ public class JavaClientCodegenTest {
         checkAnyOfWrapper(client);
     }
 
+    @DataProvider
+    public Iterator<AllOfClient> jsonbWrapperClients() {
+        return newWrapperClients(Serializer.JSONB);
+    }
+
+    @Test(dataProvider = "jsonbWrapperClients")
+    public void testJsonbAnyOfWrapper(AllOfClient client) throws Exception {
+        checkAnyOfWrapper(client);
+    }
+
     private static ClientOptInput compositionInput(AllOfClient client, String fixture) {
         return client.modelInput("src/test/resources/3_0/java/" + fixture + ".yaml", config -> {
             config.addGlobalProperty(SUPPORTING_FILES, "AbstractOpenApiSchema.java");
