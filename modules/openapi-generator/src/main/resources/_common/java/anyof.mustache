@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+{{#wrapperUnion}}
 {{#jacksonUnion}}
 @{{jacksonRoot}}.databind.annotation.JsonSerialize(using = {{classname}}.Serializer.class)
 @{{jacksonRoot}}.databind.annotation.JsonDeserialize(using = {{classname}}.Deserializer.class)
@@ -101,3 +102,24 @@ public class {{classname}} extends AbstractOpenApiSchema {
 {{>java/anyof_serde}}
 {{/serdeUnion}}
 }
+{{/wrapperUnion}}
+{{^wrapperUnion}}
+public interface {{classname}} {
+    {{#discriminatorGetter}}
+    {{{discriminatorGetter}}};
+    {{/discriminatorGetter}}
+    {{#supportUrlQuery}}
+    String toUrlQueryString(String prefix);
+    {{/supportUrlQuery}}
+    {{#okHttpGson}}
+
+    static {{classname}} fromJson(String json) {
+        return {{invokerPackage}}.JSON.getGson().fromJson(json, {{classname}}.class);
+    }
+
+    static void validateJsonElement(com.google.gson.JsonElement element) throws java.io.IOException {
+        {{invokerPackage}}.JSON.getGson().fromJson(element, {{classname}}.class);
+    }
+    {{/okHttpGson}}
+}
+{{/wrapperUnion}}

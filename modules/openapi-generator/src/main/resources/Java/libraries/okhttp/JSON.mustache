@@ -231,7 +231,9 @@ public class JSON {
         {{#model}}
         {{^isEnum}}
         {{^hasChildren}}
+        {{^vendorExtensions.x-java-anyof-interface}}
         builder.registerTypeAdapterFactory(new {{modelPackage}}.{{{classname}}}.CustomTypeAdapterFactory());
+        {{/vendorExtensions.x-java-anyof-interface}}
         {{/hasChildren}}
         {{/isEnum}}
         {{/model}}

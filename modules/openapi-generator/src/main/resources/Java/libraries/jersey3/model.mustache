@@ -1,4 +1,4 @@
-{{>licenseInfo}}
+{{#javaAnyOf}}{{>java/anyof}}{{/javaAnyOf}}{{^javaAnyOf}}{{>licenseInfo}}
 
 package {{package}};
 
@@ -63,3 +63,4 @@ import {{jacksonPackage}}.core.type.TypeReference;
 {{#isEnum}}{{>modelEnum}}{{/isEnum}}{{^isEnum}}{{#oneOf}}{{#-first}}{{>oneof_model}}{{/-first}}{{/oneOf}}{{^oneOf}}{{#anyOf}}{{#-first}}{{>anyof_model}}{{/-first}}{{/anyOf}}{{^anyOf}}{{#vendorExtensions.x-is-record}}{{>record}}{{/vendorExtensions.x-is-record}}{{^vendorExtensions.x-is-record}}{{#vendorExtensions.x-java-pojo}}{{>pojo}}{{/vendorExtensions.x-java-pojo}}{{^vendorExtensions.x-java-pojo}}{{>pojo}}{{/vendorExtensions.x-java-pojo}}{{/vendorExtensions.x-is-record}}{{/anyOf}}{{/oneOf}}{{/isEnum}}
 {{/model}}
 {{/models}}
+{{/javaAnyOf}}

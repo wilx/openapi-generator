@@ -67,7 +67,13 @@ final class JavaAnyOfModels {
             union.allMandatory.clear();
             union.hasVars = union.hasOptional = union.hasRequired = union.hasEnums = false;
             union.emptyVars = true;
-            configureUnion(config, models.get(name), union, schema, schemas);
+            boolean useInterface = analyzer.representation(schema) == JavaCompositionAnalyzer.Representation.INTERFACE;
+            if (useInterface) {
+                union.vendorExtensions.put("x-java-anyof-interface", true);
+            } else {
+                configureWrapper(config, models.get(name), union, schema, schemas);
+            }
+            List<CodegenModel> implementors = new ArrayList<>();
             Schema<?> view = analyzer.effectiveSchema(schema);
             if (schema != view) {
                 String key = JavaModelInheritance.uniqueName(name + "Base",
@@ -90,6 +96,17 @@ final class JavaAnyOfModels {
                     }
                 }
                 models.put(key, modelGroup(config, base));
+                implementors.add(base);
+            } else if (useInterface) {
+                for (Schema<?> branch : schema.getAnyOf()) {
+                    ModelsMap group = models.get(ModelUtils.getSimpleRef(branch.get$ref()));
+                    if (group != null) {
+                        implementors.add(group.getModels().get(0).getModel());
+                    }
+                }
+            }
+            if (useInterface) {
+                configureInterface(config, models.get(name), union, schema, schemas, implementors);
             }
         }
     }
@@ -98,7 +115,8 @@ final class JavaAnyOfModels {
                                              Map<String, Schema> schemas) {
         CodegenModel parent = group.getModels().get(0).getModel();
         parent.vendorExtensions.put("x-java-anyof-hierarchy", true);
-        boolean gson = config instanceof AndroidClientCodegen || config.additionalProperties().containsKey("gson");
+        boolean gson = config instanceof AndroidClientCodegen || config.additionalProperties().containsKey("gson")
+                || Boolean.TRUE.equals(config.additionalProperties().get("isGson"));
         if ((gson && !Set.of("okhttp-gson", "okhttp").contains(config.getLibrary()))
                 || "java-helidon-client".equals(config.getName()) || "jaxrs-cxf-client".equals(config.getName())) {
             // These clients normally bind the requested parent without consulting the discriminator.
@@ -108,7 +126,39 @@ final class JavaAnyOfModels {
         }
     }
 
-    private static void configureUnion(DefaultCodegen config, ModelsMap group, CodegenModel union,
+    private static void configureInterface(DefaultCodegen config, ModelsMap group, CodegenModel union,
+                                           Schema<?> schema, Map<String, Schema> schemas, List<CodegenModel> implementors) {
+        Map<String, Object> metadata = metadata(config, union, schema, schemas, union.getComposedSchemas().getAnyOf());
+        Set<String> getters = new LinkedHashSet<>();
+        for (CodegenModel model : implementors) {
+            Object existing = model.vendorExtensions.get("x-implements");
+            Set<String> interfaces = new LinkedHashSet<>();
+            if (existing instanceof List<?>) {
+                ((List<?>) existing).forEach(name -> interfaces.add(name.toString()));
+            }
+            interfaces.add(union.classname);
+            model.vendorExtensions.put("x-implements", new ArrayList<>(interfaces));
+            if (union.discriminator != null) {
+                CodegenProperty property = JavaModelInheritance.findProperty(model.allVars,
+                        union.discriminator.getPropertyBaseName());
+                if (property == null || property.isContainer) {
+                    getters.add(null);
+                    continue;
+                }
+                String type = property.datatypeWithEnum;
+                if (property.isEnum && !property.isEnumRef) {
+                    type = "jaxrs-cxf-client".equals(config.getName()) ? property.dataType : model.classname + "." + type;
+                }
+                getters.add(type + " " + property.getter + "()");
+            }
+        }
+        if (getters.size() == 1) {
+            metadata.put("discriminatorGetter", getters.iterator().next());
+        }
+        group.put("javaAnyOf", metadata);
+    }
+
+    private static void configureWrapper(DefaultCodegen config, ModelsMap group, CodegenModel union,
                                        Schema<?> schema, Map<String, Schema> schemas) {
         String library = config.getLibrary();
         if ("java".equals(config.getName()) && Set.of("native", "jersey2", "jersey3", "okhttp", "okhttp-gson").contains(library)) {
@@ -130,9 +180,12 @@ final class JavaAnyOfModels {
                                                 Map<String, Schema> schemas, List<CodegenProperty> properties) {
         Map<String, Object> metadata = new LinkedHashMap<>();
         metadata.put("nullableUnion", union.isNullable);
-        boolean gson = config instanceof AndroidClientCodegen || config.additionalProperties().containsKey("gson");
+        boolean gson = config instanceof AndroidClientCodegen || config.additionalProperties().containsKey("gson")
+                || Boolean.TRUE.equals(config.additionalProperties().get("isGson"));
         metadata.put("gsonUnion", gson);
-        boolean jsonb = config.additionalProperties().containsKey("jsonb");
+        metadata.put("okHttpGson", gson && Set.of("okhttp-gson", "okhttp").contains(config.getLibrary()));
+        boolean jsonb = config.additionalProperties().containsKey("jsonb")
+                || Boolean.TRUE.equals(config.additionalProperties().get("isJsonb"));
         boolean serde = config.additionalProperties().containsKey("micronaut_serde_jackson");
         metadata.put("jsonbUnion", jsonb);
         metadata.put("serdeUnion", serde);

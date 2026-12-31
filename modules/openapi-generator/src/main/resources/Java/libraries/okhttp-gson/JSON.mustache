@@ -129,7 +129,9 @@ public class JSON {
     {{#gsonAdapterBatches}}
     private static void registerModelAdapters{{index}}(GsonBuilder gsonBuilder) {
         {{#models}}
+        {{^vendorExtensions.x-java-anyof-interface}}
         gsonBuilder.registerTypeAdapterFactory(new {{modelPackage}}.{{{classname}}}.CustomTypeAdapterFactory());
+        {{/vendorExtensions.x-java-anyof-interface}}
         {{/models}}
     }
 
@@ -156,7 +158,9 @@ public class JSON {
         {{#model}}
         {{^isEnum}}
         {{^hasChildren}}
+        {{^vendorExtensions.x-java-anyof-interface}}
         gsonBuilder.registerTypeAdapterFactory(new {{modelPackage}}.{{{classname}}}.CustomTypeAdapterFactory());
+        {{/vendorExtensions.x-java-anyof-interface}}
         {{/hasChildren}}
         {{/isEnum}}
         {{/model}}
