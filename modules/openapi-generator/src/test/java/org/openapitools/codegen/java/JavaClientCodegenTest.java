@@ -5051,6 +5051,41 @@ public class JavaClientCodegenTest {
         }
     }
 
+    @Test
+    public void testAnyOfInterfaceGetterWithXml() throws IOException {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, MICROPROFILE, Serializer.JACKSON);
+        ClientOptInput input = anyOfInput(client, "interface", true);
+        input.getConfig().additionalProperties().put(CodegenConstants.WITH_XML, true);
+        Map<String, File> files = client.generateModels(input);
+        assertThat(readGenerated(files, "TestBase.java")).contains("public String getType()");
+        assertThat(readGenerated(files, "Test.java")).contains("String getType();");
+    }
+
+    @Test(dataProvider = "discriminatorClients")
+    public void testAnyOfSyntheticBaseForwardsNarrowedCollection(AllOfClient client) throws IOException {
+        for (String mode : List.of("wrapper", "interface")) {
+            ClientOptInput input = compositionInput(client, "allof-narrowed-collection");
+            input.getConfig().additionalProperties().put("anyOfRepresentation", mode);
+            Map<String, Schema> schemas = input.getOpenAPI().getComponents().getSchemas();
+            schemas.put("OtherBundle", new ComposedSchema().addAllOfItem(new Schema<>().$ref("#/components/schemas/BaseBundle")));
+            schemas.get("BaseBundle").setAnyOf(new ArrayList<>(List.of(new Schema<>().$ref("#/components/schemas/OtherBundle"),
+                    new Schema<>().$ref("#/components/schemas/EnumBundle"))));
+            schemas.put("BaseBundleBase", new ObjectSchema().addProperty("flag", new StringSchema()));
+            schemas.put("Envelope", new ObjectSchema().addProperty("bundle", new Schema<>().$ref("#/components/schemas/BaseBundle")));
+            schemas.put("BaseBundle", schemas.remove("BaseBundle"));
+            String value = mode.equals("wrapper") ? "new BaseBundle(child)" : "child";
+            compileAllOfModels(client.generateModels(input), client, "import org.openapitools.client.model.*;\n"
+                    + "class ModelUsage {\n"
+                    + "  EnumBundleElement first(EnumBundle child, java.util.List<EnumBundleElement> values, Envelope envelope) {\n"
+                    + "    BaseBundleBase2<EnumBundleElement> parent = child;\n"
+                    + "    parent.setValues(values);\n"
+                    + "    envelope.setBundle(" + value + ");\n"
+                    + "    return child.getValues().get(0);\n"
+                    + "  }\n"
+                    + "}\n");
+        }
+    }
+
     private static ClientOptInput compositionInput(AllOfClient client, String fixture) {
         return client.modelInput("src/test/resources/3_0/java/" + fixture + ".yaml", config -> {
             config.addGlobalProperty(SUPPORTING_FILES, "AbstractOpenApiSchema.java");
