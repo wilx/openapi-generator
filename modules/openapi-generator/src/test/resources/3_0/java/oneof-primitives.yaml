@@ -1,0 +1,73 @@
+openapi: 3.0.3
+info: {title: Scalar unions, version: "1"}
+paths: {}
+components:
+  schemas:
+    # Datadog v2 LogsGroupBy, without defaults to isolate the representation.
+    LogsGroupBy:
+      type: object
+      properties:
+        total:
+          $ref: '#/components/schemas/LogsGroupByTotal'
+    LogsGroupByTotal:
+      oneOf:
+        - $ref: '#/components/schemas/LogsGroupByTotalBoolean'
+        - $ref: '#/components/schemas/LogsGroupByTotalString'
+        - $ref: '#/components/schemas/LogsGroupByTotalNumber'
+    LogsGroupByTotalBoolean:
+      type: boolean
+    LogsGroupByTotalString:
+      type: string
+    LogsGroupByTotalNumber:
+      type: number
+      format: double
+    RequiredGroup:
+      type: object
+      required: [total]
+      properties:
+        total:
+          $ref: '#/components/schemas/LogsGroupByTotal'
+        label:
+          $ref: '#/components/schemas/NullableLabel'
+    NullableLabel:
+      nullable: true
+      oneOf:
+        - type: integer
+          format: int64
+        - type: string
+    ExactAmount:
+      oneOf:
+        - type: number
+        - type: boolean
+    OneNumber:
+      oneOf:
+        - type: integer
+        - type: number
+          format: double
+    AnyNumber:
+      anyOf:
+        - type: integer
+        - type: number
+          format: double
+    BoundedCount:
+      oneOf:
+        - type: integer
+          minimum: 1
+          maximum: 10
+        - type: boolean
+    Ratio:
+      oneOf:
+        - type: number
+          format: float
+        - type: string
+          nullable: true
+    SplitCount:
+      oneOf:
+        - type: integer
+          maximum: 0
+        - type: integer
+          minimum: 0
+    FlagOrText:
+      oneOf:
+        - type: boolean
+        - type: string

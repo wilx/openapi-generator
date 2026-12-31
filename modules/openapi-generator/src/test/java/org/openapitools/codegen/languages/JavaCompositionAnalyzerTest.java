@@ -24,6 +24,7 @@ import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.media.StringSchema;
 import org.openapitools.codegen.CodegenConfig;
 import org.openapitools.codegen.CodegenConfigLoader;
+import org.openapitools.codegen.CodegenModel;
 import org.openapitools.codegen.TestUtils;
 import org.openapitools.codegen.utils.ModelUtils;
 import org.testng.annotations.DataProvider;
@@ -203,6 +204,60 @@ public class JavaCompositionAnalyzerTest {
         for (String name : List.of("spring", "java-microprofile", "jaxrs-cxf", "groovy")) {
             assertThat(CodegenConfigLoader.forName(name).cliOptions())
                     .noneMatch(option -> option.getOpt().equals("anyOfRepresentation"));
+        }
+    }
+
+    @Test
+    public void selectScalarWrappersIndependentlyOfAnyOfMode() {
+        for (String mode : List.of("auto", "inheritance", "wrapper", "interface")) {
+            OpenAPI api = TestUtils.parseSpec("src/test/resources/3_0/java/oneof-primitives.yaml");
+            JavaClientCodegen config = new JavaClientCodegen();
+            config.setLibrary(JavaClientCodegen.RESTCLIENT);
+            config.setOpenAPI(api);
+            config.additionalProperties().put("anyOfRepresentation", mode);
+            config.processOpts();
+            Map<String, Schema> schemas = ModelUtils.getSchemas(api);
+            for (String name : List.of("LogsGroupByTotal", "NullableLabel", "ExactAmount", "Ratio", "OneNumber")) {
+                Schema<?> schema = schemas.get(name);
+                CodegenModel model = config.fromModel(name, schema);
+                config.postProcessAllModels(Map.of(name, TestUtils.createCodegenModelWrapper(model)));
+                assertThat(model.vendorExtensions).as("%s %s", mode, name)
+                        .containsEntry("x-java-oneof-representation", "wrapper")
+                        .doesNotContainKey(JavaCompositionAnalyzer.REPRESENTATION);
+                assertThat(model.isNullable).isEqualTo(name.equals("NullableLabel") || name.equals("Ratio"));
+            }
+        }
+    }
+
+    @Test
+    public void retainOtherRepresentationsAndMappings() {
+        OpenAPI api = TestUtils.parseSpec("src/test/resources/3_0/java/oneof-primitives.yaml");
+        JavaClientCodegen config = new JavaClientCodegen();
+        config.setLibrary(JavaClientCodegen.RESTCLIENT);
+        config.setOpenAPI(api);
+        config.processOpts();
+        Map<String, Schema> schemas = ModelUtils.getSchemas(api);
+        int index = 0;
+        for (Schema<?> other : List.of(new ObjectSchema(), ref("LogsGroupBy"), ref("OneNumber"),
+                ref("AnyNumber"), new StringSchema().addEnumItem("red"), new StringSchema().format("date"),
+                new StringSchema().pattern("^[A-Z]+$"), new Schema<>().type("array").items(new StringSchema()))) {
+            String name = "Other" + index++;
+            Schema<?> schema = new ComposedSchema().addOneOfItem(ref("LogsGroupByTotalBoolean")).addOneOfItem(other);
+            schemas.put(name, schema);
+            CodegenModel model = config.fromModel(name, schema);
+            config.postProcessAllModels(Map.of(name, TestUtils.createCodegenModelWrapper(model)));
+            assertThat(model.vendorExtensions).as(name).doesNotContainKey("x-java-oneof-representation");
+        }
+        String name = "LogsGroupByTotal";
+        Schema<?> schema = schemas.get(name);
+        CodegenModel model = config.fromModel(name, schema);
+        for (Map<String, String> mappings : List.of(config.schemaMapping(), config.importMapping())) {
+            for (String mapped : List.of(name, "LogsGroupByTotalString")) {
+                mappings.put(mapped, "example.External");
+                config.postProcessAllModels(Map.of(name, TestUtils.createCodegenModelWrapper(model)));
+                assertThat(model.vendorExtensions).as(mapped).doesNotContainKey("x-java-oneof-representation");
+                mappings.remove(mapped);
+            }
         }
     }
 

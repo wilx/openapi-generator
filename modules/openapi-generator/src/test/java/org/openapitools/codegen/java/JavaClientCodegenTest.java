@@ -4788,6 +4788,89 @@ public class JavaClientCodegenTest {
         return clients.iterator();
     }
 
+    @Test
+    public void testRestClientPrimitiveOneOfPreservesInterfaceAndExternalMappings() throws IOException {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, RESTCLIENT, Serializer.JACKSON);
+        Map<String, File> interfaces = client.generate("oneof-primitives",
+                config -> config.addAdditionalProperty("useOneOfInterfaces", true));
+        assertThat(readGenerated(interfaces, "LogsGroupByTotal.java")).contains("public interface LogsGroupByTotal");
+        for (boolean schemaMapping : List.of(true, false)) {
+            Map<String, File> mapped = client.generate("oneof-primitives", config -> {
+                if (schemaMapping) {
+                    config.addSchemaMapping("LogsGroupByTotalString", "example.External");
+                } else {
+                    config.addImportMapping("LogsGroupByTotalString", "example.External");
+                }
+            });
+            assertThat(readGenerated(mapped, "LogsGroupByTotal.java")).doesNotContain("extends AbstractOpenApiSchema");
+            assertThat(readGenerated(mapped, "ExactAmount.java")).contains("extends AbstractOpenApiSchema");
+        }
+    }
+
+    @Test
+    public void testRestClientPrimitiveOneOf() throws Exception {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, RESTCLIENT, Serializer.JACKSON);
+        ClientOptInput input = compositionInput(client, "oneof-primitives");
+        Map<String, File> files = client.generateModels(input);
+        assertThat(files).containsKeys("AbstractOpenApiSchema.java", "LogsGroupByTotal.java");
+        assertThat(readGenerated(files, "AnyNumber.java")).doesNotContain("extends AbstractOpenApiSchema");
+        String usage = "import org.openapitools.client.model.*;\n"
+                + "class ModelUsage { void use(LogsGroupBy group) {\n"
+                + "  group.setTotal(new LogsGroupByTotal(false)); Boolean flag = group.getTotal().getBoolean();\n"
+                + "  String text = new LogsGroupByTotal(\"false\").getString();\n"
+                + "  Double number = new LogsGroupByTotal(1.25).getDouble();\n"
+                + "  AbstractOpenApiSchema total = new LogsGroupByTotal(); total.setActualInstance(true);\n"
+                + "  Long id = new NullableLabel(1L).getLong(); Integer count = new BoundedCount(1).getInteger();\n"
+                + "} }";
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, usage))) {
+            Class<?> group = loader.loadClass("org.openapitools.client.model.LogsGroupBy");
+            Class<?> total = loader.loadClass("org.openapitools.client.model.LogsGroupByTotal");
+            ObjectMapper mapper = client.objectMapper();
+            for (Object expected : List.of(false, true, "false", "bucket", 1.25)) {
+                String json = mapper.writeValueAsString(Map.of("total", expected));
+                Object value = mapper.readValue(json, group);
+                Object wrapper = group.getMethod("getTotal").invoke(value);
+                assertThat(total.getMethod("getActualInstance").invoke(wrapper)).isEqualTo(expected);
+                Object constructed = total.getConstructor(expected.getClass()).newInstance(expected);
+                assertThat(wrapper).isEqualTo(constructed).hasSameHashCodeAs(constructed);
+                assertThat(mapper.writeValueAsString(value)).isEqualTo(json);
+            }
+            Object absent = mapper.readValue("{}", group);
+            assertThat(group.getMethod("getTotal").invoke(absent)).isNull();
+            assertThat(mapper.writeValueAsString(absent)).isEqualTo("{}");
+            for (String invalid : List.of("null", "[]", "{}", "1e309", "1e-500")) {
+                assertThatThrownBy(() -> mapper.readValue("{\"total\":" + invalid + "}", group))
+                        .isInstanceOf(IOException.class);
+            }
+            assertThat(mapper.readValue("null", loader.loadClass("org.openapitools.client.model.NullableLabel"))).isNull();
+        }
+    }
+
+    @Test
+    public void testRestClientOneOfAndAnyOfNumericOverlap() throws Exception {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, RESTCLIENT, Serializer.JACKSON);
+        ClientOptInput input = compositionInput(client, "oneof-primitives");
+        input.getConfig().additionalProperties().put("anyOfRepresentation", "wrapper");
+        Map<String, File> files = client.generateModels(input);
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            Class<?> one = loader.loadClass("org.openapitools.client.model.OneNumber");
+            Class<?> any = loader.loadClass("org.openapitools.client.model.AnyNumber");
+            ObjectMapper mapper = client.objectMapper();
+            for (String ambiguous : List.of("1", "1.0", "1e2", "2147483648")) {
+                assertThatThrownBy(() -> mapper.readValue(ambiguous, one)).isInstanceOf(IOException.class);
+            }
+            Object value = mapper.readValue("1.25", one);
+            assertThat(one.getMethod("getSchemaType").invoke(value)).isEqualTo("oneOf");
+            assertThat(one.getMethod("getDouble").invoke(value)).isEqualTo(1.25);
+            assertThatThrownBy(() -> one.getMethod("setActualInstance", Object.class).invoke(value, 1))
+                    .hasCauseInstanceOf(IllegalArgumentException.class);
+            assertThat(one.getMethod("getDouble").invoke(value)).isEqualTo(1.25);
+            Object first = mapper.readValue("1", any);
+            assertThat(any.getMethod("getSchemaType").invoke(first)).isEqualTo("anyOf");
+            assertThat(any.getMethod("getActualInstance").invoke(first)).isEqualTo(1);
+        }
+    }
+
     @Test(dataProvider = "existingWrapperClients")
     public void testExplicitAnyOfWrapper(AllOfClient client) throws Exception {
         checkAnyOfWrapper(client);

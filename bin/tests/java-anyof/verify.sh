@@ -10,13 +10,14 @@ failed=0
 check() {
     echo "Checking $*"
     local generator=$1 options=$2 probe=$3 mode=$4
-    local project="$work/$generator-${options%%,*}-$probe-$mode"
+    local input=${5:-$work/open.yaml} nullable=${6:-false}
+    local project="$work/$generator-$options-$probe-$mode"
     local cli=(java -jar modules/openapi-generator-cli/target/openapi-generator-cli.jar)
     if [[ -n ${CLI:-} ]]; then cli=("$CLI"); fi
-    "${cli[@]}" generate -g "$generator" -i "$work/open.yaml" -o "$project" \
+    "${cli[@]}" generate -g "$generator" -i "$input" -o "$project" \
         --global-property models,supportingFiles,modelTests=false,modelDocs=false \
         --model-package example.model \
-        --additional-properties "anyOfRepresentation=$mode,requiredPropertiesInConstructor=false,openApiNullable=false,useBeanValidation=false,$options"
+        --additional-properties "anyOfRepresentation=$mode,requiredPropertiesInConstructor=false,openApiNullable=$nullable,useBeanValidation=false,$options"
     "${MVN:-mvn}" -B -ntp -q -f "$project/pom.xml" -DskipTests compile \
         org.apache.maven.plugins:maven-dependency-plugin:3.9.0:build-classpath -Dmdep.outputFile="$project/cp"
     local classpath="$project/target/classes:$(cat "$project/cp")"
@@ -27,6 +28,13 @@ check() {
         failed=1
     fi
 }
+
+scalars=modules/openapi-generator/src/test/resources/3_0/java/oneof-primitives.yaml
+for version in false true; do
+    options="library=restclient,useJackson3=$version,useSpringBoot4=$version"
+    check java "$options" ScalarOneOfProbe auto "$scalars" true
+    check java "$options,useRecords=true" ScalarOneOfProbe wrapper "$scalars" false
+done
 
 for mode in wrapper interface inheritance; do
     check java-helidon-client library=se,helidonVersion=3.2.7,serializationLibrary=jsonb HelidonJsonbProbe "$mode"
