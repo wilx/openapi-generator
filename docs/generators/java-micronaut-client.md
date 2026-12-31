@@ -24,6 +24,7 @@ These options may be applied as additional-properties (cli) or configOptions (pl
 |additionalModelTypeAnnotations|Additional annotations for model type(class level annotations). List separated by semicolon(;) or new line (Linux or Windows)| |null|
 |additionalOneOfTypeAnnotations|Additional annotations for oneOf interfaces(class level annotations). List separated by semicolon(;) or new line (Linux or Windows)| |null|
 |allowUnicodeIdentifiers|boolean, toggles whether unicode identifiers are allowed in names or not, default is false| |false|
+|anyOfRepresentation|Select how the Java client represents anyOf schemas. Explicit interface and inheritance requests fall back to a wrapper for ineligible unions.|<dl><dt>**auto**</dt><dd>Keep the library default, including inheritance for discriminated anyOf parents.</dd><dt>**wrapper**</dt><dd>Store one matching alternative in an AbstractOpenApiSchema wrapper.</dd><dt>**interface**</dt><dd>Use an interface for generated objects distinguished by a discriminator or required fields.</dd><dt>**inheritance**</dt><dd>Use a POJO when every alternative directly extends the discriminated parent via allOf.</dd></dl>|auto|
 |apiPackage|package for generated api classes| |org.openapitools.api|
 |applicationName|Micronaut application name (Defaults to the artifactId value)| |openapi-micronaut-client|
 |artifactDescription|artifact description in generated pom.xml| |OpenAPI Java|

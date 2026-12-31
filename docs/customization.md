@@ -379,6 +379,52 @@ and specify the `classname` when running the generator:
 
 Your subclass will now be loaded and overrides the `PREFIX` value in the superclass.
 
+## Choosing a Java client representation for `anyOf`
+
+The `java`, `android`, `java-helidon-client`, `java-micronaut-client` and `jaxrs-cxf-client` generators accept
+`anyOfRepresentation`. Set it once per generation run. The generator evaluates each union separately.
+
+```sh
+openapi-generator-cli generate -g java --library native -i api.yaml -o client \
+  --additional-properties anyOfRepresentation=wrapper
+```
+
+| Value | Generated API |
+| --- | --- |
+| `auto` (default) | Keep the library's existing behavior, including POJO inheritance for the circular hierarchy described below. |
+| `wrapper` | Generate an `AbstractOpenApiSchema` subclass that holds one alternative. Use the wrapper at API boundaries and access its value with a typed getter or `getActualInstance()`. |
+| `interface` | Generate an interface for generated object alternatives with a discriminator or distinguishable required properties. A model can implement multiple unions and keep its existing superclass. |
+| `inheritance` | Use the union as a POJO superclass when it declares its own discriminator property and every alternative directly inherits from it via `allOf`. |
+
+When `interface` or `inheritance` is ineligible, the generator logs the reason and uses a wrapper for that union.
+For example, a string and an integer need a wrapper even when other unions in the document use interfaces.
+For selection by required properties, each pair of alternatives must have at least one required name unique to
+each side of the pair. Inherited requirements count. An interface exposes a discriminator getter when all
+implementations have a compatible getter. Otherwise it serves as a marker.
+
+### A parent that lists its own children
+
+Suppose `Test` declares a discriminator property `type`, lists `TestA` and `TestB` in `anyOf`, and both children
+reference `Test` in `allOf`. The representation determines the type accepted by a method taking `Test`.
+
+| Mode | Where `type` is declared | How to pass a `TestA` instance named `a` |
+| --- | --- | --- |
+| `auto` or `inheritance` | Class `Test`, extended by both children | `send(a)` |
+| `interface` | Abstract class `TestBase implements Test`, extended by both children | `send(a)` |
+| `wrapper` | Abstract class `TestBase`, extended by both children | `send(new Test(a))` |
+
+The generator picks a distinct base name if `TestBase` is already taken. Each child owns its own fields.
+Switching modes can change constructor signatures and assignability. Keep `wrapper` if callers depend on the
+wrapper API. The separate `useOneOfInterfaces` and `useSealedOneOfInterfaces` options still govern `oneOf`.
+
+### Reading JSON
+
+The generated bindings select a single alternative. They prefer a valid discriminator mapping and otherwise
+try alternatives in declaration order. Shape checks and deserialization do not perform exhaustive schema
+validation. When several alternatives match, the selected model may discard fields that only another
+alternative describes. A representation choice does not change validation rules such as
+`additionalProperties: false` on individual schemas in an `allOf`.
+
 ## Bringing your own models
 
 Sometimes you don't want a model generated.  In this case, you can simply specify an import mapping to tell
