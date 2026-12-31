@@ -4902,6 +4902,34 @@ public class JavaClientCodegenTest {
         checkAnyOfWrapper(client);
     }
 
+    @Test(dataProvider = "nprDocumentClients")
+    public void testExplicitAnyOfInheritance(AllOfClient client) throws Exception {
+        checkAnyOfPolymorphism(client, "inheritance");
+    }
+
+    private void checkAnyOfPolymorphism(AllOfClient client, String mode) throws Exception {
+        Map<String, File> files = client.generateModels(anyOfInput(client, mode, true));
+        Path classes = compileAllOfModels(files, client, "import org.openapitools.client.model.*; "
+                + "class ModelUsage { Test value = new TestB(); Object type = value.getType(); }");
+        try (URLClassLoader loader = modelLoader(classes)) {
+            String prefix = "org.openapitools.client.model.";
+            Class<?> union = loader.loadClass(prefix + "Test");
+            Class<?> leaf = loader.loadClass(prefix + "TestB");
+            assertThat(union.isInterface()).isEqualTo("interface".equals(mode));
+            if (!union.isInterface()) {
+                assertThat(leaf.getSuperclass()).isEqualTo(union);
+            }
+            Object value = leaf.getConstructor().newInstance();
+            leaf.getMethod("setKeyB", String.class).invoke(value, "hello");
+            String wire = writeAnyOf(client, loader, union, value);
+            assertThat(wire).containsOnlyOnce("\"type\"").containsOnlyOnce("\"keyB\"");
+            Object copy = readAnyOf(client, loader, union, wire);
+            assertThat(copy).isExactlyInstanceOf(leaf);
+            assertThat(union.getMethod("getType").invoke(copy).toString()).isEqualTo("B");
+            assertThat(leaf.getMethod("getKeyB").invoke(copy)).isEqualTo("hello");
+        }
+    }
+
     private static ClientOptInput compositionInput(AllOfClient client, String fixture) {
         return client.modelInput("src/test/resources/3_0/java/" + fixture + ".yaml", config -> {
             config.addGlobalProperty(SUPPORTING_FILES, "AbstractOpenApiSchema.java");
