@@ -218,6 +218,9 @@ final class JavaAnyOfModels {
                 || Boolean.TRUE.equals(config.additionalProperties().get("isJsonb"));
         boolean serde = config.additionalProperties().containsKey("micronaut_serde_jackson");
         metadata.put("jsonbUnion", jsonb);
+        metadata.put("helidon3SeJsonb", jsonb && config instanceof JavaHelidonClientCodegen
+                && JavaHelidonCommonCodegen.HELIDON_SE.equals(config.getLibrary())
+                && Boolean.TRUE.equals(config.additionalProperties().get(JavaHelidonCommonCodegen.V3_STYLE)));
         if (jsonb && "okhttp".equals(config.getLibrary())) {
             metadata.put("rootJavaEEPackage", "jakarta");
             metadata.put("okHttpJsonb", true);

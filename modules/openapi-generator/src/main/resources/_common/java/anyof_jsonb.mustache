@@ -31,6 +31,21 @@
         public {{classname}} deserialize({{rootJavaEEPackage}}.json.stream.JsonParser parser,
                 {{rootJavaEEPackage}}.json.bind.serializer.DeserializationContext context, java.lang.reflect.Type type) {
             {{rootJavaEEPackage}}.json.JsonValue node = parser.getValue();
+            {{#helidon3SeJsonb}}
+            // Yasson 2 requires its own parser when replaying a buffered value.
+            // The caller's JSON-B configuration is unavailable here, so use the defaults.
+            try (jakarta.json.bind.Jsonb jsonb = jakarta.json.bind.JsonbBuilder.create()) {
+                return readAlternative(node, jsonb);
+            } catch (RuntimeException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new jakarta.json.bind.JsonbException("Failed to close JSON-B for {{classname}}", e);
+            }
+        }
+
+        private {{classname}} readAlternative(jakarta.json.JsonValue node, jakarta.json.bind.Jsonb jsonb) {
+            String json = node.toString();
+            {{/helidon3SeJsonb}}
             {{rootJavaEEPackage}}.json.JsonValue.ValueType shape = node.getValueType();
             {{rootJavaEEPackage}}.json.JsonObject object = node instanceof {{rootJavaEEPackage}}.json.JsonObject
                     ? ({{rootJavaEEPackage}}.json.JsonObject) node : null;
@@ -44,6 +59,11 @@
             {{/nullableUnion}}
             {{#bindings}}
             if ({{#mappedTag}}"{{{mappedTag}}}".equals(tag) && {{/mappedTag}}{{#object}}object != null{{/object}}{{#array}}shape == {{rootJavaEEPackage}}.json.JsonValue.ValueType.ARRAY{{/array}}{{#string}}shape == {{rootJavaEEPackage}}.json.JsonValue.ValueType.STRING{{/string}}{{#number}}shape == {{rootJavaEEPackage}}.json.JsonValue.ValueType.NUMBER{{/number}}{{#bool}}(node == {{rootJavaEEPackage}}.json.JsonValue.TRUE || node == {{rootJavaEEPackage}}.json.JsonValue.FALSE){{/bool}}{{#any}}true{{/any}}{{#requiredKeys}} && object.containsKey("{{{.}}}"){{/requiredKeys}}) {
+                {{#helidon3SeJsonb}}
+                try {
+                    {{{type}}} item = jsonb.fromJson(json, new TypeRef<{{{type}}}>() {}.type());
+                {{/helidon3SeJsonb}}
+                {{^helidon3SeJsonb}}
                 try ({{rootJavaEEPackage}}.json.stream.JsonParser input = {{rootJavaEEPackage}}.json.Json.createParser(new java.io.StringReader(node.toString()))) {
                     {{#okHttpJsonb}}
                     {{{type}}} item = {{invokerPackage}}.JSON.getJsonb().fromJson(node.toString(), {{{raw}}}.class);
@@ -55,6 +75,7 @@
                     }
                     {{{type}}} item = context.deserialize(new TypeRef<{{{type}}}>() {}.type(), input);
                     {{/okHttpJsonb}}
+                {{/helidon3SeJsonb}}
                     {{#wrapperUnion}}
                     {{classname}} result = new {{classname}}();
                     result.setActualInstance(item);

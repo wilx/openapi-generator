@@ -425,6 +425,10 @@ validation. When several alternatives match, the selected model may discard fiel
 alternative describes. A representation choice does not change validation rules such as
 `additionalProperties: false` on individual schemas in an `allOf`.
 
+With Helidon 3 SE and JSON-B, the explicit `wrapper`, `interface` and `inheritance` modes use default JSON-B
+settings to deserialize each `anyOf` alternative. Custom adapters, naming strategies and other settings
+from the caller's `JsonbConfig` do not apply to this step.
+
 ## Bringing your own models
 
 Sometimes you don't want a model generated.  In this case, you can simply specify an import mapping to tell
