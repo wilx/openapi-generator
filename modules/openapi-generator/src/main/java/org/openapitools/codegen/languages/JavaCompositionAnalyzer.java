@@ -20,20 +20,41 @@ import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.SpecVersion;
 import io.swagger.v3.oas.models.media.ComposedSchema;
 import io.swagger.v3.oas.models.media.Schema;
+import org.openapitools.codegen.CodegenConfig;
+import org.openapitools.codegen.CodegenModel;
 import org.openapitools.codegen.utils.ModelUtils;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
 /** Java representation decisions for one document. DEFAULT leaves the library's representation alone. */
 final class JavaCompositionAnalyzer {
     enum Representation {
-        DEFAULT, DISCRIMINATED_INHERITANCE
+        DEFAULT, DISCRIMINATED_INHERITANCE, WRAPPER, INTERFACE
     }
 
+    static final String OPTION = "anyOfRepresentation";
+    static final String REPRESENTATION = "x-java-anyof-representation";
+    private static final Logger LOGGER = LoggerFactory.getLogger(JavaCompositionAnalyzer.class);
+
+    static String option(CodegenConfig config) {
+        String value = String.valueOf(config.additionalProperties().getOrDefault(OPTION, "auto"));
+        if (!List.of("auto", "inheritance", "interface", "wrapper").contains(value)) {
+            throw new IllegalArgumentException("Invalid " + OPTION + " '" + value
+                    + "'. Expected auto, inheritance, interface or wrapper.");
+        }
+        return value;
+    }
+
+    private final Map<Schema<?>, Representation> choices = new IdentityHashMap<>();
     private static final String SCHEMA_REF = "#/components/schemas/";
     private final Map<Schema<?>, Schema<?>> views;
 
@@ -58,16 +79,90 @@ final class JavaCompositionAnalyzer {
     }
 
     JavaCompositionAnalyzer(OpenAPI api, Set<String> namedUnions) {
+        this(api, namedUnions, "auto", Collections.emptySet());
+    }
+
+    JavaCompositionAnalyzer(OpenAPI api, Set<String> namedUnions, String mode, Set<String> external) {
         Map<String, Schema> schemas = ModelUtils.getSchemas(api);
         // Distinct components can be structurally equal. Only the referenced parent owns the fields.
         Map<Schema<?>, Schema<?>> projections = new IdentityHashMap<>();
-        for (String name : namedUnions) {
+        for (String name : mode.equals("auto") ? namedUnions : schemas.keySet()) {
             Schema<?> parent = schemas.get(name);
-            if (isDiscriminatedParent(name, parent, schemas)) {
+            if (!ModelUtils.hasAnyOf(parent) || ModelUtils.hasOneOf(parent) || external.contains(name)) {
+                continue;
+            }
+            boolean hierarchy = namedUnions.contains(name) && isDiscriminatedParent(name, parent, schemas);
+            if (hierarchy) {
                 projections.put(parent, objectView(parent, SpecVersion.V31.equals(api.getSpecVersion())));
             }
+            Representation choice = Representation.DEFAULT;
+            if (mode.equals("auto")) {
+                if (hierarchy) {
+                    choice = Representation.DISCRIMINATED_INHERITANCE;
+                }
+            } else if (mode.equals("inheritance") && hierarchy && generatedObjects(parent, schemas, external)) {
+                choice = Representation.DISCRIMINATED_INHERITANCE;
+            } else if (mode.equals("interface") && generatedObjects(parent, schemas, external)
+                    && (parent.getDiscriminator() != null || distinguishable(parent, schemas))) {
+                choice = Representation.INTERFACE;
+            } else {
+                choice = Representation.WRAPPER;
+                if (!mode.equals("wrapper")) {
+                    LOGGER.info("Schema {}: {}={} falls back to wrapper because {}", name, OPTION, mode,
+                            mode.equals("inheritance") ? "there is no direct discriminated allOf hierarchy"
+                                    : "alternatives must be generated objects with a discriminator or distinct required fields");
+                }
+            }
+            choices.put(parent, choice);
         }
         views = Collections.unmodifiableMap(projections);
+    }
+
+    private static boolean generatedObjects(Schema<?> union, Map<String, Schema> schemas, Set<String> external) {
+        for (Schema<?> branch : union.getAnyOf()) {
+            if (!isComponentRef(branch)) {
+                return false;
+            }
+            String name = ModelUtils.getSimpleRef(branch.get$ref());
+            Schema<?> schema = schemas.get(name);
+            if (schema == null || external.contains(name) || schema.get$ref() != null || schema.getEnum() != null
+                    || ModelUtils.hasAnyOf(schema) || ModelUtils.hasOneOf(schema)
+                    || !(ModelUtils.hasProperties(schema) || ModelUtils.hasAllOf(schema))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean distinguishable(Schema<?> union, Map<String, Schema> schemas) {
+        Map<String, Set<String>> signatures = new LinkedHashMap<>();
+        for (Schema<?> branch : union.getAnyOf()) {
+            String name = ModelUtils.getSimpleRef(branch.get$ref());
+            Set<String> keys = new HashSet<>();
+            collectRequired(branch, schemas, keys, new HashSet<>());
+            for (Set<String> other : signatures.values()) {
+                if (keys.containsAll(other) || other.containsAll(keys)) {
+                    return false;
+                }
+            }
+            signatures.put(name, keys);
+        }
+        return true;
+    }
+
+    static void collectRequired(Schema<?> schema, Map<String, Schema> schemas, Set<String> keys, Set<String> seen) {
+        if (schema == null) {
+            return;
+        }
+        if (schema.get$ref() != null && seen.add(schema.get$ref())) {
+            collectRequired(schemas.get(ModelUtils.getSimpleRef(schema.get$ref())), schemas, keys, seen);
+        }
+        if (schema.getRequired() != null) {
+            keys.addAll(schema.getRequired());
+        }
+        if (schema.getAllOf() != null) {
+            schema.getAllOf().forEach(member -> collectRequired(member, schemas, keys, seen));
+        }
     }
 
     private static boolean isDiscriminatedParent(String name, Schema<?> parent, Map<String, Schema> schemas) {
@@ -105,7 +200,17 @@ final class JavaCompositionAnalyzer {
     }
 
     Representation representation(Schema<?> schema) {
-        return views.containsKey(schema) ? Representation.DISCRIMINATED_INHERITANCE : Representation.DEFAULT;
+        return choices.getOrDefault(schema, Representation.DEFAULT);
+    }
+
+    boolean isUnion(Schema<?> schema) {
+        return representation(schema) == Representation.WRAPPER || representation(schema) == Representation.INTERFACE;
+    }
+
+    void mark(CodegenModel model, Schema<?> schema) {
+        if (isUnion(schema)) {
+            model.vendorExtensions.put(REPRESENTATION, representation(schema).name().toLowerCase(Locale.ROOT));
+        }
     }
 
     Schema<?> effectiveSchema(Schema<?> schema) {

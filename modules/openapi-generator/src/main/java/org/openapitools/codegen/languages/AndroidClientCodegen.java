@@ -82,7 +82,9 @@ public class AndroidClientCodegen extends DefaultCodegen implements CodegenConfi
 
     @Override
     public CodegenModel fromModel(String name, Schema model) {
-        return super.fromModel(name, modelInheritance.schemaForModel(openAPI, model));
+        CodegenModel result = super.fromModel(name, modelInheritance.declaration(openAPI, model));
+        modelInheritance.mark(result, model);
+        return result;
     }
 
     @Override
@@ -465,7 +467,7 @@ public class AndroidClientCodegen extends DefaultCodegen implements CodegenConfi
     @Override
     public void processOpts() {
         super.processOpts();
-        modelInheritance.captureOriginalSchemas(openAPI);
+        modelInheritance.captureOriginalSchemas(openAPI, this);
 
         if (additionalProperties.containsKey(CodegenConstants.INVOKER_PACKAGE)) {
             this.setInvokerPackage((String) additionalProperties.get(CodegenConstants.INVOKER_PACKAGE));

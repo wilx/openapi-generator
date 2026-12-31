@@ -60,21 +60,38 @@ final class JavaModelInheritance {
     private Set<String> namedUnions = Collections.emptySet();
     private JavaCompositionAnalyzer composition;
 
-    void captureOriginalSchemas(OpenAPI api) {
+    private String mode;
+    private Set<String> external;
+
+    void captureOriginalSchemas(OpenAPI api, CodegenConfig config) {
+        mode = JavaCompositionAnalyzer.option(config);
+        external = new HashSet<>(config.schemaMapping().keySet());
+        external.addAll(config.importMapping().keySet());
         originalProperties = JavaAllOfProperties.originalProperties(api);
         namedUnions = JavaCompositionAnalyzer.namedUnions(api);
         composition = null;
     }
 
     Schema schemaForModel(OpenAPI api, Schema schema) {
-        if (namedUnions.isEmpty()) {
+        if (namedUnions.isEmpty() && (mode == null || "auto".equals(mode))) {
             return schema;
         }
         // Build the views on first use, after normalization and inline model resolution.
         if (composition == null) {
-            composition = new JavaCompositionAnalyzer(api, namedUnions);
+            composition = new JavaCompositionAnalyzer(api, namedUnions, mode, external);
         }
         return composition.effectiveSchema(schema);
+    }
+
+    Schema<?> declaration(OpenAPI api, Schema<?> schema) {
+        Schema<?> view = schemaForModel(api, schema);
+        return composition != null && composition.isUnion(schema) ? schema : view;
+    }
+
+    void mark(CodegenModel model, Schema<?> schema) {
+        if (composition != null) {
+            composition.mark(model, schema);
+        }
     }
 
     private static final class TypeParameter {

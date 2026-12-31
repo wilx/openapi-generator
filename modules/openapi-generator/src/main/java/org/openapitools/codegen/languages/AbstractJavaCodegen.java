@@ -469,7 +469,7 @@ public abstract class AbstractJavaCodegen extends DefaultCodegen implements Code
         useCodegenAsMustacheParentContext();
         super.processOpts();
         if (modelInheritance != null && getTag() == CodegenType.CLIENT) {
-            modelInheritance.captureOriginalSchemas(openAPI);
+            modelInheritance.captureOriginalSchemas(openAPI, this);
         }
 
         if (null != defaultDocumentationProvider()) {
@@ -2947,7 +2947,11 @@ public abstract class AbstractJavaCodegen extends DefaultCodegen implements Code
     @Override
     public CodegenModel fromModel(String name, Schema model) {
         Map<String, Schema> allDefinitions = ModelUtils.getSchemas(this.openAPI);
-        CodegenModel codegenModel = super.fromModel(name, schemaForModel(model));
+        boolean javaClient = modelInheritance != null && getTag() == CodegenType.CLIENT;
+        CodegenModel codegenModel = super.fromModel(name, javaClient ? modelInheritance.declaration(openAPI, model) : model);
+        if (javaClient) {
+            modelInheritance.mark(codegenModel, model);
+        }
         if (codegenModel.description != null) {
             if (!AnnotationLibrary.SWAGGER2.equals(getAnnotationLibrary())) {
                 // TODO: should only be for SWAGGER1, but some NONE/MICROPROFILE templates still use it
