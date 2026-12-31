@@ -157,6 +157,28 @@ public class JavaCompositionAnalyzerTest {
     }
 
     @Test
+    public void requireDistinguishableGeneratedAlternativesForInterfaces() {
+        OpenAPI api = TestUtils.parseSpec(SPEC);
+        Map<String, Schema> schemas = ModelUtils.getSchemas(api);
+        Set<String> names = JavaCompositionAnalyzer.namedUnions(api);
+        Schema<?> result = new ComposedSchema().addAnyOfItem(ref("Left")).addAnyOfItem(ref("Right"));
+        schemas.put("Result", result);
+        schemas.put("Shared", new ObjectSchema().addProperty("x", new StringSchema()).addRequiredItem("x"));
+        schemas.put("Left", new ComposedSchema().addAllOfItem(ref("Shared")));
+        schemas.put("Right", new ObjectSchema().addProperty("y", new StringSchema()).addRequiredItem("y"));
+        assertThat(new JavaCompositionAnalyzer(api, names, "interface", Set.of()).representation(result))
+                .isEqualTo(JavaCompositionAnalyzer.Representation.INTERFACE);
+        assertThat(new JavaCompositionAnalyzer(api, names, "interface", Set.of("Right")).representation(result))
+                .isEqualTo(JavaCompositionAnalyzer.Representation.WRAPPER);
+        schemas.get("Right").addRequiredItem("x");
+        assertThat(new JavaCompositionAnalyzer(api, names, "interface", Set.of()).representation(result))
+                .isEqualTo(JavaCompositionAnalyzer.Representation.WRAPPER);
+        Schema<?> hierarchy = schemas.get("Test");
+        assertThat(new JavaCompositionAnalyzer(api, names, "inheritance", Set.of("TestB")).representation(hierarchy))
+                .isEqualTo(JavaCompositionAnalyzer.Representation.WRAPPER);
+    }
+
+    @Test
     public void advertiseAnyOfRepresentation() {
         for (String name : List.of("java", "android", "java-helidon-client", "java-micronaut-client", "jaxrs-cxf-client")) {
             assertThat(CodegenConfigLoader.forName(name).cliOptions()).as(name)

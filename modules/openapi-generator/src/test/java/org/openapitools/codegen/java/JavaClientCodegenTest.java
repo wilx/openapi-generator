@@ -5086,6 +5086,15 @@ public class JavaClientCodegenTest {
         }
     }
 
+    @Test(dataProvider = "androidClientLibraries")
+    public void testAndroidAnyOfAutoPreservesClassDeclaration(AllOfClient client) throws IOException {
+        ClientOptInput input = membershipInput(client, "auto");
+        // Android has never consumed x-implements. Only generated anyOf memberships should be added.
+        input.getOpenAPI().getComponents().getSchemas().get("User").addExtension("x-implements", List.of("Existing"));
+        Map<String, File> files = client.generateModels(input);
+        assertThat(readGenerated(files, "User.java")).doesNotContain("implements Existing");
+    }
+
     private static ClientOptInput compositionInput(AllOfClient client, String fixture) {
         return client.modelInput("src/test/resources/3_0/java/" + fixture + ".yaml", config -> {
             config.addGlobalProperty(SUPPORTING_FILES, "AbstractOpenApiSchema.java");
