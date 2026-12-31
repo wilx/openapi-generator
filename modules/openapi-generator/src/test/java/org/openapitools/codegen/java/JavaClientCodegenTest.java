@@ -4882,6 +4882,16 @@ public class JavaClientCodegenTest {
         checkAnyOfWrapper(client);
     }
 
+    @DataProvider
+    public Iterator<AllOfClient> gsonWrapperClients() {
+        return newWrapperClients(Serializer.GSON);
+    }
+
+    @Test(dataProvider = "gsonWrapperClients")
+    public void testGsonAnyOfWrapper(AllOfClient client) throws Exception {
+        checkAnyOfWrapper(client);
+    }
+
     private static ClientOptInput compositionInput(AllOfClient client, String fixture) {
         return client.modelInput("src/test/resources/3_0/java/" + fixture + ".yaml", config -> {
             config.addGlobalProperty(SUPPORTING_FILES, "AbstractOpenApiSchema.java");
