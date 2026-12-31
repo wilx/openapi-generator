@@ -5024,6 +5024,33 @@ public class JavaClientCodegenTest {
         }
     }
 
+    @Test(dataProvider = "nprDocumentClients")
+    public void testAnyOfMixedRepresentations(AllOfClient client) throws Exception {
+        ClientOptInput input = compositionInput(client, "anyof-mixed");
+        input.getConfig().additionalProperties().put("anyOfRepresentation", "interface");
+        if (client.isMicronaut()) {
+            input.getConfig().additionalProperties().put(JavaMicronautAbstractCodegen.OPT_REQUIRED_PROPERTIES_IN_CONSTRUCTOR, false);
+        }
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(client.generateModels(input), client, null))) {
+            String prefix = "org.openapitools.client.model.";
+            assertThat(loader.loadClass(prefix + "Result").isInterface()).isTrue();
+            Class<?> wrapper = loader.loadClass(prefix + "AbstractOpenApiSchema");
+            Method actual = wrapper.getMethod("getActualInstance");
+            Class<?> items = loader.loadClass(prefix + "Items");
+            Class<?> labels = loader.loadClass(prefix + "Labels");
+            assertThat(wrapper.isAssignableFrom(items)).isTrue();
+            assertThat(wrapper.isAssignableFrom(labels)).isTrue();
+            String wire = "[{\"username\":\"alice\"}]";
+            Object list = readAnyOf(client, loader, items, wire);
+            assertThat(((List<?>) actual.invoke(list)).get(0)).isExactlyInstanceOf(loader.loadClass(prefix + "User"));
+            assertThat(writeAnyOf(client, loader, items, list)).isEqualTo(wire);
+            String mapping = "{\"key\":\"hello\"}";
+            Object map = readAnyOf(client, loader, labels, mapping);
+            assertThat(actual.invoke(map)).isEqualTo(Map.of("key", "hello"));
+            assertThat(writeAnyOf(client, loader, labels, map)).isEqualTo(mapping);
+        }
+    }
+
     private static ClientOptInput compositionInput(AllOfClient client, String fixture) {
         return client.modelInput("src/test/resources/3_0/java/" + fixture + ".yaml", config -> {
             config.addGlobalProperty(SUPPORTING_FILES, "AbstractOpenApiSchema.java");
