@@ -36,7 +36,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/** Assemble explicit Java unions before DefaultCodegen connects the parent and child models. */
+/** Assemble Java unions and supply their shared wrapper and binding templates. */
 final class JavaAnyOfModels {
     private JavaAnyOfModels() {
     }
@@ -167,6 +167,47 @@ final class JavaAnyOfModels {
         group.put("javaAnyOf", metadata);
     }
 
+    static void preparePrimitiveOneOf(OpenAPI api, DefaultCodegen config, Map<String, ModelsMap> models) {
+        Map<String, Schema> schemas = ModelUtils.getSchemas(api);
+        Set<String> nonNullable = new HashSet<>();
+        models.forEach((name, group) -> {
+            Schema<?> schema = schemas.get(name);
+            if (!ModelUtils.hasOneOf(schema)) {
+                return;
+            }
+            CodegenModel model = group.getModels().get(0).getModel();
+            JavaCompositionAnalyzer.selectPrimitiveOneOf(config, model, schema, schemas);
+            if (JavaCompositionAnalyzer.selectedWrapper(model)) {
+                configureWrapper(config, group, model, schema, schemas);
+                if (!model.isNullable) {
+                    nonNullable.add(model.classname);
+                }
+            }
+        });
+        if (nonNullable.isEmpty()) {
+            return;
+        }
+        // Jackson's default inclusion would write an absent optional value as a
+        // null token that the very same wrapper must reject when reading it back.
+        for (ModelsMap group : models.values()) {
+            for (ModelMap item : group.getModels()) {
+                omitAbsentWrappers(item.getModel(), nonNullable);
+            }
+        }
+    }
+
+    private static void omitAbsentWrappers(CodegenModel owner, Set<String> nonNullable) {
+        for (int i = 0; i < owner.vars.size(); i++) {
+            CodegenProperty property = owner.vars.get(i);
+            if (!property.required && !property.isNullable && nonNullable.contains(property.datatypeWithEnum)) {
+                // A cached property can be shared with another owner.
+                CodegenProperty local = property.clone();
+                local.vendorExtensions.put("x-java-omit-null", true);
+                owner.vars.set(i, local);
+            }
+        }
+    }
+
     private static void configureWrapper(DefaultCodegen config, ModelsMap group, CodegenModel union,
                                        Schema<?> schema, Map<String, Schema> schemas) {
         String library = config.getLibrary();
@@ -196,7 +237,9 @@ final class JavaAnyOfModels {
                     .relativize(Paths.get(config.modelFileFolder()).toAbsolutePath()).toString();
             config.supportingFiles().add(new SupportingFile("java/anyof_base.mustache", folder, "AbstractOpenApiSchema.java"));
         }
-        Map<String, Object> metadata = metadata(config, union, schema, schemas, union.getComposedSchemas().getAnyOf());
+        List<CodegenProperty> variants = ModelUtils.hasOneOf(schema)
+                ? union.getComposedSchemas().getOneOf() : union.getComposedSchemas().getAnyOf();
+        Map<String, Object> metadata = metadata(config, union, schema, schemas, variants);
         metadata.put("wrapperUnion", true);
         metadata.put("jsonbSerializer", true);
         group.put("javaAnyOf", metadata);
@@ -210,6 +253,10 @@ final class JavaAnyOfModels {
     private static Map<String, Object> metadata(DefaultCodegen config, CodegenModel union, Schema<?> schema,
                                                 Map<String, Schema> schemas, List<CodegenProperty> properties) {
         Map<String, Object> metadata = new LinkedHashMap<>();
+        boolean oneOf = ModelUtils.hasOneOf(schema);
+        metadata.put("schemaType", oneOf ? "oneOf" : "anyOf");
+        metadata.put("scalarOneOf", oneOf);
+        List<Schema> branches = oneOf ? schema.getOneOf() : schema.getAnyOf();
         metadata.put("nullableUnion", union.isNullable);
         boolean gson = usesGson(config);
         metadata.put("gsonUnion", gson);
@@ -237,7 +284,18 @@ final class JavaAnyOfModels {
             CodegenProperty property = properties.get(i);
             String type = property.dataType;
             String raw = type.contains("<") ? type.substring(0, type.indexOf('<')) : type;
-            Map<String, Object> item = match(config, property, schema.getAnyOf().get(i), schemas);
+            Schema<?> branch = branches.get(i);
+            Map<String, Object> item = match(config, property, branch, schemas);
+            if (oneOf && item.containsKey("number")) {
+                metadata.put("numericUnion", true);
+                Schema<?> scalar = branch.get$ref() == null ? branch : schemas.get(ModelUtils.getSimpleRef(branch.get$ref()));
+                item.put("integer", "integer".equals(ModelUtils.getType(scalar)));
+                item.put("minimum", scalar.getMinimum());
+                item.put("maximum", scalar.getMaximum());
+                item.put("exclusiveMinimum", Boolean.TRUE.equals(scalar.getExclusiveMinimum()));
+                item.put("exclusiveMaximum", Boolean.TRUE.equals(scalar.getExclusiveMaximum()));
+                metadata.put("has" + type, true);
+            }
             item.put("type", type);
             item.put("raw", raw);
             item.put("constructor", constructors.add(raw));

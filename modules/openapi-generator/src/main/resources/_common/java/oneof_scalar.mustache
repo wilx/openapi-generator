@@ -1,0 +1,61 @@
+
+    {{#numericUnion}}
+    private static Number convertNumber(java.math.BigDecimal number) {
+        Class<?> type = matchingType(number);
+        {{#hasInteger}}
+        if (type == Integer.class) {
+            return number.intValueExact();
+        }
+        {{/hasInteger}}
+        {{#hasLong}}
+        if (type == Long.class) {
+            return number.longValueExact();
+        }
+        {{/hasLong}}
+        {{#hasBigDecimal}}
+        if (type == java.math.BigDecimal.class) {
+            return number;
+        }
+        {{/hasBigDecimal}}
+        {{#hasFloat}}
+        if (type == Float.class) {
+            float value = number.floatValue();
+            if (Float.isFinite(value) && (value != 0 || number.signum() == 0)) {
+                return value;
+            }
+        }
+        {{/hasFloat}}
+        {{#hasDouble}}
+        if (type == Double.class) {
+            double value = number.doubleValue();
+            if (Double.isFinite(value) && (value != 0 || number.signum() == 0)) {
+                return value;
+            }
+        }
+        {{/hasDouble}}
+        throw new IllegalArgumentException("Number outside the range of " + type.getSimpleName());
+    }
+
+    // Count schema matches before conversion. An integral number matches both
+    // integer and number, even when it exceeds the range of the Java integer type.
+    {{/numericUnion}}
+    private static Class<?> matchingType(Object value) {
+        {{#numericUnion}}
+        java.math.BigDecimal number = value instanceof java.math.BigDecimal ? (java.math.BigDecimal) value
+                : value instanceof Number ? new java.math.BigDecimal(value.toString()) : null;
+        {{/numericUnion}}
+        int matches = 0;
+        Class<?> type = null;
+        {{#alternatives}}
+        if ({{#bool}}value instanceof Boolean{{/bool}}{{#string}}value instanceof String{{/string}}{{#number}}number != null{{#integer}} && number.stripTrailingZeros().scale() <= 0{{/integer}}{{#minimum}}
+                && number.compareTo(new java.math.BigDecimal("{{.}}")) >{{^exclusiveMinimum}}={{/exclusiveMinimum}} 0{{/minimum}}{{#maximum}}
+                && number.compareTo(new java.math.BigDecimal("{{.}}")) <{{^exclusiveMaximum}}={{/exclusiveMaximum}} 0{{/maximum}}{{/number}}) {
+            matches++;
+            type = {{{raw}}}.class;
+        }
+        {{/alternatives}}
+        if (matches != 1) {
+            throw new IllegalArgumentException("Expected exactly one {{classname}} alternative, matched " + matches);
+        }
+        return type;
+    }

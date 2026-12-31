@@ -1,0 +1,42 @@
+        @Override
+        public {{classname}} getNullValue({{jacksonRoot}}.databind.DeserializationContext context){{^useJackson3}} throws com.fasterxml.jackson.databind.JsonMappingException{{/useJackson3}} {
+            {{#nullableUnion}}
+            return null;
+            {{/nullableUnion}}
+            {{^nullableUnion}}
+            throw {{jacksonRoot}}.databind.{{#useJackson3}}DatabindException{{/useJackson3}}{{^useJackson3}}JsonMappingException{{/useJackson3}}.from(context.getParser(), "{{classname}} cannot be null");
+            {{/nullableUnion}}
+        }
+
+        @Override
+        public Object getAbsentValue({{jacksonRoot}}.databind.DeserializationContext context) {
+            return null;
+        }
+
+        @Override
+        public {{classname}} deserialize({{jacksonRoot}}.core.JsonParser parser,
+                {{jacksonRoot}}.databind.DeserializationContext context){{^useJackson3}} throws java.io.IOException{{/useJackson3}} {
+            {{classname}} result = new {{classname}}();
+            try {
+                switch (parser.currentToken()) {
+                    case VALUE_TRUE:
+                    case VALUE_FALSE:
+                        result.setActualInstance(parser.getBooleanValue());
+                        break;
+                    case VALUE_STRING:
+                        result.setActualInstance(parser.getValueAsString());
+                        break;
+                    {{#numericUnion}}
+                    case VALUE_NUMBER_INT:
+                    case VALUE_NUMBER_FLOAT:
+                        result.setActualInstance(convertNumber(parser.getDecimalValue()));
+                        break;
+                    {{/numericUnion}}
+                    default:
+                        throw new IllegalArgumentException("Expected a JSON scalar");
+                }
+                return result;
+            } catch (IllegalArgumentException | ArithmeticException e) {
+                throw {{jacksonRoot}}.databind.{{#useJackson3}}DatabindException{{/useJackson3}}{{^useJackson3}}JsonMappingException{{/useJackson3}}.from(parser, "Invalid {{classname}}: " + e.getMessage(), e);
+            }
+        }

@@ -7,6 +7,13 @@
         @Override
         public void serialize({{classname}} value, {{jacksonRoot}}.core.JsonGenerator writer,
                 {{jacksonRoot}}.databind.{{^useJackson3}}SerializerProvider{{/useJackson3}}{{#useJackson3}}SerializationContext{{/useJackson3}} context){{^useJackson3}} throws java.io.IOException{{/useJackson3}} {
+            {{#scalarOneOf}}
+            {{^nullableUnion}}
+            if (value.getActualInstance() == null) {
+                throw new IllegalArgumentException("{{classname}} has no selected alternative");
+            }
+            {{/nullableUnion}}
+            {{/scalarOneOf}}
             {{^useJackson3}}writer.writeObject({{#wrapperUnion}}value.getActualInstance(){{/wrapperUnion}}{{^wrapperUnion}}value{{/wrapperUnion}});{{/useJackson3}}
             {{#useJackson3}}context.writeValue(writer, {{#wrapperUnion}}value.getActualInstance(){{/wrapperUnion}}{{^wrapperUnion}}value{{/wrapperUnion}});{{/useJackson3}}
         }
@@ -17,6 +24,10 @@
             super({{classname}}.class);
         }
 
+        {{#scalarOneOf}}
+{{>java/oneof_scalar_jackson}}
+        {{/scalarOneOf}}
+        {{^scalarOneOf}}
         @Override
         public {{classname}} deserialize({{jacksonRoot}}.core.JsonParser parser,
                 {{jacksonRoot}}.databind.DeserializationContext context){{^useJackson3}} throws java.io.IOException{{/useJackson3}} {
@@ -42,4 +53,5 @@
             {{/bindings}}
             throw {{jacksonRoot}}.databind.{{#useJackson3}}DatabindException{{/useJackson3}}{{^useJackson3}}JsonMappingException{{/useJackson3}}.from(parser, "No matching alternative for {{classname}}");
         }
+        {{/scalarOneOf}}
     }

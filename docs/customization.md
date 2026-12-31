@@ -429,6 +429,27 @@ With Helidon 3 SE and JSON-B, the explicit `wrapper`, `interface` and `inheritan
 settings to deserialize each `anyOf` alternative. Custom adapters, naming strategies and other settings
 from the caller's `JsonbConfig` do not apply to this step.
 
+## Scalar `oneOf` models in Java RestClient
+
+The Java `restclient` library automatically generates an `AbstractOpenApiSchema` wrapper for a
+`oneOf` of ordinary booleans, strings, integers and numbers. Alternatives can be inline or local
+component references. The property keeps its declared model type. For example, given a model
+`Total` with boolean, string and double alternatives, `new Total(false)` writes the JSON boolean
+`false` and `new Total("false")` writes the JSON string `"false"`. Read the value with
+`getActualInstance()` or the matching typed accessor, such as `getBoolean()`.
+
+Jackson 2 and 3 select by JSON token and require exactly one match before converting numbers to
+the generated Java type. Both `1` and `1.0` match both alternatives of `oneOf: [{type: integer},
+{type: number}]` and are rejected. Numeric bounds participate in matching. Unformatted numbers
+use `BigDecimal`. Float and double formats have the usual floating-point rounding limits.
+An unset optional non-nullable wrapper property is omitted. Explicit JSON null is accepted for
+nullable unions. Populate a non-nullable wrapper constructed with no arguments before serializing it.
+
+This automatic choice is independent of `anyOfRepresentation`. Explicit `useOneOfInterfaces` and
+external model mappings keep their existing behavior. Object, mixed, container, nested and enum
+alternatives, formatted strings and constraints such as patterns and `multipleOf` retain the
+library's previous representation. These cases may still lack a usable scalar binding.
+
 ## Bringing your own models
 
 Sometimes you don't want a model generated.  In this case, you can simply specify an import mapping to tell

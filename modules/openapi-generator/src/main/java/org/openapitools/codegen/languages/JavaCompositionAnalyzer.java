@@ -22,7 +22,9 @@ import io.swagger.v3.oas.models.media.ComposedSchema;
 import io.swagger.v3.oas.models.media.Schema;
 import org.openapitools.codegen.CliOption;
 import org.openapitools.codegen.CodegenConfig;
+import org.openapitools.codegen.CodegenConstants;
 import org.openapitools.codegen.CodegenModel;
+import org.openapitools.codegen.CodegenProperty;
 import org.openapitools.codegen.utils.ModelUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -44,6 +46,7 @@ final class JavaCompositionAnalyzer {
 
     static final String OPTION = "anyOfRepresentation";
     static final String REPRESENTATION = "x-java-anyof-representation";
+    private static final String ONE_OF_REPRESENTATION = "x-java-oneof-representation";
     private final Logger LOGGER = LoggerFactory.getLogger(JavaCompositionAnalyzer.class);
 
     static CliOption cliOption() {
@@ -126,6 +129,78 @@ final class JavaCompositionAnalyzer {
             choices.put(parent, choice);
         }
         views = Collections.unmodifiableMap(projections);
+    }
+
+    // Decide after type mapping. Even a scalar schema may be
+    // represented by an external type with its own JSON binding.
+    static void selectPrimitiveOneOf(CodegenConfig config, CodegenModel model, Schema<?> union, Map<String, Schema> schemas) {
+        if (!ModelUtils.hasOneOf(union) || model.isEnum || model.hasVars || model.discriminator != null
+                || Boolean.TRUE.equals(model.vendorExtensions.get(CodegenConstants.X_IS_ONE_OF_INTERFACE))
+                || mapped(config, model.name) || model.getComposedSchemas() == null
+                || !plainSchema(union) || ModelUtils.getType(union) != null
+                || union.getMinimum() != null || union.getMaximum() != null) {
+            return;
+        }
+        List<CodegenProperty> variants = model.getComposedSchemas().getOneOf();
+        if (variants == null || variants.size() != union.getOneOf().size()) {
+            return;
+        }
+        int nullableBranches = 0;
+        for (int i = 0; i < variants.size(); i++) {
+            Schema<?> branch = union.getOneOf().get(i);
+            if (branch.get$ref() != null) {
+                String name = ModelUtils.getSimpleRef(branch.get$ref());
+                if (!isComponentRef(branch) || mapped(config, name)) {
+                    return;
+                }
+                branch = schemas.get(name);
+            }
+            if (branch == null || ModelUtils.hasOneOf(branch) || !plainSchema(branch)
+                    || !supportsScalar(branch, variants.get(i).dataType)) {
+                return;
+            }
+            if (ModelUtils.isNullable(branch)) {
+                nullableBranches++;
+            }
+        }
+        // Keep the generator's union-level nullable convention and count explicit null matches.
+        model.isNullable = nullableBranches == 1 || (nullableBranches == 0 && model.isNullable);
+        model.vendorExtensions.put(ONE_OF_REPRESENTATION, "wrapper");
+    }
+
+    static boolean selectedWrapper(CodegenModel model) {
+        return "wrapper".equals(model.vendorExtensions.get(ONE_OF_REPRESENTATION))
+                || "wrapper".equals(model.vendorExtensions.get(REPRESENTATION));
+    }
+
+    private static boolean mapped(CodegenConfig config, String name) {
+        return config.schemaMapping().containsKey(name) || config.importMapping().containsKey(name);
+    }
+
+    private static boolean plainSchema(Schema<?> schema) {
+        // A shape test alone cannot establish oneOf cardinality with additional constraints.
+        return schema.get$ref() == null && (schema.getTypes() == null || schema.getTypes().size() <= 1)
+                && !ModelUtils.hasAnyOf(schema) && !ModelUtils.hasAllOf(schema)
+                && !ModelUtils.hasProperties(schema) && schema.getDiscriminator() == null
+                && schema.getEnum() == null && schema.getConst() == null && schema.getNot() == null
+                && schema.getPattern() == null && schema.getMinLength() == null && schema.getMaxLength() == null
+                && schema.getMultipleOf() == null && schema.getExclusiveMinimumValue() == null
+                && schema.getExclusiveMaximumValue() == null;
+    }
+
+    private static boolean supportsScalar(Schema<?> schema, String type) {
+        String kind = ModelUtils.getType(schema);
+        String format = schema.getFormat();
+        if ("string".equals(kind)) {
+            return format == null && "String".equals(type);
+        }
+        if ("boolean".equals(kind)) {
+            return "Boolean".equals(type);
+        }
+        if ("integer".equals(kind)) {
+            return "Integer".equals(type) || "Long".equals(type);
+        }
+        return "number".equals(kind) && ("Float".equals(type) || "Double".equals(type) || "BigDecimal".equals(type));
     }
 
     private static boolean generatedObjects(Schema<?> union, Map<String, Schema> schemas, Set<String> external) {

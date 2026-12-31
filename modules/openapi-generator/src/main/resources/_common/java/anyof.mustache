@@ -37,7 +37,7 @@ public class {{classname}} extends AbstractOpenApiSchema {
     }
 
     public {{classname}}() {
-        super("anyOf", {{nullableUnion}});
+        super("{{schemaType}}", {{nullableUnion}});
     }
     {{#alternatives}}
     {{#constructor}}
@@ -63,9 +63,14 @@ public class {{classname}} extends AbstractOpenApiSchema {
 
     @Override
     public void setActualInstance(Object value) {
+        {{#scalarOneOf}}
+        if (value == null ? !isNullable() : !matchingType(value).isInstance(value)) {
+        {{/scalarOneOf}}
+        {{^scalarOneOf}}
         if (value == this || !(value == null ? isNullable() : (
                 {{#alternatives}}value instanceof {{{raw}}}{{^-last}} ||
                 {{/-last}}{{/alternatives}}))) {
+        {{/scalarOneOf}}
             throw new IllegalArgumentException("Invalid {{classname}} instance. Expected one of " + schemas.keySet());
         }
         super.setActualInstance(value);
@@ -75,6 +80,9 @@ public class {{classname}} extends AbstractOpenApiSchema {
     public Object getActualInstance() {
         return super.getActualInstance();
     }
+    {{#scalarOneOf}}
+{{>java/oneof_scalar}}
+    {{/scalarOneOf}}
     {{#supportUrlQuery}}
 
     public String toUrlQueryString() {

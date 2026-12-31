@@ -1733,6 +1733,10 @@ public class JavaClientCodegen extends AbstractJavaCodegen
 
     @Override
     public Map<String, ModelsMap> postProcessAllModels(Map<String, ModelsMap> objs) {
+        // Select scalar wrappers before inheritance and records take their own property views.
+        if (getTag() == CodegenType.CLIENT && isLibrary(RESTCLIENT) && !useOneOfInterfaces && openAPI != null) {
+            JavaAnyOfModels.preparePrimitiveOneOf(openAPI, this, objs);
+        }
         objs = super.postProcessAllModels(objs);
         if (getTag() == CodegenType.CLIENT && (isLibrary(OKHTTP_GSON) || isLibrary(OKHTTP))) {
             configureResponseValidation(objs);
