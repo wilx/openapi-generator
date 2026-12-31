@@ -179,6 +179,13 @@ final class JavaAnyOfModels {
                 alternatives.add(property);
             }
             union.getComposedSchemas().setAnyOf(alternatives);
+            if (usesGson(config) && alternatives.stream().anyMatch(property -> property.isContainer)) {
+                // Capture the complete generic type, including map values and alternatives
+                // with identical erasures. The existing factory remains the registration API.
+                Map<String, Object> metadata = metadata(config, union, schema, schemas, alternatives);
+                metadata.put("wrapperUnion", true);
+                group.put("javaAnyOfContainer", metadata);
+            }
             group.put("useOneOfDiscriminatorLookup", true);
             return;
         }

@@ -1,0 +1,16 @@
+{{>java/anyof_gson}}
+
+    public static class CustomTypeAdapterFactory implements TypeAdapterFactory {
+        @Override
+        public <T> TypeAdapter<T> create(Gson gson, TypeToken<T> type) {
+            return type.getRawType() == {{classname}}.class ? gson.getDelegateAdapter(this, type) : null;
+        }
+    }
+
+    public static void validateJsonElement(JsonElement element) throws IOException {
+        try {
+            JSON.getGson().fromJson(element, {{classname}}.class);
+        } catch (com.google.gson.JsonParseException e) {
+            throw new IOException(e.getMessage(), e);
+        }
+    }

@@ -34,9 +34,16 @@ import com.google.gson.JsonParseException;
 import {{invokerPackage}}.JSON;
 
 {{>additionalModelTypeAnnotations}}{{>generatedAnnotation}}{{>xmlAnnotation}}
+{{#javaAnyOfContainer}}
+@com.google.gson.annotations.JsonAdapter({{classname}}.Adapter.class)
+{{/javaAnyOfContainer}}
 public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-implements}} implements {{{.}}}{{^-last}}, {{/-last}}{{/vendorExtensions.x-implements}} {
     private static final Logger log = Logger.getLogger({{classname}}.class.getName());
 
+    {{#javaAnyOfContainer}}
+{{>java/anyof_okhttp_gson}}
+    {{/javaAnyOfContainer}}
+    {{^javaAnyOfContainer}}
     public static class CustomTypeAdapterFactory implements TypeAdapterFactory {
         @SuppressWarnings("unchecked")
         @Override
@@ -237,6 +244,7 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
     }
 
     // store a list of schema names defined in anyOf
+    {{/javaAnyOfContainer}}
     public static final Map<String, Class<?>> schemas = new HashMap<String, Class<?>>();
 
     public {{classname}}() {
@@ -279,6 +287,15 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
         }
 
         {{/isNullable}}
+        {{#javaAnyOfContainer}}
+        {{#alternatives}}
+        if (instance instanceof {{{raw}}}) {
+            super.setActualInstance(instance);
+            return;
+        }
+        {{/alternatives}}
+        {{/javaAnyOfContainer}}
+        {{^javaAnyOfContainer}}
         {{#composedSchemas}}
         {{#anyOf}}
         {{^vendorExtensions.x-duplicated-data-type}}
@@ -299,6 +316,7 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
         {{/vendorExtensions.x-duplicated-data-type}}
         {{/anyOf}}
         {{/composedSchemas}}
+        {{/javaAnyOfContainer}}
         throw new RuntimeException("Invalid instance type. Must be {{#anyOf}}{{{.}}}{{^-last}}, {{/-last}}{{/anyOf}}");
     }
 
@@ -331,6 +349,7 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
     {{/vendorExtensions.x-duplicated-data-type-ignoring-erasure}}
     {{/anyOf}}
     {{/composedSchemas}}
+    {{^javaAnyOfContainer}}
     /**
      * Validates the JSON Element and throws an exception if issues found
      *
@@ -414,6 +433,7 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
         throw new IOException(String.format(java.util.Locale.ROOT, "The JSON string is invalid for {{classname}} with anyOf schemas: {{#anyOf}}{{{.}}}{{^-last}}, {{/-last}}{{/anyOf}}. no class match the result, expected at least 1. Detailed failure message for anyOf schemas: %s. JSON: %s", errorMessages, jsonElement.toString()));
     }
 
+    {{/javaAnyOfContainer}}
     /**
      * Create an instance of {{classname}} given an JSON string
      *
