@@ -4758,12 +4758,12 @@ public class JavaClientCodegenTest {
                 : "this.detail = detail;");
     }
 
-    private static Map<String, File> anyOfChildModels(AllOfClient client) {
-        return client.generate("issue_19009", config -> {
+    private static ClientOptInput compositionInput(AllOfClient client, String fixture) {
+        return client.modelInput("src/test/resources/3_0/java/" + fixture + ".yaml", config -> {
             if (JAVA_GENERATOR.equals(client.generator)) {
                 config.addAdditionalProperty(SERIALIZATION_LIBRARY, client.serializer.toString());
                 if (Set.of(NATIVE, JERSEY2, JERSEY3, OKHTTP, OKHTTP_GSON).contains(client.library)) {
-                    // Compile anyOf wrappers with their generated support classes.
+                    // Compile with the actual serializers, including JSON.GenericType for narrowed collections.
                     config.addGlobalProperty(SUPPORTING_FILES, "JSON.java,AbstractOpenApiSchema.java,ApiException.java,"
                             + "RFC3339DateFormat.java,RFC3339InstantDeserializer.java,RFC3339JavaTimeModule.java");
                 }
@@ -4773,12 +4773,24 @@ public class JavaClientCodegenTest {
 
     @Test(dataProvider = "nullableClients")
     public void testAnyOfChildPropertyOwnership_issue19009(AllOfClient client) throws IOException {
-        Map<String, File> files = anyOfChildModels(client);
+        ClientOptInput input = compositionInput(client, "issue_19009");
+        Map<String, File> files = client.generateModels(input);
+        Map<String, Schema> schemas = input.getOpenAPI().getComponents().getSchemas();
+        assertThat(schemas.get("Test").getAnyOf()).hasSize(2);
         JavaParser parser = new JavaParser();
         SoftAssertions softly = new SoftAssertions();
         for (String name : List.of("Test", "TestA", "TestB")) {
             // Recover declarations even when a malformed method body fails the separate compilation test.
             TypeDeclaration<?> model = parser.parse(files.get(name + ".java")).getResult().orElseThrow().getType(0);
+            boolean parent = name.equals("Test");
+            softly.assertThat(model.getFieldByName("type").isPresent()).as("%s declares type", name).isEqualTo(parent);
+            softly.assertThat(model.getMembers().stream().anyMatch(member -> member.isEnumDeclaration()
+                    && member.asEnumDeclaration().getNameAsString().equals("TypeEnum")))
+                    .as("%s declares TypeEnum", name).isEqualTo(parent);
+            CodegenModel metadata = input.getConfig().fromModel(name, schemas.get(name));
+            List<String> expected = parent ? List.of("type") : List.of("type", "key" + name.substring("Test".length()));
+            softly.assertThat(metadata.allVars).as("%s %s effective properties", client, name)
+                    .extracting(p -> p.baseName).containsExactlyInAnyOrderElementsOf(expected);
             for (String suffix : List.of("A", "B")) {
                 boolean owner = name.equals("Test" + suffix);
                 softly.assertThat(model.getFieldByName("key" + suffix).isPresent())
@@ -4801,10 +4813,105 @@ public class JavaClientCodegenTest {
 
     @Test(dataProvider = "nullableClients")
     public void testAnyOfChildModelsCompile_issue19009(AllOfClient client) throws IOException {
-        Path classes = compileAllOfModels(anyOfChildModels(client), client, null);
+        Map<String, File> files = client.generateModels(compositionInput(client, "issue_19009"));
+        Path classes = compileAllOfModels(files, client, null);
         for (String name : List.of("Test", "TestA", "TestB")) {
             assertThat(classes.resolve("org/openapitools/client/model/" + name + ".class"))
                     .as("%s compiled %s", client, name).isRegularFile();
+        }
+        JavaFileAssert.assertThat(files.get("TestA.java")).extendsClass("Test");
+        JavaFileAssert.assertThat(files.get("TestB.java")).extendsClass("Test");
+    }
+
+    @Test(dataProvider = "discriminatorClients")
+    public void testAnyOfParentForwardsNarrowedCollection_issue19009(AllOfClient client) throws IOException {
+        ClientOptInput input = compositionInput(client, "allof-narrowed-collection");
+        Map<String, Schema> schemas = input.getOpenAPI().getComponents().getSchemas();
+        schemas.put("OtherBundle", new ComposedSchema().addAllOfItem(new Schema<>().$ref("#/components/schemas/BaseBundle")));
+        schemas.get("BaseBundle").setAnyOf(List.of(new Schema<>().$ref("#/components/schemas/OtherBundle"),
+                new Schema<>().$ref("#/components/schemas/EnumBundle")));
+        // Generate the children first to exercise parent reconstruction during model processing.
+        schemas.put("BaseBundle", schemas.remove("BaseBundle"));
+        compileAllOfModels(client.generateModels(input), client, "import org.openapitools.client.model.*;\n"
+                + "class ModelUsage {\n"
+                + "  EnumBundleElement first(EnumBundle child, java.util.List<EnumBundleElement> values) {\n"
+                + "    BaseBundle<EnumBundleElement> parent = child;\n"
+                + "    parent.setValues(values);\n"
+                + "    return child.getValues().get(0);\n"
+                + "  }\n"
+                + "}\n");
+    }
+
+    @DataProvider
+    public Iterator<Object[]> okhttpAnyOfClients() {
+        List<Object[]> clients = new ArrayList<>();
+        nullableClients().forEachRemaining(client -> {
+            if (OKHTTP_GSON.equals(client.library) || OKHTTP.equals(client.library)) {
+                clients.add(new Object[]{client, "3.0.3"});
+                clients.add(new Object[]{client, "3.1.0"});
+            }
+        });
+        return clients.iterator();
+    }
+
+    @Test(dataProvider = "okhttpAnyOfClients")
+    public void testOkhttpAnyOfDiscriminatorRoundTrip_issue19009(AllOfClient client, String version) throws Exception {
+        ClientOptInput input = compositionInput(client, "issue_19009");
+        if ("3.1.0".equals(version)) {
+            String spec = Files.readString(Paths.get("src/test/resources/3_0/java/issue_19009.yaml"));
+            input.openAPI(new OpenAPIParser().readContents(spec.replace("3.0.3", version), null, null).getOpenAPI());
+            Map<String, Schema> reversed = input.getOpenAPI().getComponents().getSchemas();
+            Collections.reverse(reversed.get("Test").getAnyOf());
+            reversed.put("Test", reversed.remove("Test"));
+        }
+        // The original schemas independently forbid each other's properties. Open them
+        // for binding and require the discriminator, keeping both composition edges.
+        Map<String, Schema> schemas = input.getOpenAPI().getComponents().getSchemas();
+        schemas.values().forEach(schema -> schema.setAdditionalProperties(null));
+        schemas.get("Test").addRequiredItem("type");
+        Map<String, File> files = client.generateModels(input);
+        Path classes = compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
+                + "public class ModelUsage {\n"
+                + "  public static Test createA() { TestA a = new TestA(); a.setKeyA(TestA.KeyAEnum.X); return a; }\n"
+                + "  public static Test createB() { TestB b = new TestB(); b.setKeyB(\"hello\"); return b; }\n"
+                + "}");
+        try (URLClassLoader loader = modelLoader(classes)) {
+            Class<?> parent = loader.loadClass("org.openapitools.client.model.Test");
+            Class<?> json = loader.loadClass("org.openapitools.client.JSON");
+            Class<?> usage = loader.loadClass("ModelUsage");
+            Method getter = parent.getMethod("getType");
+            ObjectMapper mapper = new ObjectMapper();
+            boolean jsonb = client.serializer == Serializer.JSONB;
+            try (Jsonb plain = jsonb ? (Jsonb) json.getMethod("getPlainJsonb").invoke(null) : null;
+                 Jsonb binding = jsonb ? (Jsonb) json.getMethod("getJsonb").invoke(null) : null) {
+                for (String tag : List.of("A", "B")) {
+                    Object value = usage.getMethod("create" + tag).invoke(null);
+                    assertThat(getter.invoke(value).toString()).isEqualTo(tag);
+                    String key = "key" + tag;
+                    String expected = tag.equals("A") ? "X" : "hello";
+                    for (Class<?> target : List.of(parent, value.getClass())) {
+                        String wire;
+                        Object copy;
+                        if (jsonb) {
+                            wire = binding.toJson(value, target);
+                            copy = binding.fromJson(wire, target);
+                        } else if (client.serializer == Serializer.GSON) {
+                            Gson gson = (Gson) json.getMethod("getGson").invoke(null);
+                            wire = gson.toJson(value, target);
+                            copy = gson.fromJson(wire, target);
+                        } else {
+                            ObjectMapper jackson = (ObjectMapper) json.getMethod("getMapper").invoke(null);
+                            wire = jackson.writerFor(target).writeValueAsString(value);
+                            copy = jackson.readValue(wire, target);
+                        }
+                        assertThat(wire).containsOnlyOnce("\"type\"").containsOnlyOnce("\"" + key + "\"");
+                        assertThat(mapper.readTree(wire)).isEqualTo(mapper.createObjectNode().put("type", tag).put(key, expected));
+                        assertThat(copy).isExactlyInstanceOf(value.getClass());
+                        assertThat(getter.invoke(copy)).isEqualTo(getter.invoke(value));
+                        assertThat(copy.getClass().getMethod("getKey" + tag).invoke(copy).toString()).isEqualTo(expected);
+                    }
+                }
+            }
         }
     }
 

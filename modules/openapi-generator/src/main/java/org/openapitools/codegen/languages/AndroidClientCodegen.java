@@ -37,6 +37,7 @@ import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.openapitools.codegen.utils.CamelizeOption.LOWERCASE_FIRST_LETTER;
 import static org.openapitools.codegen.utils.StringUtils.camelize;
@@ -78,6 +79,16 @@ public class AndroidClientCodegen extends DefaultCodegen implements CodegenConfi
     protected String modelDocPath = "docs/";
 
     private final JavaModelInheritance modelInheritance = new JavaModelInheritance();
+
+    @Override
+    public CodegenModel fromModel(String name, Schema model) {
+        return super.fromModel(name, modelInheritance.schemaForModel(openAPI, model));
+    }
+
+    @Override
+    protected void addProperties(Map<String, Schema> properties, List<String> required, Schema schema, Set<Schema> visitedSchemas) {
+        super.addProperties(properties, required, modelInheritance.schemaForModel(openAPI, schema), visitedSchemas);
+    }
 
     @Override
     protected void addVars(CodegenModel model, Map<String, Schema> properties, List<String> required,
@@ -454,7 +465,7 @@ public class AndroidClientCodegen extends DefaultCodegen implements CodegenConfi
     @Override
     public void processOpts() {
         super.processOpts();
-        modelInheritance.originalProperties = JavaAllOfProperties.originalProperties(openAPI);
+        modelInheritance.captureOriginalSchemas(openAPI);
 
         if (additionalProperties.containsKey(CodegenConstants.INVOKER_PACKAGE)) {
             this.setInvokerPackage((String) additionalProperties.get(CodegenConstants.INVOKER_PACKAGE));

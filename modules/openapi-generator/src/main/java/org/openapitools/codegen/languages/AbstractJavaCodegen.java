@@ -469,7 +469,7 @@ public abstract class AbstractJavaCodegen extends DefaultCodegen implements Code
         useCodegenAsMustacheParentContext();
         super.processOpts();
         if (modelInheritance != null && getTag() == CodegenType.CLIENT) {
-            modelInheritance.originalProperties = JavaAllOfProperties.originalProperties(openAPI);
+            modelInheritance.captureOriginalSchemas(openAPI);
         }
 
         if (null != defaultDocumentationProvider()) {
@@ -2934,10 +2934,20 @@ public abstract class AbstractJavaCodegen extends DefaultCodegen implements Code
         super.addVars(model, properties, required, allProperties, allRequired);
     }
 
+    private Schema schemaForModel(Schema schema) {
+        return modelInheritance != null && getTag() == CodegenType.CLIENT
+                ? modelInheritance.schemaForModel(openAPI, schema) : schema;
+    }
+
+    @Override
+    protected void addProperties(Map<String, Schema> properties, List<String> required, Schema schema, Set<Schema> visitedSchemas) {
+        super.addProperties(properties, required, schemaForModel(schema), visitedSchemas);
+    }
+
     @Override
     public CodegenModel fromModel(String name, Schema model) {
         Map<String, Schema> allDefinitions = ModelUtils.getSchemas(this.openAPI);
-        CodegenModel codegenModel = super.fromModel(name, model);
+        CodegenModel codegenModel = super.fromModel(name, schemaForModel(model));
         if (codegenModel.description != null) {
             if (!AnnotationLibrary.SWAGGER2.equals(getAnnotationLibrary())) {
                 // TODO: should only be for SWAGGER1, but some NONE/MICROPROFILE templates still use it
@@ -2954,7 +2964,7 @@ public abstract class AbstractJavaCodegen extends DefaultCodegen implements Code
         }
         if (allDefinitions != null && codegenModel.parentSchema != null && codegenModel.hasEnums) {
             final Schema parentModel = allDefinitions.get(codegenModel.parentSchema);
-            final CodegenModel parentCodegenModel = super.fromModel(codegenModel.parent, parentModel);
+            final CodegenModel parentCodegenModel = super.fromModel(codegenModel.parent, schemaForModel(parentModel));
             codegenModel = reconcileInlineEnums(codegenModel, parentCodegenModel);
         }
         if ("BigDecimal".equals(codegenModel.dataType)) {

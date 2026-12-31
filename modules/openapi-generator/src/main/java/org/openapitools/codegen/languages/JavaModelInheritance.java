@@ -18,6 +18,7 @@ package org.openapitools.codegen.languages;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import io.swagger.v3.core.util.Json;
+import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.media.Schema;
 import org.openapitools.codegen.CodegenConfig;
 import org.openapitools.codegen.CodegenConstants;
@@ -56,6 +57,25 @@ final class JavaModelInheritance {
     private static final Pattern TYPE_NAME = Pattern.compile("(?<!\\p{javaJavaIdentifierPart})\\p{javaJavaIdentifierPart}++(?=>|$)");
     private final Map<String, String> wildcards = new HashMap<>();
     Map<Schema, Map<String, Schema>> originalProperties = Collections.emptyMap();
+    private Set<String> namedUnions = Collections.emptySet();
+    private JavaCompositionAnalyzer composition;
+
+    void captureOriginalSchemas(OpenAPI api) {
+        originalProperties = JavaAllOfProperties.originalProperties(api);
+        namedUnions = JavaCompositionAnalyzer.namedUnions(api);
+        composition = null;
+    }
+
+    Schema schemaForModel(OpenAPI api, Schema schema) {
+        if (namedUnions.isEmpty()) {
+            return schema;
+        }
+        // Build the views on first use, after normalization and inline model resolution.
+        if (composition == null) {
+            composition = new JavaCompositionAnalyzer(api, namedUnions);
+        }
+        return composition.effectiveSchema(schema);
+    }
 
     private static final class TypeParameter {
         final CodegenProperty property;
