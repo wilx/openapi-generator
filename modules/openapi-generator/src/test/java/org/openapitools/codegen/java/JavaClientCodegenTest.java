@@ -22,10 +22,13 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.github.javaparser.JavaParser;
 import com.github.javaparser.StaticJavaParser;
 import com.github.javaparser.ast.CompilationUnit;
+import com.github.javaparser.ast.body.EnumDeclaration;
 import com.github.javaparser.ast.body.FieldDeclaration;
 import com.github.javaparser.ast.body.MethodDeclaration;
+import com.github.javaparser.ast.body.TypeDeclaration;
 import com.github.javaparser.ast.expr.Expression;
 import com.github.javaparser.ast.expr.MethodCallExpr;
 import com.github.javaparser.ast.stmt.ForEachStmt;
@@ -4754,6 +4757,56 @@ public class JavaClientCodegenTest {
                 : "this.detail = detail;");
     }
 
+    private static Map<String, File> anyOfChildModels(AllOfClient client) {
+        return client.generate("issue_19009", config -> {
+            if (JAVA_GENERATOR.equals(client.generator)) {
+                config.addAdditionalProperty(SERIALIZATION_LIBRARY, client.serializer.toString());
+                if (Set.of(NATIVE, JERSEY2, JERSEY3, OKHTTP, OKHTTP_GSON).contains(client.library)) {
+                    // Compile anyOf wrappers with their generated support classes.
+                    config.addGlobalProperty(SUPPORTING_FILES, "JSON.java,AbstractOpenApiSchema.java,ApiException.java,"
+                            + "RFC3339DateFormat.java,RFC3339InstantDeserializer.java,RFC3339JavaTimeModule.java");
+                }
+            }
+        });
+    }
+
+    @Test(dataProvider = "nullableClients")
+    public void testAnyOfChildPropertyOwnership_issue19009(AllOfClient client) throws IOException {
+        Map<String, File> files = anyOfChildModels(client);
+        JavaParser parser = new JavaParser();
+        SoftAssertions softly = new SoftAssertions();
+        for (String name : List.of("Test", "TestA", "TestB")) {
+            // Recover declarations even when a malformed method body fails the separate compilation test.
+            TypeDeclaration<?> model = parser.parse(files.get(name + ".java")).getResult().orElseThrow().getType(0);
+            for (String suffix : List.of("A", "B")) {
+                boolean owner = name.equals("Test" + suffix);
+                softly.assertThat(model.getFieldByName("key" + suffix).isPresent())
+                        .as("%s %s declares key%s", client, name, suffix).isEqualTo(owner);
+                for (String method : List.of("getKey" + suffix, "setKey" + suffix)) {
+                    softly.assertThat(!model.getMethodsByName(method).isEmpty())
+                            .as("%s %s declares %s", client, name, method).isEqualTo(owner);
+                }
+            }
+            Optional<EnumDeclaration> keyAEnum = model.getMembers().stream()
+                    .flatMap(member -> member.toEnumDeclaration().stream())
+                    .filter(type -> type.getNameAsString().equals("KeyAEnum")).findFirst();
+            softly.assertThat(keyAEnum.isPresent()).as("%s %s declares KeyAEnum", client, name)
+                    .isEqualTo(name.equals("TestA"));
+            keyAEnum.ifPresent(type -> softly.assertThat(type.getEntries()).as("%s %s.KeyAEnum", client, name)
+                    .extracting(entry -> entry.getNameAsString()).containsExactlyInAnyOrder("X", "Y"));
+        }
+        softly.assertAll();
+    }
+
+    @Test(dataProvider = "nullableClients")
+    public void testAnyOfChildModelsCompile_issue19009(AllOfClient client) throws IOException {
+        Path classes = compileAllOfModels(anyOfChildModels(client), client, null);
+        for (String name : List.of("Test", "TestA", "TestB")) {
+            assertThat(classes.resolve("org/openapitools/client/model/" + name + ".class"))
+                    .as("%s compiled %s", client, name).isRegularFile();
+        }
+    }
+
     @Test(dataProvider = "allOfClientLibraries")
     public void testInheritedIdDeclaredOnce(AllOfClient client) throws IOException {
         Map<String, File> files = client.models("allof-inherited-id");
@@ -6554,13 +6607,14 @@ public class JavaClientCodegenTest {
         List<String> args = new ArrayList<>(List.of("-proc:none", "-classpath", System.getProperty("java.class.path"),
                 "-d", classes.toString()));
         for (String name : files.keySet()) {
-            if (!name.endsWith(".java") || name.endsWith("Test.java")) {
+            // Model tests are disabled in modelInput. A model itself can be named Test.
+            if (!name.endsWith(".java")) {
                 continue;
             }
             // Keep the model code and serialization annotations intact. The generator test
             // classpath has JSR-305, but not the generated-code or Micronaut annotations.
             String source = readGenerated(files, name)
-                    .replaceAll("(?m)^@(?:(?:javax|jakarta)\\.annotation\\.)?Generated\\([^\\n)]*\\)(?:\\R)?", "")
+                    .replaceAll("(?m)^\\h*@(?:(?:javax|jakarta)\\.annotation\\.)?Generated\\([^\\n)]*\\)(?:\\R)?", "")
                     .replace("import javax.annotation.Generated;", "")
                     .replace("import io.micronaut.core.annotation.*;", "")
                     .replace("@io.micronaut.serde.annotation.Serdeable", "")
