@@ -1,0 +1,30 @@
+openapi: 3.0.3
+info:
+  title: Mapped enum discriminator
+  version: 1.0.0
+paths: {}
+components:
+  schemas:
+    Signal:
+      type: object
+      required: [kind]
+      discriminator:
+        propertyName: kind
+        mapping:
+          start: '#/components/schemas/Started'
+          stop: '#/components/schemas/Stopped'
+          end: '#/components/schemas/Stopped'
+      properties:
+        kind:
+          type: string
+          enum: [start, stop, end]
+    Started:
+      allOf:
+        - $ref: '#/components/schemas/Signal'
+        - type: object
+          properties:
+            message:
+              type: string
+    Stopped:
+      allOf:
+        - $ref: '#/components/schemas/Signal'

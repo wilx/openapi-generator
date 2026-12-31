@@ -18,6 +18,7 @@
 package org.openapitools.codegen.java;
 
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
+import com.fasterxml.jackson.annotation.JsonTypeName;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -5507,6 +5508,53 @@ public class JavaClientCodegenTest {
                         assertThat(getter.invoke(restored)).as("restored through %s", target).isEqualTo(expected);
                     }
                 });
+    }
+
+    @DataProvider
+    public Iterator<Object[]> jacksonEnumDiscriminatorClients() {
+        List<Object[]> cases = new ArrayList<>();
+        discriminatorClients().forEachRemaining(client -> {
+            if (client.serializer == Serializer.JACKSON && client.usesDiscriminator()) {
+                cases.add(new Object[]{client, ""});
+                cases.add(new Object[]{client, "Dto"});
+            }
+        });
+        return cases.iterator();
+    }
+
+    @Test(dataProvider = "jacksonEnumDiscriminatorClients")
+    public void testJacksonEnumDiscriminatorTypeName(AllOfClient client, String suffix) throws Exception {
+        Map<String, File> files = client.generate("allof-enum-discriminator-mapping", config -> {
+            config.setModelNameSuffix(suffix).addAdditionalProperty(SERIALIZATION_LIBRARY, SERIALIZATION_LIBRARY_JACKSON);
+            if (client.isMicronaut()) {
+                config.addAdditionalProperty(JavaMicronautAbstractCodegen.OPT_REQUIRED_PROPERTIES_IN_CONSTRUCTOR, false);
+            }
+        });
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            String pkg = "org.openapitools.client.model.";
+            Class<?> parent = loader.loadClass(pkg + "Signal" + suffix);
+            Class<?> child = loader.loadClass(pkg + "Started" + suffix);
+            Class<?> ambiguous = loader.loadClass(pkg + "Stopped" + suffix);
+            JsonTypeName typeName = ambiguous.getDeclaredAnnotation(JsonTypeName.class);
+            if (typeName != null) {
+                assertThat(typeName.value()).as("neither alias is preferred").isNotIn("stop", "end");
+            }
+            Object value = child.getConstructor().newInstance();
+            child.getMethod("setMessage", String.class).invoke(value, "hello");
+            ObjectMapper mapper = client.objectMapper();
+            // A writer declared as Signal can find the mapping on the parent even when
+            // serializing the runtime class directly would use the Java class name.
+            for (String json : List.of(mapper.writeValueAsString(value), mapper.writerFor(parent).writeValueAsString(value))) {
+                assertThat(json).as("%s %s", client, child).containsOnlyOnce("\"kind\"");
+                assertThat(mapper.readTree(json).path("kind").asText()).as("%s %s", client, child).isEqualTo("start");
+                for (Class<?> target : List.of(parent, child)) {
+                    Object copy = mapper.readValue(json, target);
+                    assertThat(copy).isExactlyInstanceOf(child);
+                    assertThat(child.getMethod("getMessage").invoke(copy)).isEqualTo("hello");
+                    assertThat(parent.getMethod("getKind").invoke(copy).toString()).isEqualTo("start");
+                }
+            }
+        }
     }
 
     @Test(dataProvider = "discriminatorClients")
