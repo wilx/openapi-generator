@@ -44,7 +44,7 @@ final class JavaCompositionAnalyzer {
 
     static final String OPTION = "anyOfRepresentation";
     static final String REPRESENTATION = "x-java-anyof-representation";
-    private static final Logger LOGGER = LoggerFactory.getLogger(JavaCompositionAnalyzer.class);
+    private final Logger LOGGER = LoggerFactory.getLogger(JavaCompositionAnalyzer.class);
 
     static CliOption cliOption() {
         return CliOption.newString(OPTION, "Select how the Java client represents anyOf schemas. "
