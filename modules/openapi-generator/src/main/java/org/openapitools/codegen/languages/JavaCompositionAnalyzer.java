@@ -98,7 +98,7 @@ final class JavaCompositionAnalyzer {
         Map<Schema<?>, Schema<?>> projections = new IdentityHashMap<>();
         for (String name : mode.equals("auto") ? namedUnions : schemas.keySet()) {
             Schema<?> parent = schemas.get(name);
-            if (!ModelUtils.hasAnyOf(parent) || ModelUtils.hasOneOf(parent) || external.contains(name)) {
+            if (!ModelUtils.hasAnyOf(parent) || ModelUtils.hasOneOf(parent) || (!"auto".equals(mode) && external.contains(name))) {
                 continue;
             }
             boolean hierarchy = namedUnions.contains(name) && isDiscriminatedParent(name, parent, schemas);

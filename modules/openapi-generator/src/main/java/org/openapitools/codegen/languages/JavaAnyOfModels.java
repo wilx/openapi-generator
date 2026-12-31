@@ -138,13 +138,14 @@ final class JavaAnyOfModels {
                 // type so the selected alternative can be bound without re-entering the union.
                 model.vendorExtensions.put("x-java-anyof-jackson", metadata.get("jacksonRoot"));
             }
-            Object existing = model.vendorExtensions.get("x-implements");
+            String key = config instanceof AndroidClientCodegen ? "x-java-anyof-interfaces" : "x-implements";
+            Object existing = model.vendorExtensions.get(key);
             Set<String> interfaces = new LinkedHashSet<>();
             if (existing instanceof List<?>) {
                 ((List<?>) existing).forEach(name -> interfaces.add(name.toString()));
             }
             interfaces.add(union.classname);
-            model.vendorExtensions.put("x-implements", new ArrayList<>(interfaces));
+            model.vendorExtensions.put(key, new ArrayList<>(interfaces));
             if (union.discriminator != null) {
                 CodegenProperty property = JavaModelInheritance.findProperty(model.allVars,
                         union.discriminator.getPropertyBaseName());
