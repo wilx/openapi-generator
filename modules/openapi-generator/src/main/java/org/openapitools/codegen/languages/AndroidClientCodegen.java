@@ -103,6 +103,12 @@ public class AndroidClientCodegen extends DefaultCodegen implements CodegenConfi
     }
 
     @Override
+    public Map<String, ModelsMap> updateAllModels(Map<String, ModelsMap> models) {
+        modelInheritance.prepareUnions(openAPI, this, models);
+        return super.updateAllModels(models);
+    }
+
+    @Override
     public Map<String, ModelsMap> postProcessAllModels(Map<String, ModelsMap> objs) {
         objs = super.postProcessAllModels(objs);
         modelInheritance.configure(getAllModels(objs), this, true);

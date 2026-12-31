@@ -21,6 +21,8 @@ import io.swagger.v3.core.util.Json;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.media.Schema;
 import org.openapitools.codegen.CodegenConfig;
+import org.openapitools.codegen.DefaultCodegen;
+import org.openapitools.codegen.model.ModelsMap;
 import org.openapitools.codegen.CodegenConstants;
 import org.openapitools.codegen.CodegenModel;
 import org.openapitools.codegen.CodegenOperation;
@@ -86,6 +88,12 @@ final class JavaModelInheritance {
     Schema<?> declaration(OpenAPI api, Schema<?> schema) {
         Schema<?> view = schemaForModel(api, schema);
         return composition != null && composition.isUnion(schema) ? schema : view;
+    }
+
+    void prepareUnions(OpenAPI api, DefaultCodegen config, Map<String, ModelsMap> models) {
+        if (composition != null && !"auto".equals(mode)) {
+            JavaAnyOfModels.prepare(api, composition, config, models);
+        }
     }
 
     void mark(CodegenModel model, Schema<?> schema) {

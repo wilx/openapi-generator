@@ -785,6 +785,14 @@ public abstract class AbstractJavaCodegen extends DefaultCodegen implements Code
         return Arrays.asList(value.trim().split("\\s*(;|\\r?\\n)\\s*"));
     }
 
+    @Override
+    public Map<String, ModelsMap> updateAllModels(Map<String, ModelsMap> models) {
+        if (modelInheritance != null && getTag() == CodegenType.CLIENT) {
+            modelInheritance.prepareUnions(openAPI, this, models);
+        }
+        return super.updateAllModels(models);
+    }
+
     /**
      * Analyse and post process all Models.
      *
