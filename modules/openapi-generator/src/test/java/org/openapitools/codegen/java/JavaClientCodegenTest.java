@@ -4865,6 +4865,41 @@ public class JavaClientCodegenTest {
     }
 
     @Test
+    public void testRestClientPrimitiveOneOfNumericDefaults() throws Exception {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, RESTCLIENT, Serializer.JACKSON);
+        ClientOptInput input = compositionInput(client, "oneof-primitives");
+        Map<String, Schema> schemas = input.getOpenAPI().getComponents().getSchemas();
+        schemas.put("RoundedAmount", new ComposedSchema().addOneOfItem(new IntegerSchema())
+                .addOneOfItem(new NumberSchema().format("float")));
+        Schema<?> ratio = schemas.get("Ratio");
+        ratio.getOneOf().get(0).maximum(BigDecimal.ONE).exclusiveMaximum(true);
+        // Ambiguous, below the minimum, equal to an exclusive maximum, and ambiguous after float conversion.
+        schemas.get("OneNumber").setDefault(1.0);
+        schemas.get("BoundedCount").setDefault(0);
+        ratio.setDefault(1.0);
+        schemas.get("RoundedAmount").setDefault(1.00000001);
+        // These integral decimals select exactly one integer branch.
+        schemas.get("SplitCount").setDefault(1.0);
+        schemas.get("NullableLabel").setDefault(7.0);
+        Schema<?> group = schemas.get("LogsGroupBy");
+        for (String name : List.of("OneNumber", "BoundedCount", "Ratio", "RoundedAmount", "SplitCount", "NullableLabel")) {
+            group.addProperty(name, new Schema<>().$ref("#/components/schemas/" + name));
+        }
+        Map<String, File> files = client.generateModels(input);
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            Class<?> type = loader.loadClass("org.openapitools.client.model.LogsGroupBy");
+            ObjectMapper mapper = client.objectMapper();
+            JsonNode defaults = mapper.valueToTree(type.getConstructor().newInstance());
+            for (String key : List.of("OneNumber", "BoundedCount", "Ratio", "RoundedAmount")) {
+                assertThat(defaults.hasNonNull(key)).as(key).isFalse();
+            }
+            assertThat(defaults.get("SplitCount").intValue()).isEqualTo(1);
+            assertThat(defaults.get("NullableLabel").longValue()).isEqualTo(7L);
+            assertThat(mapper.<JsonNode>valueToTree(mapper.readValue("{}", type))).isEqualTo(defaults);
+        }
+    }
+
+    @Test
     public void testRestClientOneOfAndAnyOfNumericOverlap() throws Exception {
         AllOfClient client = new AllOfClient(JAVA_GENERATOR, RESTCLIENT, Serializer.JACKSON);
         ClientOptInput input = compositionInput(client, "oneof-primitives");
