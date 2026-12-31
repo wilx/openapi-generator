@@ -154,7 +154,8 @@ final class JavaAnyOfModels {
                 }
                 String type = property.datatypeWithEnum;
                 if (property.isEnum && !property.isEnumRef) {
-                    type = config instanceof JavaCXFClientCodegen ? property.dataType : model.classname + "." + type;
+                    type = JavaModelInheritance.enumGetterUsesWireType(config)
+                            ? property.dataType : model.classname + "." + type;
                 }
                 getters.add(type + " " + property.getter + "()");
             }

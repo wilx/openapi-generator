@@ -308,13 +308,17 @@ final class JavaModelInheritance {
         return true;
     }
 
+    static boolean enumGetterUsesWireType(CodegenConfig codegen) {
+        return codegen instanceof JavaCXFClientCodegen
+                || (codegen instanceof JavaClientCodegen && JavaClientCodegen.MICROPROFILE.equals(codegen.getLibrary())
+                && ((JavaClientCodegen) codegen).withXml);
+    }
+
     private static void collectRequiredProperties(CodegenModel model, CodegenConfig codegen,
                                                   Map<CodegenModel, RequiredProperties> requirements, Set<String> methodNames) {
         if (!rendersAsPojo(model.parentModel) || !needsRequiredOverrides(codegen)) {
             return;
         }
-        boolean microProfileXml = codegen instanceof JavaClientCodegen && JavaClientCodegen.MICROPROFILE.equals(codegen.getLibrary())
-                && ((JavaClientCodegen) codegen).withXml;
         // A required list need not redeclare the property. Compare effective properties
         // with the immediate parent, even when neither class declares the field.
         for (CodegenProperty property : model.requiredVars) {
@@ -334,7 +338,7 @@ final class JavaModelInheritance {
                 override.vendorExtensions.put(CodegenConstants.X_IS_JACKSON_OPTIONAL_NULLABLE, true);
             }
             // CXF and MicroProfile with XML expose the enum's wire type on the getter only.
-            if (field.isEnum && !field.isContainer && (codegen instanceof JavaCXFClientCodegen || microProfileXml)) {
+            if (field.isEnum && !field.isContainer && enumGetterUsesWireType(codegen)) {
                 override.vendorExtensions.put("x-java-enum-value-getter", true);
             }
             requirements.computeIfAbsent(model, k -> new RequiredProperties()).overrides.add(override);
