@@ -11,6 +11,9 @@ import java.util.Set;
 @{{jacksonRoot}}.databind.annotation.JsonSerialize(using = {{classname}}.Serializer.class)
 @{{jacksonRoot}}.databind.annotation.JsonDeserialize(using = {{classname}}.Deserializer.class)
 {{/jacksonUnion}}
+{{#gsonUnion}}
+@com.google.gson.annotations.JsonAdapter({{classname}}.Adapter.class)
+{{/gsonUnion}}
 public class {{classname}} extends AbstractOpenApiSchema {
     public static final Map<String, Class<?>> schemas = new java.util.LinkedHashMap<>();
 
@@ -80,4 +83,7 @@ public class {{classname}} extends AbstractOpenApiSchema {
 {{#jacksonUnion}}
 {{>java/anyof_jackson}}
 {{/jacksonUnion}}
+{{#gsonUnion}}
+{{>java/anyof_gson}}
+{{/gsonUnion}}
 }

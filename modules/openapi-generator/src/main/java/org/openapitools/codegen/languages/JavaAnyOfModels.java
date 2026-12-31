@@ -105,7 +105,9 @@ final class JavaAnyOfModels {
         Map<String, Object> metadata = new LinkedHashMap<>();
         group.put("javaAnyOf", metadata);
         metadata.put("nullableUnion", union.isNullable);
-        metadata.put("jacksonUnion", true);
+        boolean gson = config instanceof AndroidClientCodegen || config.additionalProperties().containsKey("gson");
+        metadata.put("gsonUnion", gson);
+        metadata.put("jacksonUnion", !gson);
         metadata.put("jacksonRoot", config.additionalProperties().getOrDefault("jacksonPackage", "com.fasterxml.jackson"));
         List<Map<String, Object>> alternatives = new ArrayList<>();
         List<Map<String, Object>> bindings = new ArrayList<>();

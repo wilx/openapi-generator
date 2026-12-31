@@ -1,4 +1,4 @@
-package {{package}};
+{{#javaAnyOf}}{{>java/anyof}}{{/javaAnyOf}}{{^javaAnyOf}}package {{package}};
 
 {{#imports}}import {{import}};
 {{/imports}}
@@ -22,3 +22,4 @@ import com.google.gson.annotations.SerializedName;
 {{/vendorExtensions.x-java-pojo}}
 {{/model}}
 {{/models}}
+{{/javaAnyOf}}

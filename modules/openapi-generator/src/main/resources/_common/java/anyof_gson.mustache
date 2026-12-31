@@ -1,0 +1,30 @@
+
+    public static final class Adapter implements com.google.gson.JsonSerializer<{{classname}}>, com.google.gson.JsonDeserializer<{{classname}}> {
+        @Override
+        public com.google.gson.JsonElement serialize({{classname}} value, java.lang.reflect.Type type,
+                com.google.gson.JsonSerializationContext context) {
+            return context.serialize(value.getActualInstance());
+        }
+
+        @Override
+        public {{classname}} deserialize(com.google.gson.JsonElement node, java.lang.reflect.Type type,
+                com.google.gson.JsonDeserializationContext context) {
+            {{#discriminatorKey}}
+            com.google.gson.JsonElement kind = node.isJsonObject() ? node.getAsJsonObject().get("{{{discriminatorKey}}}") : null;
+            String tag = kind != null && kind.isJsonPrimitive() ? kind.getAsString() : null;
+            {{/discriminatorKey}}
+            {{#bindings}}
+            if ({{#tag}}"{{{tag}}}".equals(tag) && {{/tag}}{{#object}}node.isJsonObject(){{/object}}{{#array}}node.isJsonArray(){{/array}}{{#string}}node.isJsonPrimitive() && node.getAsJsonPrimitive().isString(){{/string}}{{#number}}node.isJsonPrimitive() && node.getAsJsonPrimitive().isNumber(){{/number}}{{#bool}}node.isJsonPrimitive() && node.getAsJsonPrimitive().isBoolean(){{/bool}}{{#any}}true{{/any}}{{#requiredKeys}} && node.getAsJsonObject().has("{{{.}}}"){{/requiredKeys}}) {
+                try {
+                    {{{type}}} item = context.deserialize(node, new com.google.gson.reflect.TypeToken<{{{type}}}>() {}.getType());
+                    {{classname}} result = new {{classname}}();
+                    result.setActualInstance(item);
+                    return result;
+                } catch (RuntimeException mismatch) {
+                    // Try the next candidate in schema order.
+                }
+            }
+            {{/bindings}}
+            throw new com.google.gson.JsonParseException("No matching alternative for {{classname}}");
+        }
+    }

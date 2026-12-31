@@ -1,7 +1,7 @@
 {{#gsonAdapter}}
 @com.google.gson.annotations.JsonAdapter({{classname}}.{{gsonAdapter}}.class)
 {{/gsonAdapter}}
-public class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/parent}}{{#serializableModel}}implements java.io.Serializable {{/serializableModel}}{
+public {{#vendorExtensions.x-java-anyof-base}}abstract {{/vendorExtensions.x-java-anyof-base}}class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/parent}}{{#serializableModel}}implements java.io.Serializable {{/serializableModel}}{
 {{>java/bounded_type_adapter}}
   {{#refinedEnums}}
   {{^isString}}
