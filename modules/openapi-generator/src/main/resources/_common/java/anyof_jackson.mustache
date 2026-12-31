@@ -26,7 +26,7 @@
             String tag = node.path("{{{discriminatorKey}}}").asText(null);
             {{/discriminatorKey}}
             {{#bindings}}
-            if ({{#tag}}"{{{tag}}}".equals(tag) && {{/tag}}{{#object}}node.isObject(){{/object}}{{#array}}node.isArray(){{/array}}{{#string}}node.isTextual(){{/string}}{{#number}}node.isNumber(){{/number}}{{#bool}}node.isBoolean(){{/bool}}{{#any}}true{{/any}}{{#requiredKeys}} && node.has("{{{.}}}"){{/requiredKeys}}) {
+            if ({{#mappedTag}}"{{{mappedTag}}}".equals(tag) && {{/mappedTag}}{{#object}}node.isObject(){{/object}}{{#array}}node.isArray(){{/array}}{{#string}}node.isTextual(){{/string}}{{#number}}node.isNumber(){{/number}}{{#bool}}node.isBoolean(){{/bool}}{{#any}}true{{/any}}{{#requiredKeys}} && node.has("{{{.}}}"){{/requiredKeys}}) {
                 try {
                     {{{type}}} item = context.readTreeAsValue(node, context.getTypeFactory().constructType(
                             new {{jacksonRoot}}.core.type.TypeReference<{{{type}}}>() {}));

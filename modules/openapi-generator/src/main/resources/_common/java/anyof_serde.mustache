@@ -38,7 +38,7 @@
             String tag = kind != null && kind.isString() ? kind.getStringValue() : null;
             {{/discriminatorKey}}
             {{#bindings}}
-            if ({{#tag}}"{{{tag}}}".equals(tag) && {{/tag}}{{#object}}node.isObject(){{/object}}{{#array}}node.isArray(){{/array}}{{#string}}node.isString(){{/string}}{{#number}}node.isNumber(){{/number}}{{#bool}}node.isBoolean(){{/bool}}{{#any}}true{{/any}}{{#requiredKeys}} && node.get("{{{.}}}") != null{{/requiredKeys}}) {
+            if ({{#mappedTag}}"{{{mappedTag}}}".equals(tag) && {{/mappedTag}}{{#object}}node.isObject(){{/object}}{{#array}}node.isArray(){{/array}}{{#string}}node.isString(){{/string}}{{#number}}node.isNumber(){{/number}}{{#bool}}node.isBoolean(){{/bool}}{{#any}}true{{/any}}{{#requiredKeys}} && node.get("{{{.}}}") != null{{/requiredKeys}}) {
                 try {
                     {{{type}}} item = codec.readValueFromTree(node, new io.micronaut.core.type.GenericArgument<{{{type}}}>() {});
                     {{#wrapperUnion}}

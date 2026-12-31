@@ -16,7 +16,7 @@
             String tag = kind != null && kind.isJsonPrimitive() ? kind.getAsString() : null;
             {{/discriminatorKey}}
             {{#bindings}}
-            if ({{#tag}}"{{{tag}}}".equals(tag) && {{/tag}}{{#object}}node.isJsonObject(){{/object}}{{#array}}node.isJsonArray(){{/array}}{{#string}}node.isJsonPrimitive() && node.getAsJsonPrimitive().isString(){{/string}}{{#number}}node.isJsonPrimitive() && node.getAsJsonPrimitive().isNumber(){{/number}}{{#bool}}node.isJsonPrimitive() && node.getAsJsonPrimitive().isBoolean(){{/bool}}{{#any}}true{{/any}}{{#requiredKeys}} && node.getAsJsonObject().has("{{{.}}}"){{/requiredKeys}}) {
+            if ({{#mappedTag}}"{{{mappedTag}}}".equals(tag) && {{/mappedTag}}{{#object}}node.isJsonObject(){{/object}}{{#array}}node.isJsonArray(){{/array}}{{#string}}node.isJsonPrimitive() && node.getAsJsonPrimitive().isString(){{/string}}{{#number}}node.isJsonPrimitive() && node.getAsJsonPrimitive().isNumber(){{/number}}{{#bool}}node.isJsonPrimitive() && node.getAsJsonPrimitive().isBoolean(){{/bool}}{{#any}}true{{/any}}{{#requiredKeys}} && node.getAsJsonObject().has("{{{.}}}"){{/requiredKeys}}) {
                 try {
                     {{{type}}} item = context.deserialize(node, new com.google.gson.reflect.TypeToken<{{{type}}}>() {}.getType());
                     {{#wrapperUnion}}

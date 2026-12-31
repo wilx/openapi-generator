@@ -131,6 +131,11 @@ final class JavaAnyOfModels {
         Map<String, Object> metadata = metadata(config, union, schema, schemas, union.getComposedSchemas().getAnyOf());
         Set<String> getters = new LinkedHashSet<>();
         for (CodegenModel model : implementors) {
+            if (Boolean.TRUE.equals(metadata.get("jacksonUnion"))) {
+                // Jackson inherits @JsonDeserialize from interfaces. Reset it on the concrete
+                // type so the selected alternative can be bound without re-entering the union.
+                model.vendorExtensions.put("x-java-anyof-jackson", metadata.get("jacksonRoot"));
+            }
             Object existing = model.vendorExtensions.get("x-implements");
             Set<String> interfaces = new LinkedHashSet<>();
             if (existing instanceof List<?>) {
@@ -173,6 +178,7 @@ final class JavaAnyOfModels {
         }
         Map<String, Object> metadata = metadata(config, union, schema, schemas, union.getComposedSchemas().getAnyOf());
         metadata.put("wrapperUnion", true);
+        metadata.put("jsonbSerializer", true);
         group.put("javaAnyOf", metadata);
     }
 
@@ -188,6 +194,11 @@ final class JavaAnyOfModels {
                 || Boolean.TRUE.equals(config.additionalProperties().get("isJsonb"));
         boolean serde = config.additionalProperties().containsKey("micronaut_serde_jackson");
         metadata.put("jsonbUnion", jsonb);
+        if (jsonb && "okhttp".equals(config.getLibrary())) {
+            metadata.put("rootJavaEEPackage", "jakarta");
+            metadata.put("okHttpJsonb", true);
+            metadata.put("jsonbSerializer", true);
+        }
         metadata.put("serdeUnion", serde);
         metadata.put("jacksonUnion", !gson && !jsonb && !serde);
         metadata.put("jacksonRoot", config.additionalProperties().getOrDefault("jacksonPackage", "com.fasterxml.jackson"));
@@ -217,7 +228,7 @@ final class JavaAnyOfModels {
                 metadata.put("discriminatorKey", config.escapeText(union.discriminator.getPropertyBaseName()));
                 union.discriminator.getMappedModels().stream().filter(m -> raw.equals(m.getModelName())).forEach(mapping -> {
                     Map<String, Object> mapped = new LinkedHashMap<>(item);
-                    mapped.put("tag", config.escapeText(mapping.getMappingName()));
+                    mapped.put("mappedTag", config.escapeText(mapping.getMappingName()));
                     bindings.add(mapped);
                 });
             }

@@ -7,22 +7,28 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-{{#wrapperUnion}}
 {{#jacksonUnion}}
+{{#wrapperUnion}}
 @{{jacksonRoot}}.databind.annotation.JsonSerialize(using = {{classname}}.Serializer.class)
+{{/wrapperUnion}}
 @{{jacksonRoot}}.databind.annotation.JsonDeserialize(using = {{classname}}.Deserializer.class)
 {{/jacksonUnion}}
 {{#gsonUnion}}
 @com.google.gson.annotations.JsonAdapter({{classname}}.Adapter.class)
 {{/gsonUnion}}
 {{#jsonbUnion}}
+{{#jsonbSerializer}}
 @{{rootJavaEEPackage}}.json.bind.annotation.JsonbTypeSerializer({{classname}}.Serializer.class)
+{{/jsonbSerializer}}
 @{{rootJavaEEPackage}}.json.bind.annotation.JsonbTypeDeserializer({{classname}}.Deserializer.class)
 {{/jsonbUnion}}
 {{#serdeUnion}}
+{{#wrapperUnion}}
 @io.micronaut.serde.annotation.Serdeable.Serializable(using = {{classname}}.Serializer.class)
+{{/wrapperUnion}}
 @io.micronaut.serde.annotation.Serdeable.Deserializable(using = {{classname}}.Deserializer.class)
 {{/serdeUnion}}
+{{#wrapperUnion}}
 public class {{classname}} extends AbstractOpenApiSchema {
     public static final Map<String, Class<?>> schemas = new java.util.LinkedHashMap<>();
 
@@ -89,19 +95,6 @@ public class {{classname}} extends AbstractOpenApiSchema {
         return value == null ? "" : prefix + "=" + {{invokerPackage}}.ApiClient.urlEncode(String.valueOf(value));
     }
     {{/supportUrlQuery}}
-{{#jacksonUnion}}
-{{>java/anyof_jackson}}
-{{/jacksonUnion}}
-{{#gsonUnion}}
-{{>java/anyof_gson}}
-{{/gsonUnion}}
-{{#jsonbUnion}}
-{{>java/anyof_jsonb}}
-{{/jsonbUnion}}
-{{#serdeUnion}}
-{{>java/anyof_serde}}
-{{/serdeUnion}}
-}
 {{/wrapperUnion}}
 {{^wrapperUnion}}
 public interface {{classname}} {
@@ -121,5 +114,17 @@ public interface {{classname}} {
         {{invokerPackage}}.JSON.getGson().fromJson(element, {{classname}}.class);
     }
     {{/okHttpGson}}
-}
 {{/wrapperUnion}}
+{{#jacksonUnion}}
+{{>java/anyof_jackson}}
+{{/jacksonUnion}}
+{{#gsonUnion}}
+{{>java/anyof_gson}}
+{{/gsonUnion}}
+{{#jsonbUnion}}
+{{>java/anyof_jsonb}}
+{{/jsonbUnion}}
+{{#serdeUnion}}
+{{>java/anyof_serde}}
+{{/serdeUnion}}
+}
