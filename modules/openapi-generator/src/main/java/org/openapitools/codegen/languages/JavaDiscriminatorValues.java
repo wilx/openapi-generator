@@ -119,7 +119,7 @@ final class JavaDiscriminatorValues {
                         List<Object> allowed = EnumUtils.getEnumValues(field.allowableValues);
                         if (allowed != null && allowed.contains(value)) {
                             setJacksonTypeName(model, property, value, false, codegen);
-                            if (Boolean.TRUE.equals(owner.vendorExtensions.get("x-java-anyof-base"))
+                            if (Boolean.TRUE.equals(owner.vendorExtensions.get("x-java-anyof-hierarchy"))
                                     && owner != model && !field.isReadOnly && !(codegen instanceof JavaClientCodegen)) {
                                 initializeUnionEnum(model, field, value, codegen);
                             }

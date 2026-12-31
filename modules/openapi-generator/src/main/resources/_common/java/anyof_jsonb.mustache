@@ -1,4 +1,4 @@
-
+{{#wrapperUnion}}
     public static final class Serializer implements {{rootJavaEEPackage}}.json.bind.serializer.JsonbSerializer<{{classname}}> {
         @Override
         public void serialize({{classname}} value, {{rootJavaEEPackage}}.json.stream.JsonGenerator generator,
@@ -12,6 +12,7 @@
         }
     }
 
+{{/wrapperUnion}}
     public static final class Deserializer implements {{rootJavaEEPackage}}.json.bind.serializer.JsonbDeserializer<{{classname}}> {
         private abstract static class TypeRef<T> {
             java.lang.reflect.Type type() {
@@ -38,9 +39,12 @@
             if ({{#tag}}"{{{tag}}}".equals(tag) && {{/tag}}{{#object}}object != null{{/object}}{{#array}}shape == {{rootJavaEEPackage}}.json.JsonValue.ValueType.ARRAY{{/array}}{{#string}}shape == {{rootJavaEEPackage}}.json.JsonValue.ValueType.STRING{{/string}}{{#number}}shape == {{rootJavaEEPackage}}.json.JsonValue.ValueType.NUMBER{{/number}}{{#bool}}(node == {{rootJavaEEPackage}}.json.JsonValue.TRUE || node == {{rootJavaEEPackage}}.json.JsonValue.FALSE){{/bool}}{{#any}}true{{/any}}{{#requiredKeys}} && object.containsKey("{{{.}}}"){{/requiredKeys}}) {
                 try ({{rootJavaEEPackage}}.json.stream.JsonParser input = {{rootJavaEEPackage}}.json.Json.createParser(new java.io.StringReader(node.toString()))) {
                     {{{type}}} item = context.deserialize(new TypeRef<{{{type}}}>() {}.type(), input);
+                    {{#wrapperUnion}}
                     {{classname}} result = new {{classname}}();
                     result.setActualInstance(item);
                     return result;
+                    {{/wrapperUnion}}
+                    {{^wrapperUnion}}return item;{{/wrapperUnion}}
                 } catch (RuntimeException mismatch) {
                     // Try the next candidate in schema order.
                 }

@@ -47,6 +47,9 @@ final class JavaAnyOfModels {
         schemas.keySet().forEach(name -> names.add(config.toModelName(name)));
         for (String name : new ArrayList<>(models.keySet())) {
             Schema<?> schema = schemas.get(name);
+            if (analyzer.representation(schema) == JavaCompositionAnalyzer.Representation.DISCRIMINATED_INHERITANCE) {
+                configureInheritance(config, models.get(name), schema, schemas);
+            }
             if (!analyzer.isUnion(schema)) {
                 continue;
             }
@@ -76,6 +79,7 @@ final class JavaAnyOfModels {
                 base.classVarName = config.toVarName(key);
                 // Keep schemaName for discriminator lookups on the original document.
                 base.vendorExtensions.put("x-java-anyof-base", true);
+                base.vendorExtensions.put("x-java-anyof-hierarchy", true);
                 base.vendorExtensions.put("x-abstract", true);
                 for (ModelsMap group : models.values()) {
                     CodegenModel child = group.getModels().get(0).getModel();
@@ -87,6 +91,20 @@ final class JavaAnyOfModels {
                 }
                 models.put(key, modelGroup(config, base));
             }
+        }
+    }
+
+    private static void configureInheritance(DefaultCodegen config, ModelsMap group, Schema<?> schema,
+                                             Map<String, Schema> schemas) {
+        CodegenModel parent = group.getModels().get(0).getModel();
+        parent.vendorExtensions.put("x-java-anyof-hierarchy", true);
+        boolean gson = config instanceof AndroidClientCodegen || config.additionalProperties().containsKey("gson");
+        if ((gson && !Set.of("okhttp-gson", "okhttp").contains(config.getLibrary()))
+                || "java-helidon-client".equals(config.getName()) || "jaxrs-cxf-client".equals(config.getName())) {
+            // These clients normally bind the requested parent without consulting the discriminator.
+            List<CodegenProperty> alternatives = schema.getAnyOf().stream()
+                    .map(branch -> config.fromProperty("anyOf", branch, false)).collect(Collectors.toList());
+            group.put("javaAnyOfDispatch", metadata(config, parent, schema, schemas, alternatives));
         }
     }
 
@@ -103,8 +121,14 @@ final class JavaAnyOfModels {
                     .relativize(Paths.get(config.modelFileFolder()).toAbsolutePath()).toString();
             config.supportingFiles().add(new SupportingFile("java/anyof_base.mustache", folder, "AbstractOpenApiSchema.java"));
         }
-        Map<String, Object> metadata = new LinkedHashMap<>();
+        Map<String, Object> metadata = metadata(config, union, schema, schemas, union.getComposedSchemas().getAnyOf());
+        metadata.put("wrapperUnion", true);
         group.put("javaAnyOf", metadata);
+    }
+
+    private static Map<String, Object> metadata(DefaultCodegen config, CodegenModel union, Schema<?> schema,
+                                                Map<String, Schema> schemas, List<CodegenProperty> properties) {
+        Map<String, Object> metadata = new LinkedHashMap<>();
         metadata.put("nullableUnion", union.isNullable);
         boolean gson = config instanceof AndroidClientCodegen || config.additionalProperties().containsKey("gson");
         metadata.put("gsonUnion", gson);
@@ -118,7 +142,6 @@ final class JavaAnyOfModels {
         List<Map<String, Object>> bindings = new ArrayList<>();
         Set<String> constructors = new HashSet<>();
         Set<String> getters = new HashSet<>();
-        List<CodegenProperty> properties = union.getComposedSchemas().getAnyOf();
         for (int i = 0; i < properties.size(); i++) {
             CodegenProperty property = properties.get(i);
             String type = property.dataType;
@@ -150,6 +173,7 @@ final class JavaAnyOfModels {
         bindings.addAll(alternatives);
         metadata.put("alternatives", alternatives);
         metadata.put("bindings", bindings);
+        return metadata;
     }
 
     private static String shape(CodegenProperty property) {

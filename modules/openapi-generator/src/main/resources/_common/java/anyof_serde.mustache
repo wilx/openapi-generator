@@ -1,4 +1,4 @@
-
+{{#wrapperUnion}}
     @jakarta.inject.Singleton
     public static final class Serializer implements io.micronaut.serde.Serializer<{{classname}}> {
         @Override
@@ -19,6 +19,7 @@
         }
     }
 
+{{/wrapperUnion}}
     @jakarta.inject.Singleton
     public static final class Deserializer implements io.micronaut.serde.Deserializer<{{classname}}> {
         private final jakarta.inject.Provider<io.micronaut.json.JsonMapper> mapper;
@@ -40,9 +41,12 @@
             if ({{#tag}}"{{{tag}}}".equals(tag) && {{/tag}}{{#object}}node.isObject(){{/object}}{{#array}}node.isArray(){{/array}}{{#string}}node.isString(){{/string}}{{#number}}node.isNumber(){{/number}}{{#bool}}node.isBoolean(){{/bool}}{{#any}}true{{/any}}{{#requiredKeys}} && node.get("{{{.}}}") != null{{/requiredKeys}}) {
                 try {
                     {{{type}}} item = codec.readValueFromTree(node, new io.micronaut.core.type.GenericArgument<{{{type}}}>() {});
+                    {{#wrapperUnion}}
                     {{classname}} result = new {{classname}}();
                     result.setActualInstance(item);
                     return result;
+                    {{/wrapperUnion}}
+                    {{^wrapperUnion}}return item;{{/wrapperUnion}}
                 } catch (java.io.IOException | RuntimeException mismatch) {
                     // Try the next candidate in schema order.
                 }
