@@ -76,6 +76,7 @@ final class JavaAnyOfModels {
                 base.classVarName = config.toVarName(key);
                 // Keep schemaName for discriminator lookups on the original document.
                 base.vendorExtensions.put("x-java-anyof-base", true);
+                base.vendorExtensions.put("x-abstract", true);
                 for (ModelsMap group : models.values()) {
                     CodegenModel child = group.getModels().get(0).getModel();
                     if (union.classname.equals(child.parent)) {
@@ -107,7 +108,11 @@ final class JavaAnyOfModels {
         metadata.put("nullableUnion", union.isNullable);
         boolean gson = config instanceof AndroidClientCodegen || config.additionalProperties().containsKey("gson");
         metadata.put("gsonUnion", gson);
-        metadata.put("jacksonUnion", !gson);
+        boolean jsonb = config.additionalProperties().containsKey("jsonb");
+        boolean serde = config.additionalProperties().containsKey("micronaut_serde_jackson");
+        metadata.put("jsonbUnion", jsonb);
+        metadata.put("serdeUnion", serde);
+        metadata.put("jacksonUnion", !gson && !jsonb && !serde);
         metadata.put("jacksonRoot", config.additionalProperties().getOrDefault("jacksonPackage", "com.fasterxml.jackson"));
         List<Map<String, Object>> alternatives = new ArrayList<>();
         List<Map<String, Object>> bindings = new ArrayList<>();
@@ -180,6 +185,7 @@ final class JavaAnyOfModels {
         group.setImports(imports);
         config.postProcessModels(group);
         group.put("classname", base.classname);
+        group.put("javaAnyOfSerdeBase", config.additionalProperties().containsKey("micronaut_serde_jackson"));
         group.putAll(config.additionalProperties());
         return group;
     }
