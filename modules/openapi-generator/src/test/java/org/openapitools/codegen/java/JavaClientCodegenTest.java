@@ -4758,6 +4758,110 @@ public class JavaClientCodegenTest {
                 : "this.detail = detail;");
     }
 
+    private static boolean existingWrapper(AllOfClient client) {
+        return JAVA_GENERATOR.equals(client.generator)
+                && Set.of(NATIVE, JERSEY2, JERSEY3, OKHTTP, OKHTTP_GSON).contains(client.library);
+    }
+
+    private static ClientOptInput anyOfInput(AllOfClient client, String mode, boolean open) {
+        ClientOptInput input = compositionInput(client, "issue_19009");
+        input.getConfig().additionalProperties().put("anyOfRepresentation", mode);
+        if (client.isMicronaut()) {
+            input.getConfig().additionalProperties().put(JavaMicronautAbstractCodegen.OPT_REQUIRED_PROPERTIES_IN_CONSTRUCTOR, false);
+        }
+        if (open) {
+            Map<String, Schema> schemas = input.getOpenAPI().getComponents().getSchemas();
+            schemas.values().forEach(schema -> schema.setAdditionalProperties(null));
+            schemas.get("Test").addRequiredItem("type");
+        }
+        return input;
+    }
+
+    @DataProvider
+    public Iterator<AllOfClient> existingWrapperClients() {
+        List<AllOfClient> clients = new ArrayList<>();
+        nullableClients().forEachRemaining(client -> {
+            if (existingWrapper(client)) {
+                clients.add(client);
+            }
+        });
+        return clients.iterator();
+    }
+
+    @Test(dataProvider = "existingWrapperClients")
+    public void testExplicitAnyOfWrapper(AllOfClient client) throws Exception {
+        checkAnyOfWrapper(client);
+    }
+
+    private void checkAnyOfWrapper(AllOfClient client) throws Exception {
+        boolean jersey = JERSEY2.equals(client.library) || JERSEY3.equals(client.library);
+        String registry = jersey ? (JERSEY2.equals(client.library) ? "javax" : "jakarta") + ".ws.rs.core.GenericType" : "Class";
+        String usage = "import org.openapitools.client.model.*;\n"
+                + "class ModelUsage { void use(TestA a, TestB b) {\n"
+                + "  TestBase base = a; Test t = new Test(a); Test u = new Test(b);\n"
+                + "  AbstractOpenApiSchema union = t; TestA first = t.getTestA();\n"
+                + "  java.util.Map<String, " + registry + "<?>> types = union.getSchemas();\n"
+                + "  t.setActualInstance(b); TestB second = t.getTestB();\n"
+                + (OKHTTP_GSON.equals(client.library) ? "  Test raw = new Test((Object) a);\n" : "")
+                + "} }";
+        for (boolean open : List.of(false, true)) {
+            ClientOptInput input = anyOfInput(client, "wrapper", open);
+            Map<String, File> files = client.generateModels(input);
+            assertThat(files).containsKeys("Test.java", "TestBase.java", "TestA.java", "TestB.java");
+            assertThat(input.getOpenAPI().getComponents().getSchemas()).doesNotContainKey("TestBase");
+            assertThat(input.getOpenAPI().getComponents().getSchemas().get("TestA").getAllOf().get(0))
+                    .extracting(item -> ((Schema<?>) item).get$ref()).isEqualTo("#/components/schemas/Test");
+            Path classes = compileAllOfModels(files, client, usage);
+            if (!open) {
+                continue;
+            }
+            try (URLClassLoader loader = modelLoader(classes)) {
+                Class<?> union = loader.loadClass("org.openapitools.client.model.Test");
+                Class<?> base = loader.loadClass("org.openapitools.client.model.TestBase");
+                assertThat(base.getDeclaredField("type")).isNotNull();
+                assertThat(base.getDeclaredFields()).noneMatch(field -> field.getName().startsWith("key"));
+                Object value = union.getConstructor().newInstance();
+                assertThat(union.getMethod("getSchemaType").invoke(value)).isEqualTo("anyOf");
+                for (String tag : List.of("A", "B")) {
+                    Class<?> leaf = loader.loadClass("org.openapitools.client.model.Test" + tag);
+                    assertThat(leaf.getSuperclass().getName()).isEqualTo(base.getName());
+                    assertThat(leaf.getDeclaredFields()).noneMatch(field -> field.getName().equals("type"));
+                    Object child = leaf.getConstructor().newInstance();
+                    String expected = tag.equals("A") ? "X" : "hello";
+                    Class<?> type = leaf.getDeclaredField("key" + tag).getType();
+                    leaf.getMethod("setKey" + tag, type).invoke(child, tag.equals("A") ? type.getEnumConstants()[0] : expected);
+                    union.getMethod("setActualInstance", Object.class).invoke(value, child);
+                    assertThat(union.getMethod("getActualInstanceRecursively").invoke(value)).isSameAs(child);
+                    Assert.expectThrows(InvocationTargetException.class,
+                            () -> union.getMethod("setActualInstance", Object.class).invoke(value, "invalid"));
+                    assertThat(union.getMethod("getActualInstance").invoke(value)).isSameAs(child);
+                    String wire = writeAnyOf(client, loader, union, value);
+                    assertThat(wire).containsOnlyOnce("\"type\"").containsOnlyOnce("\"key" + tag + "\"");
+                    assertThat(new ObjectMapper().readTree(wire)).isEqualTo(new ObjectMapper().createObjectNode()
+                            .put("type", tag).put("key" + tag, expected));
+                    Object restored = readAnyOf(client, loader, union, wire);
+                    Object actual = union.getMethod("getTest" + tag).invoke(restored);
+                    assertThat(actual).isExactlyInstanceOf(leaf);
+                    assertThat(leaf.getMethod("getKey" + tag).invoke(actual).toString()).isEqualTo(expected);
+                }
+            }
+        }
+    }
+
+    private static String writeAnyOf(AllOfClient client, ClassLoader loader, Class<?> type, Object value) throws Exception {
+        if (OKHTTP.equals(client.library) && client.serializer == Serializer.JSONB) {
+            return ((Jsonb) loader.loadClass("org.openapitools.client.JSON").getMethod("getJsonb").invoke(null)).toJson(value, type);
+        }
+        return client.write(value);
+    }
+
+    private static Object readAnyOf(AllOfClient client, ClassLoader loader, Class<?> type, String wire) throws Exception {
+        if (OKHTTP.equals(client.library) && client.serializer == Serializer.JSONB) {
+            return ((Jsonb) loader.loadClass("org.openapitools.client.JSON").getMethod("getJsonb").invoke(null)).fromJson(wire, type);
+        }
+        return client.read(wire, type);
+    }
+
     private static ClientOptInput compositionInput(AllOfClient client, String fixture) {
         return client.modelInput("src/test/resources/3_0/java/" + fixture + ".yaml", config -> {
             if (JAVA_GENERATOR.equals(client.generator)) {
