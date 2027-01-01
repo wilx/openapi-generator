@@ -5248,7 +5248,7 @@ public class JavaClientCodegenTest {
     }
 
     @DataProvider
-    public Iterator<Object[]> circularOneOfClients() {
+    public Iterator<Object[]> oneOfClientVariants() {
         List<Object[]> cases = new ArrayList<>();
         nprDocumentClients().forEachRemaining(client -> {
             cases.add(new Object[]{client, false});
@@ -5257,17 +5257,75 @@ public class JavaClientCodegenTest {
         return cases.iterator();
     }
 
-    private static ClientOptInput circularOneOfInput(AllOfClient client, String fixture, String parent, boolean reversed) {
+    private static ClientOptInput orderedOneOfInput(AllOfClient client, String fixture, String union, boolean reversed) {
         ClientOptInput input = compositionInput(client, fixture);
         if (reversed) {
-            Collections.reverse(input.getOpenAPI().getComponents().getSchemas().get(parent).getOneOf());
+            Collections.reverse(input.getOpenAPI().getComponents().getSchemas().get(union).getOneOf());
         }
         return input;
     }
 
-    @Test(dataProvider = "circularOneOfClients")
+    @Test(dataProvider = "oneOfClientVariants")
+    public void testOneOfAlternativeDiscriminatorPropertyOwnership(AllOfClient client, boolean reversed) throws IOException {
+        ClientOptInput input = orderedOneOfInput(client, "oneof-alternative-discriminator", "Event", reversed);
+        Map<String, File> files = client.generateModels(input);
+        Map<String, Schema> schemas = input.getOpenAPI().getComponents().getSchemas();
+        assertThat(schemas.get("Event").getOneOf()).hasSize(2);
+        JavaFileAssert.assertThat(files.get("CpuMetricEvent.java")).extendsClass("MetricEvent");
+
+        // A discriminator on MetricEvent does not make it the superclass of the union.
+        // Flattened models need both alternatives' fields. Wrappers expose the alternatives directly.
+        List<String> fields = List.of("category", "id", "metricName", "reading");
+        Map<String, List<String>> properties = Map.of(
+                "Event", fields,
+                "PlainEvent", List.of("category", "id"),
+                "MetricEvent", List.of("category", "metricName", "reading"));
+        SoftAssertions softly = new SoftAssertions();
+        for (String name : properties.keySet()) {
+            TypeDeclaration<?> model = StaticJavaParser.parse(files.get(name + ".java")).getType(0);
+            String label = client + " reversed=" + reversed + " " + name;
+            CodegenModel metadata = input.getConfig().fromModel(name, schemas.get(name));
+            List<String> expected = properties.get(name);
+            softly.assertThat(metadata.parent).as("%s parent", label).isNull();
+            softly.assertThat(metadata.allVars).as("%s effective properties", label)
+                    .extracting(p -> p.baseName).containsExactlyInAnyOrderElementsOf(expected);
+            List<String> declared = expected;
+            if (name.equals("Event") && existingWrapper(client)) {
+                declared = List.of();
+                for (String alternative : List.of("PlainEvent", "MetricEvent")) {
+                    softly.assertThat(model.getMethodsByName("get" + alternative)).as("%s get%s", label, alternative)
+                            .extracting(MethodDeclaration::getTypeAsString).containsExactly(alternative);
+                }
+            } else {
+                softly.assertThat(metadata.vars).as("%s local properties", label)
+                        .extracting(p -> p.baseName).containsExactlyInAnyOrderElementsOf(expected);
+            }
+            for (String field : fields) {
+                boolean owner = declared.contains(field);
+                softly.assertThat(model.getFieldByName(field).isPresent()).as("%s declares %s", label, field).isEqualTo(owner);
+                String getter = "get" + Character.toUpperCase(field.charAt(0)) + field.substring(1);
+                softly.assertThat(!model.getMethodsByName(getter).isEmpty())
+                        .as("%s declares %s", label, getter).isEqualTo(owner);
+            }
+            softly.assertThat(!model.getMethodsByName("setReading").isEmpty()).as("%s declares setReading", label)
+                    .isEqualTo(declared.contains("reading"));
+        }
+        softly.assertAll();
+    }
+
+    @Test(dataProvider = "oneOfClientVariants")
+    public void testOneOfAlternativeDiscriminatorModelsCompile(AllOfClient client, boolean reversed) throws IOException {
+        ClientOptInput input = orderedOneOfInput(client, "oneof-alternative-discriminator", "Event", reversed);
+        Path classes = compileAllOfModels(client.generateModels(input), client, null);
+        for (String name : List.of("Event", "PlainEvent", "MetricEvent", "CpuMetricEvent")) {
+            assertThat(classes.resolve("org/openapitools/client/model/" + name + ".class"))
+                    .as("%s reversed=%s compiled %s", client, reversed, name).isRegularFile();
+        }
+    }
+
+    @Test(dataProvider = "oneOfClientVariants")
     public void testCircularOneOfPropertyOwnership(AllOfClient client, boolean reversed) throws IOException {
-        ClientOptInput input = circularOneOfInput(client, "oneof-circular-inheritance", "ProviderSettings", reversed);
+        ClientOptInput input = orderedOneOfInput(client, "oneof-circular-inheritance", "ProviderSettings", reversed);
         Map<String, File> files = client.generateModels(input);
         Map<String, Schema> schemas = input.getOpenAPI().getComponents().getSchemas();
         assertThat(schemas.get("ProviderSettings").getOneOf()).hasSize(2);
@@ -5306,18 +5364,18 @@ public class JavaClientCodegenTest {
         softly.assertAll();
     }
 
-    @Test(dataProvider = "circularOneOfClients")
+    @Test(dataProvider = "oneOfClientVariants")
     public void testCircularOneOfModelsCompile(AllOfClient client, boolean reversed) throws IOException {
-        ClientOptInput input = circularOneOfInput(client, "oneof-circular-inheritance", "ProviderSettings", reversed);
+        ClientOptInput input = orderedOneOfInput(client, "oneof-circular-inheritance", "ProviderSettings", reversed);
         Map<String, File> files = client.generateModels(input);
         compileAllOfModels(files, client, null);
         JavaFileAssert.assertThat(files.get("AwsSettings.java")).extendsClass("ProviderSettings");
         JavaFileAssert.assertThat(files.get("AzureSettings.java")).extendsClass("ProviderSettings");
     }
 
-    @Test(dataProvider = "circularOneOfClients")
+    @Test(dataProvider = "oneOfClientVariants")
     public void testCircularOneOfNarrowedDiscriminator(AllOfClient client, boolean reversed) throws Exception {
-        ClientOptInput input = circularOneOfInput(client, "oneof-circular-discriminator", "LogIntegrationRequest", reversed);
+        ClientOptInput input = orderedOneOfInput(client, "oneof-circular-discriminator", "LogIntegrationRequest", reversed);
         Map<String, File> files = client.generateModels(input);
         assertThat(input.getOpenAPI().getComponents().getSchemas().get("LogIntegrationRequest").getOneOf()).hasSize(2);
         try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
@@ -5389,7 +5447,7 @@ public class JavaClientCodegenTest {
         }
     }
 
-    @Test(dataProvider = "circularOneOfClients")
+    @Test(dataProvider = "oneOfClientVariants")
     public void testCircularOneOfJson(AllOfClient client, boolean useInterface) throws Exception {
         ClientOptInput input = compositionInput(client, "oneof-circular-inheritance");
         input.getConfig().additionalProperties().put(USE_ONE_OF_INTERFACES, useInterface);
