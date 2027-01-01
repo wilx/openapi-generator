@@ -54,6 +54,10 @@ final class OneOfMatch {
         return resolve.apply(schema.path("$ref").asText());
     }
 
+    OneOfMatch independent() {
+        return new OneOfMatch(modern, resolve);
+    }
+
     // JSON numbers have value equality across integer and decimal representations.
     static Object key(JsonNode value) {
         if (value.isNumber()) {

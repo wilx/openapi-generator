@@ -111,7 +111,8 @@ final class OneOfOverlapValidator {
         }
 
         void analyze() {
-            String proof = new OneOfProof(match).explain(members);
+            // A large comparison must not consume the witness search's budget.
+            String proof = new OneOfProof(match.independent()).explain(members, siblings);
             search();
             if (conclusion.isEmpty() && !proof.isEmpty()) {
                 conclusion = "no value satisfies this oneOf (" + proof + ")";
