@@ -101,6 +101,7 @@ final class OneOfOverlapValidator {
         final JsonNode members;
         private final Set<String> proven = new LinkedHashSet<>();
         private final Set<String> potential = new LinkedHashSet<>();
+        private final Map<JsonNode, Set<Object>> memberLiterals = new IdentityHashMap<>();
         private String conclusion = "";
 
         Site(OneOfMatch match, ObjectNode schema) {
@@ -128,7 +129,7 @@ final class OneOfOverlapValidator {
             }
 
             if (!compatible) {
-                conclusion = "incompatible types, no value satisfies this oneOf";
+                conclusion = "incompatible types, no value of type " + siblings.get("type") + " satisfies this oneOf";
                 return;
             }
 
@@ -152,7 +153,9 @@ final class OneOfOverlapValidator {
                     }
                 }
                 boolean declared = candidates.literals.contains(entry.getKey());
-                String label = declared ? display(value) : value.getNodeType().name().toLowerCase(java.util.Locale.ROOT);
+                // Never print arbitrary examples. Enum and const literals are schema constraints.
+                String label = declared || value.isBoolean() ? display(value)
+                        : value.getNodeType().name().toLowerCase(java.util.Locale.ROOT);
                 if (hits.size() >= 2 && applicable == Result.YES) {
                     proven.add(label + " matches " + alternatives(hits));
                 } else if (hits.size() < 2 && (!hits.isEmpty() || !unknown.isEmpty())) {
@@ -162,11 +165,8 @@ final class OneOfOverlapValidator {
                         && !match.exhausted()) {
                     hits.addAll(unknown);
                     hits.sort(null);
-                    List<Integer> evidence = hits.stream().filter(i -> {
-                        OneOfCandidates local = new OneOfCandidates(match);
-                        local.collect(members.get(i));
-                        return local.literals.contains(entry.getKey());
-                    }).collect(Collectors.toList());
+                    List<Integer> evidence = hits.stream().filter(i -> literals(members.get(i)).contains(entry.getKey()))
+                            .collect(Collectors.toList());
                     if (evidence.size() > 1) {
                         potential.add(label + " in " + alternatives(evidence) + " (unresolved constraints)");
                     }
@@ -187,6 +187,14 @@ final class OneOfOverlapValidator {
                     }
                 });
             }
+        }
+
+        private Set<Object> literals(JsonNode schema) {
+            return memberLiterals.computeIfAbsent(schema, member -> {
+                OneOfCandidates local = new OneOfCandidates(match);
+                local.collect(member);
+                return local.literals;
+            });
         }
 
         // This is a type-only disjointness check. One representative per
@@ -223,7 +231,10 @@ final class OneOfOverlapValidator {
             if (value.isContainerNode()) {
                 return value.isObject() ? "object" : "array";
             }
-            return value.isTextual() && value.textValue().length() > 80 ? "string" : value.toString();
+            if (value.isTextual() && value.textValue().length() > 80) {
+                return "string";
+            }
+            return value.isNumber() && value.decimalValue().precision() > 80 ? "number" : value.toString();
         }
 
         String alternatives(List<Integer> indices) {
@@ -250,7 +261,7 @@ final class OneOfOverlapValidator {
             if (!conclusion.isEmpty()) {
                 messages.add(conclusion);
             }
-            return String.join(". ", messages);
+            return String.join(" — ", messages);
         }
     }
 }

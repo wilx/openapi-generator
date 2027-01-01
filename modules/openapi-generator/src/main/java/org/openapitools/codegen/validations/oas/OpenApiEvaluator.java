@@ -94,6 +94,17 @@ public class OpenApiEvaluator implements Validator<OpenAPI> {
     }
 
     /**
+     * Check exclusivity before normalization, without enabling unrelated recommendations.
+     *
+     * @param specification the parsed OpenAPI document
+     * @return advisory findings, one per affected oneOf declaration
+     */
+    public ValidationResult validateOneOfOverlaps(OpenAPI specification) {
+        return specification != null && ruleConfiguration.isEnableOneOfOverlap()
+                ? OneOfOverlapValidator.validate(specification) : new ValidationResult();
+    }
+
+    /**
      * Validates input, resulting in a instance of {@link ValidationResult} which provides details on all validations performed (success, error, warning).
      *
      * @param specification The {@link OpenAPI} object instance to be validated.
@@ -103,7 +114,7 @@ public class OpenApiEvaluator implements Validator<OpenAPI> {
     public ValidationResult validate(OpenAPI specification) {
         ValidationResult validationResult = validateDiscriminatorProperties(specification);
         if (specification == null) return validationResult;
-        validationResult.consume(OneOfOverlapValidator.validate(specification));
+        validationResult.consume(validateOneOfOverlaps(specification));
 
         OpenApiParameterValidations parameterValidations = new OpenApiParameterValidations(ruleConfiguration);
         OpenApiSecuritySchemeValidations securitySchemeValidations = new OpenApiSecuritySchemeValidations(ruleConfiguration);

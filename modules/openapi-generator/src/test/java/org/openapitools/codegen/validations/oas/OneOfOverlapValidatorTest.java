@@ -9,6 +9,7 @@ import org.testng.annotations.Test;
 
 import java.util.List;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -231,5 +232,52 @@ public class OneOfOverlapValidatorTest {
                 .hasSize(2)
                 .anySatisfy(m -> assertThat(m).contains("/Invalid/oneOf", "incompatible").doesNotContain("overlap"))
                 .anySatisfy(m -> assertThat(m).contains("/Nullable/oneOf", "overlap", "null"));
+    }
+
+    @Test
+    public void overlapRuleCanBeDisabledIndependently() {
+        RuleConfiguration config = new RuleConfiguration();
+        config.setEnableOneOfOverlap(false);
+        OpenAPI api = TestUtils.parseSpec("src/test/resources/3_0/oneof-overlap.yaml");
+        OpenApiEvaluator evaluator = new OpenApiEvaluator(config);
+        assertThat(evaluator.validateOneOfOverlaps(api).getWarnings()).isEmpty();
+        assertThat(evaluator.validate(api).getWarnings()).noneMatch(w -> w.getMessage().contains("/oneOf"));
+        config.setEnableOneOfOverlap(true);
+        assertThat(evaluator.validateOneOfOverlaps(api).getWarnings()).hasSize(2);
+    }
+
+    @Test
+    public void truncatedSearchCannotProveAnEmptyDomain() {
+        String values = IntStream.range(0, 2100).mapToObj(Integer::toString).collect(Collectors.joining(","));
+        assertThat(warnings("    Large: {oneOf: [{enum: [" + values + "]}, {enum: [" + values + ",2100]}]}\n"))
+                .singleElement().asString().contains("proven overlap").doesNotContain("no value", "2100 matches")
+                .hasSizeLessThan(400);
+    }
+
+    @Test
+    public void checksBooleanSchemasAndExclusiveNumericBounds() {
+        OpenAPI api = TestUtils.parseContent(SCHEMAS.replace("3.0.1", "3.1.0")
+                + "    Always: {oneOf: [true, true]}\n"
+                + "    Once: {oneOf: [true, false]}\n"
+                + "    Fraction: {oneOf: [{type: number, exclusiveMinimum: 0, exclusiveMaximum: 1}, {type: number}]}\n"
+                + "    Outside: {oneOf: [{type: number, exclusiveMinimum: 0, exclusiveMaximum: 1}, {enum: [0, 1]}]}\n");
+        assertThat(warnings(api)).hasSize(2)
+                .anyMatch(m -> m.contains("/Always/oneOf")).anyMatch(m -> m.contains("/Fraction/oneOf"));
+    }
+
+    @Test
+    public void examplesMaySupplyWitnessesWithoutLoggingPayloads() {
+        String input = "    Example:\n      oneOf:\n"
+                + "        - {type: string, example: private-example, minLength: 15}\n"
+                + "        - {type: string, maxLength: 15}\n";
+        assertThat(warnings(input)).singleElement().asString().contains("proven overlap").doesNotContain("private-example");
+    }
+
+    @Test
+    public void doesNotProveOverlapByCombiningOppositeDirections() {
+        String input = objects(false).replace("deploymentId: {type: string}", "deploymentId: {type: string, readOnly: true}")
+                .replace("userId: {type: string}", "userId: {type: string, writeOnly: true}");
+        assertThat(warnings(input)).singleElement().asString().contains("potential", "request and response")
+                .doesNotContain("proven", "excludes");
     }
 }

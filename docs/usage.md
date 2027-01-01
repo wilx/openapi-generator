@@ -256,6 +256,43 @@ Errors:
 [error] Spec has 1 errors.
 ```
 
+### Overlapping `oneOf` alternatives
+
+Both `validate` and validation before `generate` check for overlaps before schema
+normalization. This check runs without `--recommend`. Each warning identifies the
+declaration by JSON Pointer and uses zero-based alternative indices.
+
+For example, consider two alternatives with enum values `[A, B]` and `[B, C]`.
+The value `B` matches both, so it fails this `oneOf`. The values `A` and `C`
+still pass. If this union is nested in an object property, that failure can
+leave exactly one matching alternative in an enclosing `oneOf`.
+
+* **Proven overlap** means a value passed at least two alternatives and the
+  constraints alongside this `oneOf`. A shared discriminator value alone is
+  insufficient. An **excluded** tag means no object with that tag can match
+  exactly one alternative.
+* **Potential overlap** identifies specific shared evidence for which some
+  constraints remain unresolved. Check the full alternatives with real payloads.
+* **No value satisfies this oneOf** means the checker could rule out every value,
+  for example when the surrounding type conflicts with all alternatives.
+
+The check uses bounded searches, local schema references and a subset of
+validation keywords, formats and patterns. It can miss overlaps. Findings are
+local to the reported schema and do not establish whether an operation can
+reach it. A discriminator mapping does not change the match count.
+
+Warnings are advisory by default. Maven validation with `strictSpec` and Gradle
+validation with `treatWarningsAsErrors` can fail on them. To disable only this
+check, set the JVM system property `openapi.generator.rule.oneof-overlap=false`.
+
+```bash
+java -Dopenapi.generator.rule.oneof-overlap=false -jar openapi-generator-cli.jar validate -i api.yaml
+```
+
+In the Java API, use `RuleConfiguration.setEnableOneOfOverlap(false)` with
+`OpenApiEvaluator`. The broader `generate --skip-validate-spec` option also skips
+this check.
+
 ## completion
 
 Although not documented in the `help` output, the CLI offers a `completion` command, which can be used for auto-completion.

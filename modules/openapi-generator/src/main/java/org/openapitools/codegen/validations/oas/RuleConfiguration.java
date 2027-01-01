@@ -11,6 +11,10 @@ import lombok.Setter;
 @SuppressWarnings({"WeakerAccess", "unused"})
 public class RuleConfiguration {
     private static String propertyPrefix = "openapi.generator.rule";
+
+    /** Check oneOf exclusivity independently of optional style recommendations. */
+    private boolean enableOneOfOverlap = defaultedBoolean(propertyPrefix + ".oneof-overlap", true);
+
     /**
      * -- GETTER --
      * Get whether recommendations are enabled.

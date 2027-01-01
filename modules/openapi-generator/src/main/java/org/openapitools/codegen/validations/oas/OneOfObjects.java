@@ -66,10 +66,17 @@ final class OneOfObjects {
         Shape right = branches.get(j);
         Shape combined = new Shape(parent, left, right);
         ObjectNode example = JSON.objectNode();
+        boolean readOnly = false;
+        boolean writeOnly = false;
         String tag = null;
         List<JsonNode> tags = Collections.emptyList();
         for (String name : combined.required) {
             List<JsonNode> constraints = combined.property(name);
+            for (JsonNode field : constraints) {
+                JsonNode declaration = field.has("$ref") ? match.reference(field) : field;
+                readOnly |= declaration.path("readOnly").asBoolean();
+                writeOnly |= declaration.path("writeOnly").asBoolean();
+            }
             List<JsonNode> values = choices(constraints, 0);
             if (values.isEmpty()) {
                 return;
@@ -90,8 +97,11 @@ final class OneOfObjects {
             }
         }
 
+        // A combined witness can require fields from opposite directions.
+        // In OpenAPI 3.0 this does not establish a common request or response.
+        boolean mixed = !match.modern && readOnly && writeOnly;
         if (tag == null) {
-            verify(i, j, example, null);
+            verify(i, j, example, null, mixed);
         } else {
             // Vary one field at a time. Never mutate a cached instance.
             for (JsonNode value : tags) {
@@ -100,12 +110,12 @@ final class OneOfObjects {
                 }
                 ObjectNode witness = JSON.objectNode().setAll(example);
                 witness.set(tag, value);
-                verify(i, j, witness, tag);
+                verify(i, j, witness, tag, mixed);
             }
         }
     }
 
-    private void verify(int i, int j, ObjectNode witness, String tag) {
+    private void verify(int i, int j, ObjectNode witness, String tag, boolean mixed) {
         if (verified.contains(witness)) {
             return;
         }
@@ -117,9 +127,10 @@ final class OneOfObjects {
         }
         JsonNode value = tag == null ? null : witness.get(tag);
         String label = tag == null ? "object" : tag + " = " + OneOfOverlapValidator.Site.display(value);
-        if (result == Result.UNKNOWN) {
+        if (mixed || result == Result.UNKNOWN) {
             if (tag != null) {
-                site.potential(label + " in " + site.alternatives(List.of(i, j)) + " (unresolved object constraints)");
+                String reason = mixed ? "request and response requirements differ" : "unresolved object constraints";
+                site.potential(label + " in " + site.alternatives(List.of(i, j)) + " (" + reason + ")");
             }
             return;
         }

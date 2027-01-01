@@ -43,10 +43,14 @@ final class OneOfCandidates {
         if (schema.isMissingNode() || schema.has("$id") || schema.has("$schema")) {
             return false;
         }
+        if (schema.isBoolean() && schema.booleanValue()) {
+            add(JSON.numberNode(0));
+        }
         boolean finite = schema.isBoolean() && !schema.booleanValue();
         if (schema.has("$ref")) {
             finite = collect(match.reference(schema), depth + 1);
             if (!match.modern) {
+                seen.put(schema, finite);
                 return finite;
             }
         }
@@ -129,6 +133,9 @@ final class OneOfCandidates {
             case "number":
                 add(JSON.numberNode(0));
                 add(JSON.numberNode(1));
+                if ("number".equals(type)) {
+                    add(JSON.numberNode(0.5));
+                }
                 for (String name : List.of("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf")) {
                     if (schema.path(name).isNumber()) {
                         BigDecimal n = schema.get(name).decimalValue();
