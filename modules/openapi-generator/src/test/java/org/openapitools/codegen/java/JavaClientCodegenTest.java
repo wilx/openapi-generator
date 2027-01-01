@@ -5299,6 +5299,14 @@ public class JavaClientCodegenTest {
             } else {
                 softly.assertThat(metadata.vars).as("%s local properties", label)
                         .extracting(p -> p.baseName).containsExactlyInAnyOrderElementsOf(expected);
+                if (name.equals("Event")) {
+                    softly.assertThat(metadata.vars).as("%s required read-only properties", label)
+                            .filteredOn(p -> p.required && p.isReadOnly && Boolean.FALSE.equals(p.isOverridden))
+                            .extracting(p -> p.baseName).containsExactly("metricName");
+                    softly.assertThat(metadata.vars).as("%s optional nullable properties", label)
+                            .filteredOn(p -> !p.required && p.isNullable && !p.isReadOnly)
+                            .extracting(p -> p.baseName).containsExactly("reading");
+                }
             }
             for (String field : fields) {
                 boolean owner = declared.contains(field);
@@ -5321,6 +5329,47 @@ public class JavaClientCodegenTest {
             assertThat(classes.resolve("org/openapitools/client/model/" + name + ".class"))
                     .as("%s reversed=%s compiled %s", client, reversed, name).isRegularFile();
         }
+    }
+
+    @Test
+    public void testOneOfAlternativeDiscriminatorPreservesSharedType() throws Exception {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, RESTCLIENT, Serializer.JACKSON);
+        for (boolean reversed : List.of(false, true)) {
+            ClientOptInput input = orderedOneOfInput(client, "oneof-alternative-discriminator", "Event", reversed);
+            Map<String, Schema> schemas = input.getOpenAPI().getComponents().getSchemas();
+            // Like Atlas AlertViewForNdsGroup, the alternatives already expose different currentValue types.
+            schemas.put("HostMetricValue", new ObjectSchema().addProperty("units", new StringSchema()));
+            schemas.put("NumberMetricValue", new ObjectSchema().addProperty("number", new NumberSchema()));
+            schemas.get("PlainEvent").addProperty("currentValue",
+                    new Schema<>().$ref("#/components/schemas/HostMetricValue"));
+            schemas.get("MetricEvent").addProperty("currentValue",
+                    new Schema<>().$ref("#/components/schemas/NumberMetricValue"));
+            try (URLClassLoader loader = modelLoader(compileAllOfModels(client.generateModels(input), client, null))) {
+                String pkg = "org.openapitools.client.model.";
+                Class<?> event = loader.loadClass(pkg + "Event");
+                assertThat(event.getMethod("getCurrentValue").getReturnType())
+                        .isEqualTo(loader.loadClass(pkg + "HostMetricValue"));
+                assertThat(loader.loadClass(pkg + "MetricEvent").getMethod("getCurrentValue").getReturnType())
+                        .isEqualTo(loader.loadClass(pkg + "NumberMetricValue"));
+                Object value = client.read("{\"category\":\"metric\",\"metricName\":\"cpu\",\"reading\":\"42\"}", event);
+                assertThat(event.getMethod("getMetricName").invoke(value)).isEqualTo("cpu");
+                assertThat(event.getMethod("getReading").invoke(value)).isEqualTo("42");
+            }
+        }
+    }
+
+    @Test
+    public void testOneOfAlternativeDiscriminatorPreservesInterface() throws IOException {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, RESTCLIENT, Serializer.JACKSON);
+        ClientOptInput input = compositionInput(client, "oneof-alternative-discriminator");
+        input.getConfig().additionalProperties().put(USE_ONE_OF_INTERFACES, true);
+        Map<String, File> files = client.generateModels(input);
+        compileAllOfModels(files, client, null);
+        JavaFileAssert.assertThat(files.get("Event.java")).isInterface().hasNoMethod("getMetricName");
+        JavaFileAssert.assertThat(files.get("PlainEvent.java")).implementsInterfaces("Event")
+                .hasNoMethod("getMetricName").hasNoMethod("getReading");
+        JavaFileAssert.assertThat(files.get("MetricEvent.java")).implementsInterfaces("Event").hasNoMethod("getId");
+        JavaFileAssert.assertThat(files.get("CpuMetricEvent.java")).extendsClass("MetricEvent");
     }
 
     @Test(dataProvider = "oneOfClientVariants")

@@ -29,6 +29,7 @@ import org.openapitools.codegen.CodegenOperation;
 import org.openapitools.codegen.CodegenParameter;
 import org.openapitools.codegen.CodegenProperty;
 import org.openapitools.codegen.utils.EnumUtils;
+import org.openapitools.codegen.utils.ModelUtils;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -58,7 +59,7 @@ final class JavaModelInheritance {
     // Match a model type on its own or inside a container, leaving already bound types alone.
     private static final Pattern TYPE_NAME = Pattern.compile("(?<!\\p{javaJavaIdentifierPart})\\p{javaJavaIdentifierPart}++(?=>|$)");
     private final Map<String, String> wildcards = new HashMap<>();
-    Map<Schema, Map<String, Schema>> originalProperties = Collections.emptyMap();
+    private Map<Schema, Map<String, Schema>> originalProperties = Collections.emptyMap();
     private Set<String> namedUnions = Collections.emptySet();
     private JavaCompositionAnalyzer composition;
 
@@ -105,6 +106,40 @@ final class JavaModelInheritance {
         if (composition != null) {
             composition.mark(model, schema);
         }
+    }
+
+    void resolveProperties(OpenAPI api, DefaultCodegen config, CodegenModel model,
+                           Map<String, Schema> properties, List<String> required,
+                           Map<String, Schema> allProperties, List<String> allRequired) {
+        Schema<?> schema = ModelUtils.getSchema(api, model.schemaName);
+        if (ModelUtils.hasAllOf(schema)) {
+            new JavaAllOfProperties(api, originalProperties)
+                    .resolve(model, properties, required, allProperties, allRequired);
+            return;
+        }
+        if (!ModelUtils.hasOneOf(schema) || ModelUtils.hasAnyOf(schema) || model.parent != null
+                || config.getUseOneOfInterfaces()
+                || (config instanceof JavaClientCodegen && ((JavaClientCodegen) config).rendersUnionWrapper(model))
+                || properties.keySet().containsAll(allProperties.keySet())) {
+            return;
+        }
+
+        // DefaultCodegen collects a discriminated alternative's properties as inherited,
+        // but only allOf actually supplies a superclass. A flattened oneOf must store them.
+        String candidate = ModelUtils.getParentName(schema, ModelUtils.getSchemas(api));
+        Schema<?> alternative = ModelUtils.getSchema(api, candidate);
+        if (alternative == null || alternative.getDiscriminator() == null) {
+            return;
+        }
+        allProperties.forEach((name, property) -> {
+            // Keep the type already selected for a property shared by several alternatives.
+            if (!properties.containsKey(name) && findProperty(model.vars, name) == null) {
+                properties.put(name, property);
+                if (allRequired.contains(name) && !required.contains(name)) {
+                    required.add(name);
+                }
+            }
+        });
     }
 
     private static final class TypeParameter {

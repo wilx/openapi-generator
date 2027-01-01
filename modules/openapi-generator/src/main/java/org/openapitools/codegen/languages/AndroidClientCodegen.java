@@ -96,8 +96,7 @@ public class AndroidClientCodegen extends DefaultCodegen implements CodegenConfi
     protected void addVars(CodegenModel model, Map<String, Schema> properties, List<String> required,
                            Map<String, Schema> allProperties, List<String> allRequired) {
         if (allProperties != null) {
-            new JavaAllOfProperties(openAPI, modelInheritance.originalProperties)
-                    .resolve(model, properties, required, allProperties, allRequired);
+            modelInheritance.resolveProperties(openAPI, this, model, properties, required, allProperties, allRequired);
         }
         super.addVars(model, properties, required, allProperties, allRequired);
     }
