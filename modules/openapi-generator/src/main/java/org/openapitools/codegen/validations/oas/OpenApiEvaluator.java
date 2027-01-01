@@ -103,6 +103,7 @@ public class OpenApiEvaluator implements Validator<OpenAPI> {
     public ValidationResult validate(OpenAPI specification) {
         ValidationResult validationResult = validateDiscriminatorProperties(specification);
         if (specification == null) return validationResult;
+        validationResult.consume(OneOfOverlapValidator.validate(specification));
 
         OpenApiParameterValidations parameterValidations = new OpenApiParameterValidations(ruleConfiguration);
         OpenApiSecuritySchemeValidations securitySchemeValidations = new OpenApiSecuritySchemeValidations(ruleConfiguration);
