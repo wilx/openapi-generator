@@ -56,19 +56,27 @@ final class OneOfProof {
             return "";
         }
         List<String> reasons = new ArrayList<>();
+        OneOfPartitions partitions = new OneOfPartitions();
         for (Map.Entry<JsonNode, List<Integer>> entry : groups.entrySet()) {
             // Every member in a repeated group necessarily matches another index.
             if (entry.getValue().size() == 1) {
-                String reason = covered(entry.getKey(), entry.getValue().get(0), enclosing, groups);
+                int index = entry.getValue().get(0);
+                String reason = covered(entry.getKey(), index, enclosing, groups);
                 if (reason == null) {
-                    return "";
-                }
-                if (reasons.size() < 3) {
+                    if (groups.size() < 3 || !new Coverage(index, partitions).complete(entry.getKey(), enclosing, groups)) {
+                        // Discard any partial evidence with the unfinished proof.
+                        return "";
+                    }
+                } else if (reasons.size() < 3) {
                     reasons.add(reason);
                 }
             }
         }
-        return counts + (reasons.isEmpty() ? ", each containing equivalent alternatives" : ", " + String.join(", ", reasons));
+        if (!partitions.isEmpty()) {
+            reasons.add(0, partitions.explanation());
+        }
+        return counts + (reasons.isEmpty() ? ", each containing equivalent alternatives"
+                : ", " + reasons.stream().limit(3).collect(Collectors.joining(", ")));
     }
 
     private String covered(JsonNode source, int index, JsonNode enclosing, Map<JsonNode, List<Integer>> groups) {
@@ -98,20 +106,6 @@ final class OneOfProof {
             List<String> fields = new ArrayList<>();
             if (implies(source, other.getKey(), context, fields)) {
                 return index + " implies " + other.getValue().get(0) + " under constraints on " + String.join(", ", fields);
-            }
-        }
-        if (groups.size() >= 3 && !match.exhausted() && remaining > 0) {
-            Coverage coverage = new Coverage();
-            for (Map.Entry<JsonNode, List<Integer>> other : groups.entrySet()) {
-                if (remaining <= 0 || match.exhausted()) {
-                    return null;
-                }
-                if (other.getKey() != source) {
-                    coverage.add(source, other.getKey(), context, other.getValue().get(0));
-                }
-            }
-            if (coverage.complete()) {
-                return index + " covered collectively";
             }
         }
         return null;
@@ -255,10 +249,30 @@ final class OneOfProof {
     // in the source domain. A missing condition accepts every state of a field.
     private final class Coverage {
         private static final int MAX_SPLITS = 32;
+        private final int sourceIndex;
+        private final OneOfPartitions partitions;
         private final Map<String, List<JsonNode>> domains = new LinkedHashMap<>();
         private final Map<Integer, Map<String, BitSet>> targets = new LinkedHashMap<>();
 
-        void add(JsonNode source, JsonNode target, List<JsonNode> context, int index) {
+        Coverage(int sourceIndex, OneOfPartitions partitions) {
+            this.sourceIndex = sourceIndex;
+            this.partitions = partitions;
+        }
+
+        boolean complete(JsonNode source, JsonNode enclosing, Map<JsonNode, List<Integer>> groups) {
+            List<JsonNode> context = List.of(enclosing);
+            for (Map.Entry<JsonNode, List<Integer>> other : groups.entrySet()) {
+                if (remaining <= 0 || match.exhausted()) {
+                    return false;
+                }
+                if (other.getKey() != source) {
+                    add(source, other.getKey(), context, other.getValue().get(0));
+                }
+            }
+            return remaining >= 0 && !match.exhausted() && cover(new ArrayList<>(targets.keySet()), new LinkedHashMap<>());
+        }
+
+        private void add(JsonNode source, JsonNode target, List<JsonNode> context, int index) {
             Map<String, BitSet> conditions = new LinkedHashMap<>();
             boolean compatible = compare(source, target, context, "", (path, a, b, restrictions, optional) -> {
                 List<JsonNode> values = domains.get(path);
@@ -293,13 +307,9 @@ final class OneOfProof {
             }
         }
 
-        boolean complete() {
-            return !match.exhausted() && cover(new ArrayList<>(targets.keySet()), new LinkedHashMap<>());
-        }
-
         // Every viable target accepts the entire prefix. A target with no
         // remaining conditions covers this partition regardless of later fields.
-        private boolean cover(List<Integer> viable, Map<String, Integer> prefix) {
+        private boolean cover(List<Integer> viable, Map<String, JsonNode> prefix) {
             String split = null;
             int fewest = Integer.MAX_VALUE;
             for (int index : viable) {
@@ -317,6 +327,7 @@ final class OneOfProof {
                     }
                 }
                 if (count == 0) {
+                    partitions.record(sourceIndex, prefix, index);
                     return true;
                 }
                 // Prefer a target that can cover a whole subset early.
@@ -341,7 +352,7 @@ final class OneOfProof {
                         next.add(index);
                     }
                 }
-                prefix.put(split, state);
+                prefix.put(split, domains.get(split).get(state));
                 boolean covered = cover(next, prefix);
                 prefix.remove(split);
                 if (!covered) {

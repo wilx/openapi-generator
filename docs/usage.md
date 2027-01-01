@@ -287,6 +287,35 @@ Omitting it makes both alternatives match whenever their other constraints pass.
 The checker compares finite field values and distinguishes omission from JSON
 `null`. It counts each alternative separately, including repeated references.
 
+Several alternatives can **collectively cover** another. Suppose all four
+alternatives require `x` and `y` and allow only the values in this table.
+
+| Alternative | Allowed `x` | Allowed `y` |
+|---|---|---|
+| 0 | A, B | P, Q |
+| 1 | A | P, Q |
+| 2 | B | P |
+| 3 | B | Q |
+
+Every object that matches alternative 0 also matches one of the other three,
+and each of those implies 0. No object matches exactly once. The warning
+explains which alternative covers each subset of values, called a partition.
+
+```text
+0 covered by [1, 2, 3] (/x = "A" implies 1, /x = "B" and /y = "P" implies 2, /x = "B" and /y = "Q" implies 3)
+```
+
+For `x=A`, alternative 1 covers both values of `y`. Only `x=B` needs a second
+split. Removing alternative 3 lets `{"x":"B","y":"Q"}` match exactly once.
+The checker uses complete finite sets of possible values for these splits.
+In a warning, `absent` means the property was omitted and `null` means an
+explicit JSON null.
+
+The warning shows up to five partitions across the union and summarizes
+any omitted details. The proof has separate limits on work and recursion.
+If it reaches a limit before proving coverage, the checker can still report
+an overlap that it verified independently.
+
 Restrictions can apply at just one use of a shared component. Suppose `Mode`
 has the alternatives `[A, B]` and `[B, C]` above. One `allOf` member of `Order`
 declares `billing.mode` as a reference to `Mode`. A second member restricts that

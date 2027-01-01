@@ -19,6 +19,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -115,7 +116,7 @@ final class OneOfOverlapValidator {
 
     /** Retain direct indices even when two alternatives reference the same component. */
     static final class Site {
-        private static final int MAX_DETAILS = 5;
+        static final int MAX_DETAILS = 5;
         final OneOfMatch match;
         final ObjectNode siblings;
         final JsonNode members;
@@ -260,14 +261,13 @@ final class OneOfOverlapValidator {
             potential.add(detail);
         }
 
+        static boolean abbreviated(JsonNode value) {
+            return value.isContainerNode() || (value.isTextual() && value.textValue().length() > 80)
+                    || (value.isNumber() && value.decimalValue().precision() > 80);
+        }
+
         static String display(JsonNode value) {
-            if (value.isContainerNode()) {
-                return value.isObject() ? "object" : "array";
-            }
-            if (value.isTextual() && value.textValue().length() > 80) {
-                return "string";
-            }
-            return value.isNumber() && value.decimalValue().precision() > 80 ? "number" : value.toString();
+            return abbreviated(value) ? value.getNodeType().name().toLowerCase(Locale.ROOT) : value.toString();
         }
 
         String alternatives(List<Integer> indices) {
