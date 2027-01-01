@@ -32,6 +32,8 @@ final class OneOfOverlapValidator {
     private static final String PREFIX = "#/components/schemas/";
     private final Map<String, Schema> components;
     private final Map<Schema<?>, JsonNode> snapshots = new IdentityHashMap<>();
+    private final Map<String, Schema<?>> callers = new LinkedHashMap<>();
+    private final Set<String> declarations = new LinkedHashSet<>();
     private final ValidationResult result = new ValidationResult();
     private final boolean modern;
     private final ObjectMapper mapper;
@@ -50,6 +52,7 @@ final class OneOfOverlapValidator {
         }
         OneOfOverlapValidator validator = new OneOfOverlapValidator(api);
         new OneOfLocations(validator::check).visit(api);
+        validator.checkUses();
         return validator.result;
     }
 
@@ -81,15 +84,32 @@ final class OneOfOverlapValidator {
     }
 
     private void check(String path, Schema<?> schema) {
+        if (schema.getAllOf() != null || (modern && schema.get$ref() != null)) {
+            callers.put(path, schema);
+        }
+        if (schema.getOneOf() == null || schema.getOneOf().size() < 2) {
+            return;
+        }
         JsonNode node = snapshot(schema);
         if (!node.isObject() || !node.path("oneOf").isArray() || (!modern && node.has("$ref"))) {
             return;
         }
         Site site = new Site(new OneOfMatch(modern, this::resolve), (ObjectNode) node);
-        site.analyze();
+        site.analyze(true);
+        if (site.conclusion.isEmpty()) {
+            declarations.add(path);
+        }
         String message = site.message();
         if (!message.isEmpty()) {
-            result.addResult(Validated.invalid(RULE, path + " " + message));
+            result.addResult(Validated.invalid(RULE, path + "/oneOf " + message));
+        }
+    }
+
+    private void checkUses() {
+        if (!declarations.isEmpty()) {
+            OneOfUses uses = new OneOfUses(new OneOfMatch(modern, this::resolve), declarations);
+            callers.forEach((path, schema) -> uses.check(path, snapshot(schema)));
+            uses.report(message -> result.addResult(Validated.invalid(RULE, message)));
         }
     }
 
@@ -110,16 +130,17 @@ final class OneOfOverlapValidator {
             members = siblings.remove("oneOf");
         }
 
-        void analyze() {
+        String analyze(boolean findOverlaps) {
             // A large comparison must not consume the witness search's budget.
             String proof = new OneOfProof(match.independent()).explain(members, siblings);
-            search();
+            search(findOverlaps);
             if (conclusion.isEmpty() && !proof.isEmpty()) {
                 conclusion = "no value satisfies this oneOf (" + proof + ")";
             }
+            return conclusion;
         }
 
-        private void search() {
+        private void search(boolean findOverlaps) {
             OneOfCandidates candidates = new OneOfCandidates(match);
             boolean closed = candidates.collect(siblings);
             boolean allFinite = true;
@@ -145,6 +166,9 @@ final class OneOfOverlapValidator {
             // Every valid instance is covered if either the enclosing constraints
             // or all of the alternatives have finite domains.
             boolean impossible = closed || allFinite;
+            if (!impossible && !findOverlaps) {
+                return;
+            }
             for (Map.Entry<Object, JsonNode> entry : candidates.values.entrySet()) {
                 JsonNode value = entry.getValue();
                 Result applicable = match.test(siblings, value);

@@ -19,8 +19,8 @@ import java.util.Set;
 import java.util.function.BiConsumer;
 
 /**
- * Visits declarations, including inline schemas. Following references here would
- * report the same union at its use sites and lose its declaration pointer.
+ * Visits schemas at their declaration pointers, including inline schemas.
+ * References are followed separately when checking restricted uses.
  */
 final class OneOfLocations {
     private final Set<Object> visited = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -111,9 +111,7 @@ final class OneOfLocations {
         if (schema == null || schema.get$id() != null || schema.get$schema() != null || !visited.add(schema)) {
             return;
         }
-        if (schema.getOneOf() != null && schema.getOneOf().size() > 1) {
-            visitor.accept(path + "/oneOf", schema);
-        }
+        visitor.accept(path, schema);
         each(path + "/properties", schema.getProperties(), this::schema);
         each(path + "/oneOf", schema.getOneOf(), this::schema);
         each(path + "/anyOf", schema.getAnyOf(), this::schema);
