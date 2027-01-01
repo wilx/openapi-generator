@@ -25,6 +25,7 @@ public class ValidateTest {
                     + "        - {type: object, properties: {flag: {enum: [false]}}}\n");
             for (boolean enabled : new boolean[]{true, false}) {
                 Process process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                        "-Dfile.encoding=UTF-8", // Match Files.readString when the platform default differs.
                         "-Dopenapi.generator.rule.oneof-overlap=" + enabled,
                         "-cp", System.getProperty("surefire.test.class.path", System.getProperty("java.class.path")),
                         "org.openapitools.codegen.OpenAPIGenerator", "validate", "-i", input.toString())
