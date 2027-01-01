@@ -114,12 +114,22 @@ final class OneOfOverlapValidator {
             boolean closed = candidates.collect(siblings);
             boolean allFinite = true;
             Map<String, List<Integer>> refs = new LinkedHashMap<>();
+            boolean compatible = false;
             for (int i = 0; i < members.size(); i++) {
                 JsonNode member = members.get(i);
                 allFinite &= candidates.collect(member);
+                if (!compatibleTypes(member)) {
+                    continue;
+                }
+                compatible = true;
                 if (member.has("$ref")) {
                     refs.computeIfAbsent(member.get("$ref").asText(), ref -> new ArrayList<>()).add(i);
                 }
+            }
+
+            if (!compatible) {
+                conclusion = "incompatible types, no value satisfies this oneOf";
+                return;
             }
 
             // Every valid instance is covered if either the enclosing constraints
@@ -165,6 +175,9 @@ final class OneOfOverlapValidator {
                     return;
                 }
             }
+            if (!closed && !allFinite) {
+                new OneOfObjects(this).analyze();
+            }
             if (impossible) {
                 conclusion = (proven.isEmpty() ? "incompatible constraints, " : "") + "no value satisfies this oneOf";
             } else if (proven.isEmpty() && potential.isEmpty()) {
@@ -174,6 +187,36 @@ final class OneOfOverlapValidator {
                     }
                 });
             }
+        }
+
+        // This is a type-only disjointness check. One representative per
+        // JSON type suffices, separating integral and fractional numbers.
+        private static final JsonNodeFactory JSON = JsonNodeFactory.instance;
+        private static final List<JsonNode> TYPES = List.of(JSON.objectNode(), JSON.arrayNode(), JSON.numberNode(0),
+                JSON.numberNode(0.5), JSON.textNode(""), JSON.booleanNode(true), JSON.nullNode());
+
+        private boolean compatibleTypes(JsonNode member) {
+            if (member.has("$ref")) {
+                member = match.reference(member);
+            }
+            if (siblings.has("type") && member.has("type") && !member.has("$ref")
+                    && !member.has("$id") && !member.has("$schema")) {
+                for (JsonNode value : TYPES) {
+                    if (match.acceptsType(siblings, value) && match.acceptsType(member, value)) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            return true;
+        }
+
+        void proven(String detail) {
+            proven.add(detail);
+        }
+
+        void potential(String detail) {
+            potential.add(detail);
         }
 
         static String display(JsonNode value) {

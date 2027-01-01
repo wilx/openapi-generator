@@ -1,6 +1,7 @@
 package org.openapitools.codegen.validations.oas;
 
 import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.media.Schema;
 import org.openapitools.codegen.TestUtils;
 import org.openapitools.codegen.validation.Invalid;
 import org.openapitools.codegen.validation.ValidationResult;
@@ -171,5 +172,64 @@ public class OneOfOverlapValidatorTest {
         String input = "    Loop: {allOf: [{$ref: '#/components/schemas/Loop'}]}\n"
                 + "    Outer: {oneOf: [{enum: [B]}, {enum: [B]}, {$ref: '#/components/schemas/Loop'}]}\n";
         assertThat(warnings(input)).singleElement().asString().contains("/Outer/oneOf", "overlap").doesNotContain("no value");
+    }
+
+    @Test
+    public void arrayItemFailureOnlyInvalidatesItsContainingAlternative() {
+        List<String> messages = warnings(TestUtils.parseSpec("src/test/resources/3_1/oneof-overlap.yaml"));
+        assertThat(messages).hasSize(2)
+                .anySatisfy(m -> assertThat(m).contains("/Record/properties/ids/items/oneOf", "overlap", "2"))
+                .anySatisfy(m -> assertThat(m).contains("/Ambiguous/oneOf", "proven", "EVENT").doesNotContain("excludes"));
+    }
+
+    @Test
+    public void atlasEventContradictionAndDisjointGroupsAreDistinctFromTagExclusion() {
+        OpenAPI api = TestUtils.parseSpec("src/test/resources/3_0/oneof-overlap.yaml");
+        Schema<?> tag = (Schema<?>)
+                api.getComponents().getSchemas().get("DefaultEvent").getProperties().get("eventTypeName");
+        tag.setType("object");
+        assertThat(warnings(api)).hasSize(2)
+                .anySatisfy(m -> assertThat(m).contains("/DefaultEvent/properties/eventTypeName/oneOf", "incompatible"))
+                .noneMatch(m -> m.contains("/Event/oneOf"));
+        tag.setType("string");
+        assertThat(warnings(api)).anySatisfy(m -> assertThat(m).contains("/Event/oneOf", "excludes"));
+        tag.getOneOf().remove(1);
+        assertThat(warnings(api)).singleElement().asString().contains("/Region/oneOf");
+    }
+
+    @Test
+    public void aThirdBranchMustRejectTheTagRegardlessOfBranchOrder() {
+        String first = "        - {type: object, required: [kind], properties: {kind: {enum: [A, B]}}}\n";
+        String second = "        - {type: object, required: [kind], properties: {kind: {enum: [A, C]}}}\n";
+        String third = "        - {type: object, required: [kind], properties: {kind: {enum: [D]}}}\n";
+        for (String order : List.of(first + second + third, third + second + first)) {
+            assertThat(warnings("    Choice:\n      oneOf:\n" + order))
+                    .singleElement().asString().contains("excludes", "A");
+        }
+    }
+
+    @Test
+    public void onlyPositiveEvidenceJustifiesPotentialWarnings() {
+        String input = "    Conditional: {type: object, required: [kind], properties: {kind: {const: A}}, "
+                + "if: {required: [extra]}, then: {required: [detail]}}\n"
+                + "    Choice:\n      oneOf:\n"
+                + "        - {$ref: '#/components/schemas/Conditional'}\n"
+                + "        - {type: object, required: [kind], properties: {kind: {const: A}}}\n"
+                + "    Opaque: {oneOf: [{type: string, format: custom}, {type: string, pattern: 'a.*b'}]}\n";
+        OpenAPI api = TestUtils.parseContent(SCHEMAS.replace("3.0.1", "3.1.0") + input);
+        assertThat(warnings(api)).singleElement().asString().contains("/Choice/oneOf", "potential", "kind")
+                .doesNotContain("proven", "excludes");
+        api.setJsonSchemaDialect("https://example.org/custom");
+        assertThat(warnings(api)).isEmpty();
+    }
+
+    @Test
+    public void repeatedReferencesRespectEnclosingTypeAndNullability() {
+        assertThat(warnings("    Name: {type: string}\n"
+                + "    Invalid: {type: object, oneOf: [{$ref: '#/components/schemas/Name'}, {$ref: '#/components/schemas/Name'}]}\n"
+                + "    Nullable: {type: object, nullable: true, oneOf: [{type: string, nullable: true}, {type: boolean, nullable: true}]}\n"))
+                .hasSize(2)
+                .anySatisfy(m -> assertThat(m).contains("/Invalid/oneOf", "incompatible").doesNotContain("overlap"))
+                .anySatisfy(m -> assertThat(m).contains("/Nullable/oneOf", "overlap", "null"));
     }
 }
