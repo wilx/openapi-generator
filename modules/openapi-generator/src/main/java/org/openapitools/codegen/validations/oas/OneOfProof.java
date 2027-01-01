@@ -254,6 +254,7 @@ final class OneOfProof {
     // One instance per source alternative. All targets use the same positions
     // in the source domain. A missing condition accepts every state of a field.
     private final class Coverage {
+        private static final int MAX_SPLITS = 32;
         private final Map<String, List<JsonNode>> domains = new LinkedHashMap<>();
         private final Map<Integer, Map<String, BitSet>> targets = new LinkedHashMap<>();
 
@@ -293,16 +294,61 @@ final class OneOfProof {
         }
 
         boolean complete() {
-            Map<String, BitSet> covered = new LinkedHashMap<>();
-            for (Map<String, BitSet> target : targets.values()) {
-                // Splitting one field suffices only when this target covers
-                // all other fields throughout the same partition.
-                if (target.size() == 1) {
-                    target.forEach((path, states) -> covered.computeIfAbsent(path, key -> new BitSet()).or(states));
+            return !match.exhausted() && cover(new ArrayList<>(targets.keySet()), new LinkedHashMap<>());
+        }
+
+        // Every viable target accepts the entire prefix. A target with no
+        // remaining conditions covers this partition regardless of later fields.
+        private boolean cover(List<Integer> viable, Map<String, Integer> prefix) {
+            String split = null;
+            int fewest = Integer.MAX_VALUE;
+            for (int index : viable) {
+                String first = null;
+                int count = 0;
+                for (String path : targets.get(index).keySet()) {
+                    if (--remaining < 0) {
+                        return false;
+                    }
+                    if (!prefix.containsKey(path)) {
+                        if (first == null) {
+                            first = path;
+                        }
+                        count++;
+                    }
+                }
+                if (count == 0) {
+                    return true;
+                }
+                // Prefer a target that can cover a whole subset early.
+                if (count < fewest) {
+                    split = first;
+                    fewest = count;
                 }
             }
-            return remaining >= 0 && !match.exhausted() && covered.entrySet().stream()
-                    .anyMatch(entry -> entry.getValue().cardinality() == domains.get(entry.getKey()).size());
+            if (split == null || prefix.size() >= MAX_SPLITS) {
+                return false;
+            }
+
+            for (int state = 0; state < domains.get(split).size(); state++) {
+                remaining -= viable.size();
+                if (remaining < 0) {
+                    return false;
+                }
+                List<Integer> next = new ArrayList<>();
+                for (int index : viable) {
+                    BitSet accepted = targets.get(index).get(split);
+                    if (accepted == null || accepted.get(state)) {
+                        next.add(index);
+                    }
+                }
+                prefix.put(split, state);
+                boolean covered = cover(next, prefix);
+                prefix.remove(split);
+                if (!covered) {
+                    return false;
+                }
+            }
+            return true;
         }
     }
 
