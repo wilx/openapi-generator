@@ -407,15 +407,24 @@ public class CodegenConfiguratorTest {
 
     @Test
     public void reportsEachImpossiblePropertyOnlyWhenValidating() {
+        checkImpossibleUnions("oneof-restricted.yaml", List.of("/billing/mode", "/shipping/mode"));
+    }
+
+    @Test
+    public void reportsCollectiveCoverageOnlyWhenValidating() {
+        checkImpossibleUnions("oneof-collective.yaml", List.of("/Case134/oneOf", "/Case369 restricts"));
+    }
+
+    private void checkImpossibleUnions(String fixture, List<String> paths) {
         ch.qos.logback.classic.Logger logger =
                 (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(CodegenConfigurator.class);
         ListAppender<ILoggingEvent> appender = attachListAppenderCapturingCurrentThread(logger);
         try {
             for (boolean validate : new boolean[]{true, false}) {
                 appender.list.clear();
-                new CodegenConfigurator().setInputSpec("src/test/resources/3_0/oneof-restricted.yaml")
+                new CodegenConfigurator().setInputSpec("src/test/resources/3_0/" + fixture)
                         .setGeneratorName("python").setValidateSpec(validate).toContext();
-                for (String path : List.of("/billing/mode", "/shipping/mode")) {
+                for (String path : paths) {
                     assertThat(appender.list)
                             .filteredOn(event -> event.getLevel() == ch.qos.logback.classic.Level.WARN)
                             .extracting(ILoggingEvent::getFormattedMessage)
