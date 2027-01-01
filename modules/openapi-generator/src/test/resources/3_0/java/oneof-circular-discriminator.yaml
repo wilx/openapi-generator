@@ -1,0 +1,31 @@
+openapi: 3.0.1
+info: {title: Log integrations, version: "1"}
+paths: {}
+components:
+  schemas:
+    # MongoDB Atlas log integrations narrow the parent's writable discriminator.
+    LogIntegrationRequest:
+      type: object
+      required: [type]
+      discriminator:
+        propertyName: type
+        mapping:
+          AZURE_LOG_EXPORT: '#/components/schemas/AzureLogIntegrationRequest'
+          S3_LOG_EXPORT: '#/components/schemas/S3LogIntegrationRequest'
+      properties:
+        type: {type: string, enum: [AZURE_LOG_EXPORT, S3_LOG_EXPORT]}
+      oneOf:
+        - $ref: '#/components/schemas/AzureLogIntegrationRequest'
+        - $ref: '#/components/schemas/S3LogIntegrationRequest'
+    AzureLogIntegrationRequest:
+      allOf:
+        - $ref: '#/components/schemas/LogIntegrationRequest'
+        - type: object
+          properties:
+            type: {type: string, enum: [AZURE_LOG_EXPORT]}
+    S3LogIntegrationRequest:
+      allOf:
+        - $ref: '#/components/schemas/LogIntegrationRequest'
+        - type: object
+          properties:
+            type: {type: string, enum: [S3_LOG_EXPORT]}

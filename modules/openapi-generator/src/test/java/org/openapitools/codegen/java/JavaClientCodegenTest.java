@@ -5247,6 +5247,89 @@ public class JavaClientCodegenTest {
         });
     }
 
+    @DataProvider
+    public Iterator<Object[]> circularOneOfClients() {
+        List<Object[]> cases = new ArrayList<>();
+        nprDocumentClients().forEachRemaining(client -> {
+            cases.add(new Object[]{client, false});
+            cases.add(new Object[]{client, true});
+        });
+        return cases.iterator();
+    }
+
+    private static ClientOptInput circularOneOfInput(AllOfClient client, String fixture, String parent, boolean reversed) {
+        ClientOptInput input = compositionInput(client, fixture);
+        if (reversed) {
+            Collections.reverse(input.getOpenAPI().getComponents().getSchemas().get(parent).getOneOf());
+        }
+        return input;
+    }
+
+    @Test(dataProvider = "circularOneOfClients")
+    public void testCircularOneOfPropertyOwnership(AllOfClient client, boolean reversed) throws IOException {
+        ClientOptInput input = circularOneOfInput(client, "oneof-circular-inheritance", "ProviderSettings", reversed);
+        Map<String, File> files = client.generateModels(input);
+        Map<String, Schema> schemas = input.getOpenAPI().getComponents().getSchemas();
+        assertThat(schemas.get("ProviderSettings").getOneOf()).hasSize(2);
+        JavaParser parser = new JavaParser();
+        SoftAssertions softly = new SoftAssertions();
+        for (String name : List.of("ProviderSettings", "AwsSettings", "AzureSettings")) {
+            // Inspect ownership independently of javac, including clients with string-valued enum getters.
+            TypeDeclaration<?> model = parser.parse(files.get(name + ".java")).getResult().orElseThrow().getType(0);
+            String label = client + " reversed=" + reversed + " " + name;
+            boolean parent = name.equals("ProviderSettings");
+            boolean aws = name.equals("AwsSettings");
+            String local = aws ? "bucketName" : "accountName";
+            List<String> expected = parent ? List.of("provider") : List.of("provider", "region", local);
+            CodegenModel metadata = input.getConfig().fromModel(name, schemas.get(name));
+            softly.assertThat(metadata.allVars).as("%s effective properties", label)
+                    .extracting(p -> p.baseName).containsExactlyInAnyOrderElementsOf(expected);
+            softly.assertThat(model.getFieldByName("provider").isPresent()).as("%s declares provider", label).isEqualTo(parent);
+            for (String field : List.of("region", "bucketName", "accountName")) {
+                boolean owner = !parent && expected.contains(field);
+                softly.assertThat(model.getFieldByName(field).isPresent()).as("%s declares %s", label, field).isEqualTo(owner);
+                for (String prefix : List.of("get", "set")) {
+                    String method = prefix + Character.toUpperCase(field.charAt(0)) + field.substring(1);
+                    softly.assertThat(!model.getMethodsByName(method).isEmpty()).as("%s declares %s", label, method).isEqualTo(owner);
+                }
+            }
+            Optional<EnumDeclaration> region = model.getMembers().stream()
+                    .flatMap(member -> member.toEnumDeclaration().stream())
+                    .filter(type -> type.getNameAsString().equals("RegionEnum")).findFirst();
+            softly.assertThat(region.isPresent()).as("%s declares RegionEnum", label).isEqualTo(!parent);
+            if (!parent && region.isPresent()) {
+                softly.assertThat(region.get().getEntries()).as("%s.RegionEnum", label)
+                        .extracting(entry -> entry.getNameAsString()).containsExactlyInAnyOrderElementsOf(
+                                aws ? List.of("EAST", "WEST") : List.of("NORTH", "SOUTH"));
+            }
+        }
+        softly.assertAll();
+    }
+
+    @Test(dataProvider = "circularOneOfClients")
+    public void testCircularOneOfModelsCompile(AllOfClient client, boolean reversed) throws IOException {
+        ClientOptInput input = circularOneOfInput(client, "oneof-circular-inheritance", "ProviderSettings", reversed);
+        Map<String, File> files = client.generateModels(input);
+        compileAllOfModels(files, client, null);
+        JavaFileAssert.assertThat(files.get("AwsSettings.java")).extendsClass("ProviderSettings");
+        JavaFileAssert.assertThat(files.get("AzureSettings.java")).extendsClass("ProviderSettings");
+    }
+
+    @Test(dataProvider = "circularOneOfClients")
+    public void testCircularOneOfNarrowedDiscriminator(AllOfClient client, boolean reversed) throws Exception {
+        ClientOptInput input = circularOneOfInput(client, "oneof-circular-discriminator", "LogIntegrationRequest", reversed);
+        Map<String, File> files = client.generateModels(input);
+        assertThat(input.getOpenAPI().getComponents().getSchemas().get("LogIntegrationRequest").getOneOf()).hasSize(2);
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            assertOnlyRootDeclares(client, files, "type", "LogIntegrationRequest", "AzureLogIntegrationRequest", "S3LogIntegrationRequest");
+            Assertions.assertAll(client.toString(),
+                    () -> assertNarrowedDiscriminator(loader, client, "LogIntegrationRequest",
+                            "AzureLogIntegrationRequest", "AZURE_LOG_EXPORT", "S3_LOG_EXPORT"),
+                    () -> assertNarrowedDiscriminator(loader, client, "LogIntegrationRequest",
+                            "S3LogIntegrationRequest", "S3_LOG_EXPORT", "AZURE_LOG_EXPORT"));
+        }
+    }
+
     @Test(dataProvider = "nullableClients")
     public void testAnyOfChildPropertyOwnership_issue19009(AllOfClient client) throws IOException {
         ClientOptInput input = compositionInput(client, "issue_19009");
@@ -6154,8 +6237,8 @@ public class JavaClientCodegenTest {
         try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
             Assertions.assertAll(client.toString(),
                     () -> assertDiscriminatorSubsets(loader, client),
-                    () -> assertNarrowedDiscriminator(loader, client, "HtmlComment", "HTML_COMMENT", "TEXTFIELD"),
-                    () -> assertNarrowedDiscriminator(loader, client, "Textfield", "TEXTFIELD", "HTML_COMMENT"));
+                    () -> assertNarrowedDiscriminator(loader, client, "ItemDefinition", "HtmlComment", "HTML_COMMENT", "TEXTFIELD"),
+                    () -> assertNarrowedDiscriminator(loader, client, "ItemDefinition", "Textfield", "TEXTFIELD", "HTML_COMMENT"));
         }
     }
 
@@ -6185,9 +6268,9 @@ public class JavaClientCodegenTest {
         }
     }
 
-    private static void assertNarrowedDiscriminator(ClassLoader loader, AllOfClient client, String subtype,
+    private static void assertNarrowedDiscriminator(ClassLoader loader, AllOfClient client, String parentName, String subtype,
                                                     String discriminator, String siblingDiscriminator) throws Exception {
-        Class<?> parent = loader.loadClass("org.openapitools.client.model.ItemDefinition");
+        Class<?> parent = loader.loadClass("org.openapitools.client.model." + parentName);
         Class<?> child = loader.loadClass("org.openapitools.client.model." + subtype);
         Class<?> type = loader.loadClass(parent.getName() + "$TypeEnum");
         Method setter = parent.getMethod("setType", type);

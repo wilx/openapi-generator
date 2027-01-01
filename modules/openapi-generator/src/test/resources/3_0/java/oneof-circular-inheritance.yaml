@@ -1,0 +1,33 @@
+openapi: 3.0.1
+info: {title: Provider settings, version: "1"}
+paths: {}
+components:
+  schemas:
+    # Reduced from MongoDB Atlas. Only the alternatives declare region.
+    ProviderSettings:
+      type: object
+      required: [provider]
+      discriminator:
+        propertyName: provider
+        mapping:
+          AWS: '#/components/schemas/AwsSettings'
+          AZURE: '#/components/schemas/AzureSettings'
+      properties:
+        provider: {type: string}
+      oneOf:
+        - $ref: '#/components/schemas/AwsSettings'
+        - $ref: '#/components/schemas/AzureSettings'
+    AwsSettings:
+      allOf:
+        - $ref: '#/components/schemas/ProviderSettings'
+        - type: object
+          properties:
+            region: {type: string, enum: [EAST, WEST]}
+            bucketName: {type: string, nullable: true}
+    AzureSettings:
+      allOf:
+        - $ref: '#/components/schemas/ProviderSettings'
+        - type: object
+          properties:
+            region: {type: string, enum: [NORTH, SOUTH]}
+            accountName: {type: string}
