@@ -111,6 +111,14 @@ final class OneOfOverlapValidator {
         }
 
         void analyze() {
+            String proof = new OneOfProof(match).explain(members);
+            search();
+            if (conclusion.isEmpty() && !proof.isEmpty()) {
+                conclusion = "no value satisfies this oneOf (" + proof + ")";
+            }
+        }
+
+        private void search() {
             OneOfCandidates candidates = new OneOfCandidates(match);
             boolean closed = candidates.collect(siblings);
             boolean allFinite = true;
