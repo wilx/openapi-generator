@@ -274,10 +274,32 @@ leave exactly one matching alternative in an enclosing `oneOf`.
 * **Potential overlap** identifies specific shared evidence for which some
   constraints remain unresolved. Check the full alternatives with real payloads.
 * **No value satisfies this oneOf** means the checker could rule out every value,
-  for example when the surrounding type conflicts with all alternatives.
+  for example when the surrounding type conflicts with all alternatives. This
+  also happens when every alternative has an equivalent partner. In a union of
+  three alternatives, two equivalent branches alone leave the third free to
+  match exclusively.
+
+The checker can also prove that a stricter alternative always implies another
+one. For example, suppose two object alternatives differ only in an optional
+`units` field. One allows `RAW` and the other allows `HOURS`. If the enclosing
+schema allows only `seconds`, supplying a unit cannot satisfy the union.
+Omitting it makes both alternatives match whenever their other constraints pass.
+The checker compares finite field values and distinguishes omission from JSON
+`null`. It counts each alternative separately, including repeated references.
+
+Restrictions can apply at just one use of a shared component. Suppose `Mode`
+has the alternatives `[A, B]` and `[B, C]` above. One `allOf` member of `Order`
+declares `billing.mode` as a reference to `Mode`. A second member restricts that
+property to `B`. The warning identifies `#/components/schemas/Order`, the property
+path `/billing/mode` and `#/components/schemas/Mode/oneOf`. No supplied value can
+pass there. An optional property can still be omitted, and another use of `Mode`
+can still accept `A` or `C`. Multiple paths to the same restriction produce one
+warning for that caller, property and union.
 
 The check uses bounded searches, local schema references and a subset of
-validation keywords, formats and patterns. It can miss overlaps. Findings are
+validation keywords, formats and patterns. It can miss overlaps and impossible
+unions. It does not generally prove implication between different numeric
+intervals, property sets or required lists. Findings are
 local to the reported schema and do not establish whether an operation can
 reach it. A discriminator mapping does not change the match count.
 

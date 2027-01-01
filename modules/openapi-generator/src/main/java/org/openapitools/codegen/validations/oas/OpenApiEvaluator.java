@@ -97,7 +97,9 @@ public class OpenApiEvaluator implements Validator<OpenAPI> {
      * Check exclusivity before normalization, without enabling unrelated recommendations.
      *
      * @param specification the parsed OpenAPI document
-     * @return advisory findings, one per affected oneOf declaration
+     * @return advisory findings for oneOf declarations and for uses where
+     *         additional constraints rule out every exclusive match. A restricted
+     *         use is reported once per caller, property path and union.
      */
     public ValidationResult validateOneOfOverlaps(OpenAPI specification) {
         return specification != null && ruleConfiguration.isEnableOneOfOverlap()

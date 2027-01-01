@@ -49,10 +49,14 @@ final class OneOfLocations {
         if (children != null) {
             children.forEach((name, child) -> {
                 if (name != null && child != null) {
-                    consumer.accept(path + "/" + name.replace("~", "~0").replace("/", "~1"), child);
+                    consumer.accept(path + "/" + escape(name), child);
                 }
             });
         }
+    }
+
+    static String escape(String token) {
+        return token.replace("~", "~0").replace("/", "~1");
     }
 
     private static <T> void each(String path, List<T> children, BiConsumer<String, T> consumer) {

@@ -1,6 +1,7 @@
 package org.openapitools.codegen.validations.oas;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.MissingNode;
 import com.fasterxml.jackson.databind.node.TextNode;
 
 import java.math.BigDecimal;
@@ -56,6 +57,10 @@ final class OneOfMatch {
 
     OneOfMatch independent() {
         return new OneOfMatch(modern, resolve);
+    }
+
+    OneOfMatch excluding(Set<String> active) {
+        return new OneOfMatch(modern, ref -> active.contains(ref) ? MissingNode.getInstance() : resolve.apply(ref));
     }
 
     // JSON numbers have value equality across integer and decimal representations.

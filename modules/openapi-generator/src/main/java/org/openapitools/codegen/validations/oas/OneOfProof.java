@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 
 import static org.openapitools.codegen.validations.oas.OneOfMatch.Result;
 
@@ -43,7 +44,10 @@ final class OneOfProof {
         }
         String counts = members.size() + " alternatives in " + groups.size() + " groups";
         if (groups.size() == 1) {
-            return "all " + members.size() + " alternatives are equivalent";
+            return members.size() + " equivalent alternatives";
+        }
+        if (groups.size() < members.size() && groups.size() <= 5) {
+            counts += " of sizes " + groups.values().stream().map(List::size).collect(Collectors.toList());
         }
         JsonNode enclosing = constraints(siblings);
         if (enclosing == null) {
@@ -62,7 +66,7 @@ final class OneOfProof {
                 }
             }
         }
-        return counts + (reasons.isEmpty() ? " of equivalent alternatives" : ", " + String.join(", ", reasons));
+        return counts + (reasons.isEmpty() ? ", each containing equivalent alternatives" : ", " + String.join(", ", reasons));
     }
 
     private String covered(JsonNode source, int index, JsonNode enclosing, Map<JsonNode, List<Integer>> groups) {
@@ -128,7 +132,7 @@ final class OneOfProof {
                     || a.path("writeOnly").asBoolean() != b.path("writeOnly").asBoolean()) {
                 return false;
             }
-            String field = path + "/" + name;
+            String field = path + "/" + OneOfLocations.escape(name);
             List<JsonNode> restrictions = fieldConstraints(context, name);
             if (finiteImplication(a, b, restrictions)) {
                 if (fields.size() < 3) {
@@ -206,12 +210,12 @@ final class OneOfProof {
                     || schema.has("$dynamicRef") || schema.has("$vocabulary") || schema.has("if")) {
                 return null;
             }
+            JsonNode referenced = null;
             if (schema.has("$ref")) {
-                JsonNode referenced = constraints(match.reference(schema));
-                if (!match.modern || referenced == null || schema.size() == 1) {
+                referenced = constraints(match.reference(schema));
+                if (!match.modern || referenced == null) {
                     return referenced;
                 }
-                // In 3.1 the siblings apply too. Keep this reference in place.
             }
             // Swagger Parser can infer "string" for an untyped enum of
             // objects. Never use such a type to eliminate a literal.
@@ -260,7 +264,9 @@ final class OneOfProof {
                     result.set(name, value);
                 }
             }
-            return result;
+            // A 3.1 reference with only documentation siblings has exactly
+            // the referenced constraints. Keep assertions alongside other refs.
+            return referenced != null && result.size() == 1 ? referenced : result;
         } finally {
             active.remove(schema);
         }
