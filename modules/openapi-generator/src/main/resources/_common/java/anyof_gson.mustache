@@ -1,13 +1,13 @@
 
-    public static final class Adapter implements {{#wrapperUnion}}com.google.gson.JsonSerializer<{{classname}}>, {{/wrapperUnion}}com.google.gson.JsonDeserializer<{{classname}}> {
-        {{#wrapperUnion}}
+    public static final class Adapter implements {{#gsonSerializer}}com.google.gson.JsonSerializer<{{classname}}>, {{/gsonSerializer}}com.google.gson.JsonDeserializer<{{classname}}> {
+        {{#gsonSerializer}}
         @Override
         public com.google.gson.JsonElement serialize({{classname}} value, java.lang.reflect.Type type,
                 com.google.gson.JsonSerializationContext context) {
-            return context.serialize(value.getActualInstance());
+            return context.serialize(value{{#wrapperUnion}}.getActualInstance(){{/wrapperUnion}});
         }
 
-        {{/wrapperUnion}}
+        {{/gsonSerializer}}
         @Override
         public {{classname}} deserialize(com.google.gson.JsonElement node, java.lang.reflect.Type type,
                 com.google.gson.JsonDeserializationContext context) {

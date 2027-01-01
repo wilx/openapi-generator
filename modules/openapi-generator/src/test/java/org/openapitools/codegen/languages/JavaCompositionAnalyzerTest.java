@@ -86,6 +86,36 @@ public class JavaCompositionAnalyzerTest {
         }
     }
 
+    @Test(dataProvider = "versions")
+    public void circularOneOfIsIndependentOfAnyOfMode(String version, boolean reverse) throws IOException {
+        String spec = Files.readString(Paths.get(SPEC)).replace("3.0.3", version).replace("anyOf:", "oneOf:");
+        OpenAPI api = new OpenAPIParser().readContents(spec, null, null).getOpenAPI();
+        Schema<?> parent = ModelUtils.getSchema(api, "Test");
+        if (reverse) {
+            Collections.reverse(parent.getOneOf());
+        }
+        Set<String> names = JavaCompositionAnalyzer.namedUnions(api);
+        for (String mode : List.of("auto", "inheritance", "wrapper", "interface")) {
+            for (boolean interfaces : List.of(false, true)) {
+                JavaCompositionAnalyzer analyzer = new JavaCompositionAnalyzer(api, names, mode, Set.of(), interfaces);
+                assertThat(analyzer.representation(parent)).isEqualTo(interfaces
+                        ? JavaCompositionAnalyzer.Representation.INTERFACE : DISCRIMINATED_INHERITANCE);
+                Schema<?> view = analyzer.effectiveSchema(parent);
+                assertThat(ModelUtils.isComposedSchema(view)).isFalse();
+                assertThat(view.getProperties()).containsOnlyKeys("type");
+                assertThat(view.getDiscriminator()).isEqualTo(parent.getDiscriminator());
+                assertThat(view.getAdditionalProperties()).isEqualTo(false);
+                assertThat(parent.getOneOf()).hasSize(2);
+            }
+        }
+        for (String external : List.of("Test", "TestB")) {
+            assertThat(new JavaCompositionAnalyzer(api, names, "auto", Set.of(external)).effectiveSchema(parent))
+                    .isSameAs(parent);
+        }
+        parent.setProperties(null);
+        assertDefault(api, parent);
+    }
+
     private static Schema<?> ref(String name) {
         return new Schema<>().$ref("#/components/schemas/" + name);
     }
@@ -108,7 +138,7 @@ public class JavaCompositionAnalyzerTest {
         parent.setAnyOf(List.of(ref("OtherParent"), ref("Unrelated")));
         assertDefault(api, parent);
         parent.setAnyOf(null);
-        parent.setOneOf(List.of(ref("TestA"), ref("TestB")));
+        parent.setOneOf(List.of(ref("TestA"), ref("Unrelated")));
         assertDefault(api, parent);
         parent.setOneOf(null);
         parent.setAnyOf(List.of(ref("TestA"), ref("TestB")));

@@ -63,10 +63,13 @@ final class JavaModelInheritance {
     private JavaCompositionAnalyzer composition;
 
     private String mode;
+    private boolean oneOfInterfaces;
     private Set<String> external;
 
-    void captureOriginalSchemas(OpenAPI api, CodegenConfig config) {
+    void captureOriginalSchemas(OpenAPI api, DefaultCodegen config) {
         mode = JavaCompositionAnalyzer.option(config);
+        oneOfInterfaces = Boolean.parseBoolean(String.valueOf(config.additionalProperties().getOrDefault(
+                AbstractJavaCodegen.USE_ONE_OF_INTERFACES, config.getUseOneOfInterfaces())));
         external = new HashSet<>(config.schemaMapping().keySet());
         external.addAll(config.importMapping().keySet());
         originalProperties = JavaAllOfProperties.originalProperties(api);
@@ -80,19 +83,21 @@ final class JavaModelInheritance {
         }
         // Build the views on first use, after normalization and inline model resolution.
         if (composition == null) {
-            composition = new JavaCompositionAnalyzer(api, namedUnions, mode, external);
+            composition = new JavaCompositionAnalyzer(api, namedUnions, mode, external, oneOfInterfaces);
         }
         return composition.effectiveSchema(schema);
     }
 
     Schema<?> declaration(OpenAPI api, Schema<?> schema) {
         Schema<?> view = schemaForModel(api, schema);
-        return composition != null && composition.isUnion(schema) ? schema : view;
+        // A circular oneOf interface gets its own base and bindings. Passing the original
+        // oneOf to DefaultCodegen would also make the children implement it directly.
+        return composition != null && composition.isUnion(schema) && schema.getAnyOf() != null ? schema : view;
     }
 
     void prepareUnions(OpenAPI api, DefaultCodegen config, Map<String, ModelsMap> models) {
-        if (composition != null && !"auto".equals(mode)) {
-            JavaAnyOfModels.prepare(api, composition, config, models);
+        if (composition != null) {
+            JavaAnyOfModels.prepare(api, composition, config, models, !"auto".equals(mode));
         }
     }
 

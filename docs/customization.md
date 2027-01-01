@@ -429,6 +429,35 @@ With Helidon 3 SE and JSON-B, the explicit `wrapper`, `interface` and `inheritan
 settings to deserialize each `anyOf` alternative. Custom adapters, naming strategies and other settings
 from the caller's `JsonbConfig` do not apply to this step.
 
+## Circular `oneOf` inheritance in Java clients
+
+A parent such as `ProviderSettings` can declare its own discriminator property and list its children
+in `oneOf`. When every alternative is a named, generated schema that directly inherits from that
+parent through `allOf`, Java clients generate an abstract parent class. The parent must be an
+object without its own `allOf` or `anyOf`.
+
+The parent owns its declared properties. Each child owns its local properties and enums, even when
+siblings use the same property name. A child that narrows the parent's discriminator enum shares the
+enum and restricts writes to its allowed values.
+
+With `useOneOfInterfaces=true`, `ProviderSettings` is a public interface exposing the discriminator
+getter. An abstract `ProviderSettingsBase` implements it and owns the fields and writable accessors.
+The generator chooses a distinct name if necessary. Both modes allow
+`ProviderSettings settings = new AwsSettings();`. Callers previously using a wrapper for this pattern
+should pass the child directly and use `instanceof` in place of `getActualInstance()`.
+
+RestClient, WebClient and MicroProfile with Jackson also support `useSealedOneOfInterfaces=true`
+with Java 17 or later. The interface permits the shared base, which in turn permits its direct
+children. Both Android libraries support `useOneOfInterfaces` for this circular pattern only.
+The `anyOfRepresentation` option has no effect on `oneOf`.
+
+When reading the parent or interface, supply a discriminator that identifies exactly one alternative.
+Bindings reject missing, unknown or ambiguous tags even if the schema omits the discriminator from
+`required`. A mapped child can have several aliases. An unmapped child uses its `x-discriminator-value`
+or its schema name. Selecting the child does not validate the payload against every schema.
+Helidon 3 SE and MicroProfile with `javax.json.bind` use the default JSON-B settings when reading
+the selected child. Custom settings on the caller's `JsonbConfig` do not apply to that step.
+
 ## Scalar `oneOf` models in Java RestClient
 
 The Java `restclient` library automatically generates an `AbstractOpenApiSchema` wrapper for a

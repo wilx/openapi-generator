@@ -70,6 +70,7 @@ public class JSON {
         GsonFireBuilder fireBuilder = new GsonFireBuilder()
         {{#models}}
         {{#model}}
+        {{^vendorExtensions.x-java-circular-oneof}}
         {{^gsonDiscriminator}}
         {{#discriminator}}
                 .registerTypeSelector({{modelPackage}}.{{classname}}.class, new TypeSelector<{{modelPackage}}.{{classname}}>() {
@@ -86,6 +87,7 @@ public class JSON {
           })
         {{/discriminator}}
         {{/gsonDiscriminator}}
+        {{/vendorExtensions.x-java-circular-oneof}}
         {{/model}}
         {{/models}}
         ;

@@ -4971,11 +4971,11 @@ public class JavaClientCodegenTest {
                     Assert.expectThrows(InvocationTargetException.class,
                             () -> union.getMethod("setActualInstance", Object.class).invoke(value, "invalid"));
                     assertThat(union.getMethod("getActualInstance").invoke(value)).isSameAs(child);
-                    String wire = writeAnyOf(client, loader, union, value);
+                    String wire = writeUnion(client, loader, union, value);
                     assertThat(wire).containsOnlyOnce("\"type\"").containsOnlyOnce("\"key" + tag + "\"");
                     assertThat(new ObjectMapper().readTree(wire)).isEqualTo(new ObjectMapper().createObjectNode()
                             .put("type", tag).put("key" + tag, expected));
-                    Object restored = readAnyOf(client, loader, union, wire);
+                    Object restored = readUnion(client, loader, union, wire);
                     Object actual = union.getMethod("getTest" + tag).invoke(restored);
                     assertThat(actual).isExactlyInstanceOf(leaf);
                     assertThat(leaf.getMethod("getKey" + tag).invoke(actual).toString()).isEqualTo(expected);
@@ -4984,14 +4984,14 @@ public class JavaClientCodegenTest {
         }
     }
 
-    private static String writeAnyOf(AllOfClient client, ClassLoader loader, Class<?> type, Object value) throws Exception {
+    private static String writeUnion(AllOfClient client, ClassLoader loader, Class<?> type, Object value) throws Exception {
         if (OKHTTP.equals(client.library) && client.serializer == Serializer.JSONB) {
             return ((Jsonb) loader.loadClass("org.openapitools.client.JSON").getMethod("getJsonb").invoke(null)).toJson(value, type);
         }
         return client.write(value);
     }
 
-    private static Object readAnyOf(AllOfClient client, ClassLoader loader, Class<?> type, String wire) throws Exception {
+    private static Object readUnion(AllOfClient client, ClassLoader loader, Class<?> type, String wire) throws Exception {
         if (OKHTTP.equals(client.library) && client.serializer == Serializer.JSONB) {
             return ((Jsonb) loader.loadClass("org.openapitools.client.JSON").getMethod("getJsonb").invoke(null)).fromJson(wire, type);
         }
@@ -5057,9 +5057,9 @@ public class JavaClientCodegenTest {
             }
             Object value = leaf.getConstructor().newInstance();
             leaf.getMethod("setKeyB", String.class).invoke(value, "hello");
-            String wire = writeAnyOf(client, loader, union, value);
+            String wire = writeUnion(client, loader, union, value);
             assertThat(wire).containsOnlyOnce("\"type\"").containsOnlyOnce("\"keyB\"");
-            Object copy = readAnyOf(client, loader, union, wire);
+            Object copy = readUnion(client, loader, union, wire);
             assertThat(copy).isExactlyInstanceOf(leaf);
             assertThat(union.getMethod("getType").invoke(copy).toString()).isEqualTo("B");
             assertThat(leaf.getMethod("getKeyB").invoke(copy)).isEqualTo("hello");
@@ -5121,16 +5121,16 @@ public class JavaClientCodegenTest {
             Class<?> result = loader.loadClass(prefix + "Result");
             Class<?> auditable = loader.loadClass(prefix + "Auditable");
             String wire = "{\"result\":{\"username\":\"alice\"}}";
-            Object container = readAnyOf(client, loader, envelope, wire);
+            Object container = readUnion(client, loader, envelope, wire);
             assertThat(envelope.getMethod("getResult").invoke(container)).isExactlyInstanceOf(user);
-            assertThat(new ObjectMapper().readTree(writeAnyOf(client, loader, envelope, container)))
+            assertThat(new ObjectMapper().readTree(writeUnion(client, loader, envelope, container)))
                     .isEqualTo(new ObjectMapper().readTree(wire));
-            assertThat(readAnyOf(client, loader, result, "{\"headline\":\"news\"}"))
+            assertThat(readUnion(client, loader, result, "{\"headline\":\"news\"}"))
                     .isExactlyInstanceOf(loader.loadClass(prefix + "Article"));
-            assertThat(readAnyOf(client, loader, auditable, "{\"username\":\"alice\"}")).isExactlyInstanceOf(user);
-            assertThat(readAnyOf(client, loader, auditable, "{\"projectId\":123}"))
+            assertThat(readUnion(client, loader, auditable, "{\"username\":\"alice\"}")).isExactlyInstanceOf(user);
+            assertThat(readUnion(client, loader, auditable, "{\"projectId\":123}"))
                     .isExactlyInstanceOf(loader.loadClass(prefix + "Project"));
-            assertThatThrownBy(() -> readAnyOf(client, loader, result, "{}")).isInstanceOf(Exception.class);
+            assertThatThrownBy(() -> readUnion(client, loader, result, "{}")).isInstanceOf(Exception.class);
         }
     }
 
@@ -5151,11 +5151,11 @@ public class JavaClientCodegenTest {
             assertThat(wrapper.isAssignableFrom(result)).isTrue();
             assertThat(wrapper.isAssignableFrom(identifier)).isTrue();
             Method actual = wrapper.getMethod("getActualInstance");
-            Object article = readAnyOf(client, loader, result, "{\"headline\":\"news\"}");
+            Object article = readUnion(client, loader, result, "{\"headline\":\"news\"}");
             assertThat(actual.invoke(article)).isExactlyInstanceOf(loader.loadClass(prefix + "Article"));
             for (String wire : List.of("123", "\"id\"")) {
-                Object value = readAnyOf(client, loader, identifier, wire);
-                assertThat(writeAnyOf(client, loader, identifier, value)).isEqualTo(wire);
+                Object value = readUnion(client, loader, identifier, wire);
+                assertThat(writeUnion(client, loader, identifier, value)).isEqualTo(wire);
             }
         }
     }
@@ -5177,13 +5177,13 @@ public class JavaClientCodegenTest {
             assertThat(wrapper.isAssignableFrom(items)).isTrue();
             assertThat(wrapper.isAssignableFrom(labels)).isTrue();
             String wire = "[{\"username\":\"alice\"}]";
-            Object list = readAnyOf(client, loader, items, wire);
+            Object list = readUnion(client, loader, items, wire);
             assertThat(((List<?>) actual.invoke(list)).get(0)).isExactlyInstanceOf(loader.loadClass(prefix + "User"));
-            assertThat(writeAnyOf(client, loader, items, list)).isEqualTo(wire);
+            assertThat(writeUnion(client, loader, items, list)).isEqualTo(wire);
             String mapping = "{\"key\":\"hello\"}";
-            Object map = readAnyOf(client, loader, labels, mapping);
+            Object map = readUnion(client, loader, labels, mapping);
             assertThat(actual.invoke(map)).isEqualTo(Map.of("key", "hello"));
-            assertThat(writeAnyOf(client, loader, labels, map)).isEqualTo(mapping);
+            assertThat(writeUnion(client, loader, labels, map)).isEqualTo(mapping);
         }
     }
 
@@ -5327,6 +5327,153 @@ public class JavaClientCodegenTest {
                             "AzureLogIntegrationRequest", "AZURE_LOG_EXPORT", "S3_LOG_EXPORT"),
                     () -> assertNarrowedDiscriminator(loader, client, "LogIntegrationRequest",
                             "S3LogIntegrationRequest", "S3_LOG_EXPORT", "AZURE_LOG_EXPORT"));
+        }
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
+    public void testCircularOneOfModelTests(AllOfClient client) throws IOException {
+        for (boolean useInterface : List.of(false, true)) {
+            Map<String, File> files = client.generate("oneof-circular-inheritance", config -> {
+                config.addGlobalProperty(MODEL_TESTS, "true");
+                config.addAdditionalProperty(USE_ONE_OF_INTERFACES, useInterface);
+            });
+            // Some libraries do not generate model test stubs.
+            if (files.containsKey("AwsSettingsTest.java")) {
+                String owner = useInterface ? "ProviderSettingsBase" : "ProviderSettings";
+                assertThat(readGenerated(files, owner + "Test.java")).doesNotContain("new " + owner + "(");
+            }
+        }
+    }
+
+    @Test
+    public void testCircularOneOfMicroProfileJavaxJsonb() throws IOException {
+        // The runtime matrix uses Jakarta JSON-B. Yasson 1 requires a provider-created
+        // parser when reading a buffered value through the older javax API.
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, MICROPROFILE, Serializer.JSONB);
+        for (boolean useInterface : List.of(false, true)) {
+            Map<String, File> files = client.generate("oneof-circular-discriminator", config -> {
+                config.addAdditionalProperty(MICROPROFILE_REST_CLIENT_VERSION, "2.0");
+                config.addAdditionalProperty(SERIALIZATION_LIBRARY, "jsonb");
+                config.addAdditionalProperty(USE_ONE_OF_INTERFACES, useInterface);
+            });
+            assertThat(readGenerated(files, "LogIntegrationRequest.java"))
+                    .contains("javax.json.bind.JsonbBuilder.create()", "jsonb.fromJson(json,")
+                    .doesNotContain("context.deserialize(");
+        }
+    }
+
+    @Test
+    public void testCircularOneOfSealedInterfaces() throws Exception {
+        if (Runtime.version().feature() < 17) {
+            throw new org.testng.SkipException("Sealed interfaces require Java 17");
+        }
+        for (String library : List.of(RESTCLIENT, WEBCLIENT, MICROPROFILE)) {
+            AllOfClient client = new AllOfClient(JAVA_GENERATOR, library, Serializer.JACKSON);
+            ClientOptInput input = compositionInput(client, "oneof-circular-inheritance");
+            input.getConfig().additionalProperties().put(USE_ONE_OF_INTERFACES, true);
+            input.getConfig().additionalProperties().put(USE_SEALED_ONE_OF_INTERFACES, true);
+            input.getConfig().additionalProperties().put("anyOfRepresentation", "wrapper");
+            Map<String, Schema> schemas = input.getOpenAPI().getComponents().getSchemas();
+            schemas.put("ProviderSettingsBase", new ObjectSchema().addProperty("label", new StringSchema()));
+            schemas.get("ProviderSettings").getDiscriminator().setMapping(null);
+            Map<String, File> files = client.generateModels(input);
+            try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+                String pkg = "org.openapitools.client.model.";
+                Class<?> parent = loader.loadClass(pkg + "ProviderSettings");
+                Class<?> child = loader.loadClass(pkg + "AwsSettings");
+                assertThat(child.getSuperclass().getSimpleName()).isEqualTo("ProviderSettingsBase2");
+                assertThat(readUnion(client, loader, parent, "{\"provider\":\"AwsSettings\"}")).isExactlyInstanceOf(child);
+                assertThat(Files.readString(files.get("ProviderSettings.java").toPath()))
+                        .contains("sealed interface ProviderSettings permits ProviderSettingsBase2");
+            }
+        }
+    }
+
+    @Test(dataProvider = "circularOneOfClients")
+    public void testCircularOneOfJson(AllOfClient client, boolean useInterface) throws Exception {
+        ClientOptInput input = compositionInput(client, "oneof-circular-inheritance");
+        input.getConfig().additionalProperties().put(USE_ONE_OF_INTERFACES, useInterface);
+        Map<String, Schema> schemas = input.getOpenAPI().getComponents().getSchemas();
+        schemas.putAll(TestUtils.parseSpec("src/test/resources/3_0/java/oneof-circular-discriminator.yaml")
+                .getComponents().getSchemas());
+        Schema<?> settings = schemas.get("ProviderSettings");
+        // Atlas omits some discriminator properties from required. Dispatch still needs a tag.
+        settings.setRequired(null);
+        settings.getDiscriminator().mapping("THIRD", "#/components/schemas/ThirdSettings");
+        settings.getDiscriminator().mapping("ALIAS", "#/components/schemas/ThirdSettings");
+        // Two additional alternatives claim the same implicit tag. Neither can be selected by it.
+        for (String name : List.of("FirstSettings", "SecondSettings", "ThirdSettings")) {
+            Schema<?> extra = new ComposedSchema().addAllOfItem(new Schema<>().$ref("#/components/schemas/ProviderSettings"))
+                    .addAllOfItem(new ObjectSchema().addProperty("label", new StringSchema()));
+            if (!"ThirdSettings".equals(name)) {
+                extra.addExtension("x-discriminator-value", "CONFLICT");
+            }
+            settings.addOneOfItem(new Schema<>().$ref("#/components/schemas/" + name));
+            schemas.put(name, extra);
+        }
+        schemas.put("Envelope", new ObjectSchema().addProperty("settings", new Schema<>().$ref("#/components/schemas/ProviderSettings")));
+        Map<String, File> files = client.generateModels(input);
+        String pkg = "org.openapitools.client.model.";
+        ObjectMapper mapper = new ObjectMapper();
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            Class<?> parent = loader.loadClass(pkg + "ProviderSettings");
+            Class<?> log = loader.loadClass(pkg + "LogIntegrationRequest");
+            Class<?> envelope = loader.loadClass(pkg + "Envelope");
+            assertThat(parent.isInterface()).isEqualTo(useInterface);
+            assertThat(log.isInterface()).isEqualTo(useInterface);
+            if (useInterface) {
+                assertOnlyRootDeclares(client, files, "provider", "ProviderSettingsBase", "ProviderSettings", "AwsSettings", "AzureSettings");
+                assertOnlyRootDeclares(client, files, "type", "LogIntegrationRequestBase", "LogIntegrationRequest",
+                        "AzureLogIntegrationRequest", "S3LogIntegrationRequest");
+                assertThat(log.getMethods()).extracting(Method::getName).doesNotContain("setType");
+                assertNarrowedDiscriminator(loader, client, "LogIntegrationRequestBase",
+                        "AzureLogIntegrationRequest", "AZURE_LOG_EXPORT", "S3_LOG_EXPORT");
+            }
+            for (boolean aws : List.of(true, false)) {
+                Class<?> child = loader.loadClass(pkg + (aws ? "AwsSettings" : "AzureSettings"));
+                assertThat(child.getSuperclass().getSimpleName()).isEqualTo(useInterface ? "ProviderSettingsBase" : "ProviderSettings");
+                String tag = aws ? "AWS" : "AZURE";
+                String wire = aws ? "{\"provider\":\"AWS\",\"region\":\"EAST\",\"bucketName\":\"logs\"}"
+                        : "{\"provider\":\"AZURE\",\"region\":\"SOUTH\",\"accountName\":\"my-account\"}";
+                Object value = readUnion(client, loader, parent, wire);
+                assertThat(value).isExactlyInstanceOf(child);
+                assertThat(parent.getMethod("getProvider").invoke(value)).hasToString(tag);
+                String encoded = writeUnion(client, loader, parent, value);
+                if (client.serializer == Serializer.GSON) {
+                    Gson gson = client.hasGeneratedGsonMethods()
+                            ? (Gson) loader.loadClass("org.openapitools.client.JSON").getMethod("getGson").invoke(null)
+                            : new Gson();
+                    assertThat(mapper.readTree(gson.toJson(value, parent))).isEqualTo(mapper.readTree(wire));
+                }
+                assertThat(encoded).containsOnlyOnce("\"provider\"").containsOnlyOnce("\"region\"");
+                assertThat(mapper.readTree(encoded)).isEqualTo(mapper.readTree(wire));
+                assertThat(readUnion(client, loader, child, encoded)).isExactlyInstanceOf(child);
+                String nested = "{\"settings\":" + wire + "}";
+                Object container = readUnion(client, loader, envelope, nested);
+                assertThat(envelope.getMethod("getSettings").invoke(container)).isExactlyInstanceOf(child);
+                assertThat(mapper.readTree(writeUnion(client, loader, envelope, container)))
+                        .isEqualTo(mapper.readTree(nested));
+
+                Class<?> request = loader.loadClass(pkg + (aws ? "S3LogIntegrationRequest" : "AzureLogIntegrationRequest"));
+                String discriminator = aws ? "S3_LOG_EXPORT" : "AZURE_LOG_EXPORT";
+                String json = writeUnion(client, loader, log, request.getConstructor().newInstance());
+                assertThat(json).containsOnlyOnce("\"type\"");
+                Object restored = readUnion(client, loader, log, json);
+                assertThat(restored).isExactlyInstanceOf(request);
+                assertThat(log.getMethod("getType").invoke(restored)).hasToString(discriminator);
+                assertThat(readUnion(client, loader, request, json)).isExactlyInstanceOf(request);
+            }
+            for (String invalid : List.of("{}", "{\"type\":\"UNKNOWN\"}", "{\"type\":null}")) {
+                assertThatThrownBy(() -> readUnion(client, loader, log, invalid), "%s %s", client, invalid)
+                        .isInstanceOf(Exception.class);
+            }
+            assertThat(readUnion(client, loader, parent, "{\"provider\":\"ALIAS\"}"))
+                    .isExactlyInstanceOf(loader.loadClass(pkg + "ThirdSettings"));
+            for (String invalid : List.of("{}", "{\"provider\":\"UNKNOWN\"}", "{\"provider\":null}",
+                    "{\"provider\":\"CONFLICT\"}", "{\"provider\":\"ProviderSettings\"}")) {
+                assertThatThrownBy(() -> readUnion(client, loader, parent, invalid), "%s %s", client, invalid)
+                        .isInstanceOf(Exception.class);
+            }
         }
     }
 

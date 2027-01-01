@@ -5,6 +5,9 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 spec=modules/openapi-generator/src/test/resources/3_0/java/issue_19009.yaml
 sed -e '/additionalProperties: false/d' -e '/^    Test:$/a\      required: [type]' "$spec" > "$work/open.yaml"
+# Reuse the probes with a circular oneOf whose children narrow the discriminator.
+sed -e 's/anyOf:/oneOf:/' -e '/^        keyA:/i\        type: {type: string, enum: [A]}' \
+    -e '/^        keyB:/i\        type: {type: string, enum: [B]}' "$work/open.yaml" > "$work/circular.yaml"
 failed=0
 
 check() {
@@ -36,16 +39,24 @@ for version in false true; do
     check java "$options,useRecords=true" ScalarOneOfProbe wrapper "$scalars" false
 done
 
-for mode in wrapper interface inheritance; do
-    check java-helidon-client library=se,helidonVersion=3.2.7,serializationLibrary=jsonb HelidonJsonbProbe "$mode"
+for mode in wrapper interface inheritance oneof-class oneof-interface; do
+    input=$work/open.yaml
+    extra=""
+    if [[ $mode == oneof-* ]]; then
+        input=$work/circular.yaml
+        extra=",useOneOfInterfaces=false"
+        if [[ $mode == oneof-interface ]]; then extra=",useOneOfInterfaces=true"; fi
+        mode=auto
+    fi
+    check java-helidon-client "library=se,helidonVersion=3.2.7,serializationLibrary=jsonb$extra" HelidonJsonbProbe "$mode" "$input"
     for library in native apache-httpclient jersey3 okhttp microprofile rest-assured webclient restclient resttemplate; do
         options="library=$library,serializationLibrary=jackson,useJackson3=true"
         case "$library" in
             microprofile) options+=",microprofileRestClientVersion=3.0" ;;
             webclient|restclient|resttemplate) options+=",useSpringBoot4=true" ;;
         esac
-        check java "$options" Jackson3Probe "$mode"
+        check java "$options$extra" Jackson3Probe "$mode" "$input"
     done
-    check java-micronaut-client serializationLibrary=micronaut_serde_jackson,build=maven,configureAuth=false SerdeProbe "$mode"
+    check java-micronaut-client "serializationLibrary=micronaut_serde_jackson,build=maven,configureAuth=false$extra" SerdeProbe "$mode" "$input"
 done
 exit "$failed"

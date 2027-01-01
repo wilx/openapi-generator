@@ -1,10 +1,5 @@
 {{#jacksonUnion}}
-@com.fasterxml.jackson.annotation.JsonTypeInfo(use = com.fasterxml.jackson.annotation.JsonTypeInfo.Id.NAME,
-        include = com.fasterxml.jackson.annotation.JsonTypeInfo.As.EXISTING_PROPERTY, property = "{{{discriminatorKey}}}", visible = true)
-@com.fasterxml.jackson.annotation.JsonSubTypes({
-    {{#bindings}}{{#mappedTag}}@com.fasterxml.jackson.annotation.JsonSubTypes.Type(value = {{{raw}}}.class, name = "{{{mappedTag}}}"),
-    {{/mappedTag}}{{/bindings}}
-})
+{{>java/anyof_jackson_dispatch}}
 {{/jacksonUnion}}
 {{#gsonUnion}}
 @com.google.gson.annotations.JsonAdapter({{classname}}.Adapter.class)

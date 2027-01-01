@@ -30,22 +30,28 @@
         @Override
         public {{classname}} deserialize({{rootJavaEEPackage}}.json.stream.JsonParser parser,
                 {{rootJavaEEPackage}}.json.bind.serializer.DeserializationContext context, java.lang.reflect.Type type) {
+            {{#jsonbBase.vendorExtensions.x-jsonb-polymorphic}}
+            // Let the base consume the current parser event. Replaying a fresh parser into
+            // another custom JSON-B deserializer leaves it before the first event.
+            return new {{jsonbBase.classname}}.{{jsonbBase.vendorExtensions.x-jsonb-deserializer-name}}().deserialize(parser, context, type);
+            {{/jsonbBase.vendorExtensions.x-jsonb-polymorphic}}
+            {{^jsonbBase.vendorExtensions.x-jsonb-polymorphic}}
             {{rootJavaEEPackage}}.json.JsonValue node = parser.getValue();
-            {{#helidon3SeJsonb}}
-            // Yasson 2 requires its own parser when replaying a buffered value.
+            {{#replayWithJsonb}}
+            // Yasson 1 and 2 require their own parser when replaying a buffered value.
             // The caller's JSON-B configuration is unavailable here, so use the defaults.
-            try (jakarta.json.bind.Jsonb jsonb = jakarta.json.bind.JsonbBuilder.create()) {
+            try ({{rootJavaEEPackage}}.json.bind.Jsonb jsonb = {{rootJavaEEPackage}}.json.bind.JsonbBuilder.create()) {
                 return readAlternative(node, jsonb);
             } catch (RuntimeException e) {
                 throw e;
             } catch (Exception e) {
-                throw new jakarta.json.bind.JsonbException("Failed to close JSON-B for {{classname}}", e);
+                throw new {{rootJavaEEPackage}}.json.bind.JsonbException("Failed to close JSON-B for {{classname}}", e);
             }
         }
 
-        private {{classname}} readAlternative(jakarta.json.JsonValue node, jakarta.json.bind.Jsonb jsonb) {
+        private {{classname}} readAlternative({{rootJavaEEPackage}}.json.JsonValue node, {{rootJavaEEPackage}}.json.bind.Jsonb jsonb) {
             String json = node.toString();
-            {{/helidon3SeJsonb}}
+            {{/replayWithJsonb}}
             {{rootJavaEEPackage}}.json.JsonValue.ValueType shape = node.getValueType();
             {{rootJavaEEPackage}}.json.JsonObject object = node instanceof {{rootJavaEEPackage}}.json.JsonObject
                     ? ({{rootJavaEEPackage}}.json.JsonObject) node : null;
@@ -59,11 +65,11 @@
             {{/nullableUnion}}
             {{#bindings}}
             if ({{#mappedTag}}"{{{mappedTag}}}".equals(tag) && {{/mappedTag}}{{#object}}object != null{{/object}}{{#array}}shape == {{rootJavaEEPackage}}.json.JsonValue.ValueType.ARRAY{{/array}}{{#string}}shape == {{rootJavaEEPackage}}.json.JsonValue.ValueType.STRING{{/string}}{{#number}}shape == {{rootJavaEEPackage}}.json.JsonValue.ValueType.NUMBER{{/number}}{{#bool}}(node == {{rootJavaEEPackage}}.json.JsonValue.TRUE || node == {{rootJavaEEPackage}}.json.JsonValue.FALSE){{/bool}}{{#any}}true{{/any}}{{#requiredKeys}} && object.containsKey("{{{.}}}"){{/requiredKeys}}) {
-                {{#helidon3SeJsonb}}
+                {{#replayWithJsonb}}
                 try {
                     {{{type}}} item = jsonb.fromJson(json, new TypeRef<{{{type}}}>() {}.type());
-                {{/helidon3SeJsonb}}
-                {{^helidon3SeJsonb}}
+                {{/replayWithJsonb}}
+                {{^replayWithJsonb}}
                 try ({{rootJavaEEPackage}}.json.stream.JsonParser input = {{rootJavaEEPackage}}.json.Json.createParser(new java.io.StringReader(node.toString()))) {
                     {{#okHttpJsonb}}
                     {{{type}}} item = {{invokerPackage}}.JSON.getJsonb().fromJson(node.toString(), {{{raw}}}.class);
@@ -75,7 +81,7 @@
                     }
                     {{{type}}} item = context.deserialize(new TypeRef<{{{type}}}>() {}.type(), input);
                     {{/okHttpJsonb}}
-                {{/helidon3SeJsonb}}
+                {{/replayWithJsonb}}
                     {{#wrapperUnion}}
                     {{classname}} result = new {{classname}}();
                     result.setActualInstance(item);
@@ -83,10 +89,16 @@
                     {{/wrapperUnion}}
                     {{^wrapperUnion}}return item;{{/wrapperUnion}}
                 } catch (RuntimeException mismatch) {
+                    {{#circularOneOf}}
+                    throw mismatch;
+                    {{/circularOneOf}}
+                    {{^circularOneOf}}
                     // Try the next candidate in schema order.
+                    {{/circularOneOf}}
                 }
             }
             {{/bindings}}
             throw new {{rootJavaEEPackage}}.json.bind.JsonbException("No matching alternative for {{classname}}");
+            {{/jsonbBase.vendorExtensions.x-jsonb-polymorphic}}
         }
     }

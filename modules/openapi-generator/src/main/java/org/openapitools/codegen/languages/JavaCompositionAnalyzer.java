@@ -75,15 +75,23 @@ final class JavaCompositionAnalyzer {
     static Set<String> namedUnions(OpenAPI api) {
         Set<String> names = new HashSet<>();
         ModelUtils.getSchemas(api).forEach((name, schema) -> {
-            if (ModelUtils.hasAnyOf(schema) && schema.getDiscriminator() != null && namedAlternatives(schema)) {
+            if (hasSingleUnion(schema) && schema.getDiscriminator() != null && namedAlternatives(schema)) {
                 names.add(name);
             }
         });
         return Set.copyOf(names);
     }
 
+    private static boolean hasSingleUnion(Schema<?> schema) {
+        return ModelUtils.hasAnyOf(schema) != ModelUtils.hasOneOf(schema);
+    }
+
     private static boolean namedAlternatives(Schema<?> schema) {
-        return schema.getAnyOf().stream().allMatch(JavaCompositionAnalyzer::isComponentRef);
+        return alternatives(schema).stream().allMatch(JavaCompositionAnalyzer::isComponentRef);
+    }
+
+    static List<Schema> alternatives(Schema<?> schema) {
+        return ModelUtils.hasOneOf(schema) ? schema.getOneOf() : schema.getAnyOf();
     }
 
     private static boolean isComponentRef(Schema<?> branch) {
@@ -96,20 +104,30 @@ final class JavaCompositionAnalyzer {
     }
 
     JavaCompositionAnalyzer(OpenAPI api, Set<String> namedUnions, String mode, Set<String> external) {
+        this(api, namedUnions, mode, external, false);
+    }
+
+    JavaCompositionAnalyzer(OpenAPI api, Set<String> namedUnions, String mode, Set<String> external, boolean oneOfInterfaces) {
         Map<String, Schema> schemas = ModelUtils.getSchemas(api);
         // Distinct components can be structurally equal. Only the referenced parent owns the fields.
         Map<Schema<?>, Schema<?>> projections = new IdentityHashMap<>();
         for (String name : mode.equals("auto") ? namedUnions : schemas.keySet()) {
             Schema<?> parent = schemas.get(name);
-            if (!ModelUtils.hasAnyOf(parent) || ModelUtils.hasOneOf(parent) || (!"auto".equals(mode) && external.contains(name))) {
+            boolean oneOf = ModelUtils.hasOneOf(parent);
+            if (!hasSingleUnion(parent) || ((oneOf || !"auto".equals(mode)) && external.contains(name))) {
                 continue;
             }
-            boolean hierarchy = namedUnions.contains(name) && isDiscriminatedParent(name, parent, schemas);
+            boolean hierarchy = namedUnions.contains(name) && isDiscriminatedParent(name, parent, schemas, external);
+            if (oneOf && !hierarchy) {
+                continue;
+            }
             if (hierarchy) {
                 projections.put(parent, objectView(parent, SpecVersion.V31.equals(api.getSpecVersion())));
             }
             Representation choice = Representation.DEFAULT;
-            if (mode.equals("auto")) {
+            if (oneOf) {
+                choice = oneOfInterfaces ? Representation.INTERFACE : Representation.DISCRIMINATED_INHERITANCE;
+            } else if (mode.equals("auto")) {
                 if (hierarchy) {
                     choice = Representation.DISCRIMINATED_INHERITANCE;
                 }
@@ -250,8 +268,9 @@ final class JavaCompositionAnalyzer {
         }
     }
 
-    private static boolean isDiscriminatedParent(String name, Schema<?> parent, Map<String, Schema> schemas) {
-        if (!ModelUtils.hasAnyOf(parent) || ModelUtils.hasAllOf(parent) || ModelUtils.hasOneOf(parent)
+    private static boolean isDiscriminatedParent(String name, Schema<?> parent, Map<String, Schema> schemas,
+                                                  Set<String> external) {
+        if (ModelUtils.hasAllOf(parent)
                 || parent.getDiscriminator() == null || !ModelUtils.hasProperties(parent)) {
             return false;
         }
@@ -263,11 +282,15 @@ final class JavaCompositionAnalyzer {
         if (type != null && !"object".equals(type)) {
             return false;
         }
-        for (Schema<?> branch : parent.getAnyOf()) {
+        for (Schema<?> branch : alternatives(parent)) {
             if (!isComponentRef(branch)) {
                 return false;
             }
-            Schema<?> child = schemas.get(ModelUtils.getSimpleRef(branch.get$ref()));
+            String target = ModelUtils.getSimpleRef(branch.get$ref());
+            if (ModelUtils.hasOneOf(parent) && external.contains(target)) {
+                return false;
+            }
+            Schema<?> child = schemas.get(target);
             // Follow only the direct allOf edge. Reuse the same superclass selection as fromModel.
             if (child == null || !ModelUtils.hasAllOf(child) || !name.equals(ModelUtils.getParentName(child, schemas))) {
                 return false;
@@ -279,6 +302,7 @@ final class JavaCompositionAnalyzer {
     private static Schema<?> objectView(Schema<?> parent, boolean openapi31) {
         Schema<?> view = ModelUtils.cloneSchema(parent, openapi31);
         view.setAnyOf(null);
+        view.setOneOf(null);
         // In OAS 3.0 even an empty ComposedSchema triggers composition processing. Read
         // the remaining schema as an ordinary object so its own properties stay intact.
         return view instanceof ComposedSchema ? ModelUtils.cloneSchema(view, openapi31) : view;
@@ -293,7 +317,9 @@ final class JavaCompositionAnalyzer {
     }
 
     void mark(CodegenModel model, Schema<?> schema) {
-        if (isUnion(schema)) {
+        if (ModelUtils.hasOneOf(schema) && views.containsKey(schema)) {
+            model.vendorExtensions.put(ONE_OF_REPRESENTATION, isUnion(schema) ? "interface" : "inheritance");
+        } else if (isUnion(schema)) {
             model.vendorExtensions.put(REPRESENTATION, representation(schema).name().toLowerCase(Locale.ROOT));
         }
     }

@@ -1686,7 +1686,8 @@ public class JavaClientCodegen extends AbstractJavaCodegen
                 break;
             }
         }
-        if (!model.vendorExtensions.containsKey("x-java-narrowed-discriminator")) {
+        if (!model.vendorExtensions.containsKey("x-java-narrowed-discriminator")
+                && !model.vendorExtensions.containsKey("x-java-circular-oneof")) {
             targets.put(gsonDiscriminatorKey(model.name), model.classname);
         }
         List<Map<String, Object>> mappings = new ArrayList<>();

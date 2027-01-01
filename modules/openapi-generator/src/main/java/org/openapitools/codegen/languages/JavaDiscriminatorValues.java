@@ -17,6 +17,7 @@
 package org.openapitools.codegen.languages;
 
 import io.swagger.v3.core.util.Json;
+import io.swagger.v3.oas.models.media.Schema;
 import org.openapitools.codegen.CodegenConfig;
 import org.openapitools.codegen.CodegenDiscriminator;
 import org.openapitools.codegen.CodegenDiscriminator.MappedModel;
@@ -33,7 +34,9 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -43,6 +46,39 @@ import java.util.stream.Collectors;
 /** Resolve discriminator wire names and string defaults before rendering individual Java POJOs. */
 final class JavaDiscriminatorValues {
     private JavaDiscriminatorValues() {
+    }
+
+    // DefaultCodegen merges descendants by tag before the Java templates run. Recover the
+    // alternatives from the declaration so a collision cannot silently select the first child.
+    static void selectOneOfMappings(CodegenModel parent, Schema<?> schema, Map<String, Schema> schemas, CodegenConfig config) {
+        Map<String, List<String>> aliases = new LinkedHashMap<>();
+        if (schema.getDiscriminator().getMapping() != null) {
+            schema.getDiscriminator().getMapping().forEach((tag, ref) -> {
+                String target = ref.contains("/") ? ModelUtils.getSimpleRef(ref) : ref;
+                aliases.computeIfAbsent(target, key -> new ArrayList<>()).add(tag);
+            });
+        }
+        boolean ignoreCase = config instanceof JavaClientCodegen && !((JavaClientCodegen) config).discriminatorCaseSensitive;
+        Map<String, String> targets = new HashMap<>();
+        Set<String> ambiguous = new HashSet<>();
+        Set<MappedModel> mappings = new LinkedHashSet<>();
+        for (Schema<?> branch : schema.getOneOf()) {
+            String name = ModelUtils.getSimpleRef(branch.get$ref());
+            Schema<?> child = schemas.get(name);
+            Object extension = child.getExtensions() == null ? null : child.getExtensions().get(VendorExtension.X_DISCRIMINATOR_VALUE.getName());
+            List<String> tags = aliases.getOrDefault(name, List.of(extension == null ? name : extension.toString()));
+            for (String tag : tags) {
+                String key = ignoreCase ? tag.toUpperCase(Locale.ROOT) : tag;
+                String previous = targets.putIfAbsent(key, name);
+                if (previous != null && !previous.equals(name)) {
+                    ambiguous.add(key);
+                }
+                mappings.add(new MappedModel(tag, config.toModelName(name), name, aliases.containsKey(name) || extension != null));
+            }
+        }
+        mappings.removeIf(mapping -> ambiguous.contains(ignoreCase
+                ? mapping.getMappingName().toUpperCase(Locale.ROOT) : mapping.getMappingName()));
+        parent.discriminator.setMappedModels(mappings);
     }
 
     static Set<String> preferredValues(CodegenModel model, String property, List<MappedModel> mappings,
@@ -120,7 +156,8 @@ final class JavaDiscriminatorValues {
                         if (allowed != null && allowed.contains(value)) {
                             setJacksonTypeName(model, property, value, false, codegen);
                             if (Boolean.TRUE.equals(owner.vendorExtensions.get("x-java-anyof-hierarchy"))
-                                    && owner != model && !field.isReadOnly && !(codegen instanceof JavaClientCodegen)) {
+                                    && owner != model && !field.isReadOnly && !(codegen instanceof JavaClientCodegen)
+                                    && !model.vendorExtensions.containsKey("x-java-narrowed-discriminator")) {
                                 initializeUnionEnum(model, field, value, codegen);
                             }
                         }

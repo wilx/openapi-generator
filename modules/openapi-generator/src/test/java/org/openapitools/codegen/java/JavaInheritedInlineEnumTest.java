@@ -42,14 +42,15 @@ public class JavaInheritedInlineEnumTest {
     @DataProvider
     public Object[][] regionProperties() {
         return new Object[][]{
-                {true, false},  // only the inherited enum
-                {true, true},   // the enum and a local property
-                {false, false}  // plain string control
+                {true, true, false},  // only the inherited enum
+                {true, true, true},   // the enum and a local property
+                {true, false, false}, // only West declares the enum
+                {false, false, false} // plain string control
         };
     }
 
     @Test(dataProvider = "regionProperties")
-    public void testRestClientEquality(boolean inlineEnum, boolean withLabel) throws Exception {
+    public void testRestClientEquality(boolean inlineEnum, boolean inherited, boolean withLabel) throws Exception {
         Path output = newTempFolder();
         ClientOptInput input = new CodegenConfigurator()
                 .setGeneratorName("java")
@@ -60,6 +61,9 @@ public class JavaInheritedInlineEnumTest {
                 .toClientOptInput();
         Schema<?> westSchema = input.getOpenAPI().getComponents().getSchemas().get("West");
         Schema<?> properties = westSchema.getAllOf().get(1);
+        if (!inherited) {
+            input.getOpenAPI().getComponents().getSchemas().get("Base").getProperties().remove("region");
+        }
         if (!inlineEnum) {
             properties.addProperty("region", new StringSchema());
         }
@@ -72,7 +76,7 @@ public class JavaInheritedInlineEnumTest {
             Class<?> base = loader.loadClass("org.openapitools.client.model.Base");
             Class<?> west = loader.loadClass("org.openapitools.client.model.West");
             assertSame(west.getSuperclass(), base);
-            if (inlineEnum) {
+            if (inherited) {
                 Class<?> region = base.getDeclaredField("region").getType();
                 assertTrue(region.isEnum());
                 assertSame(region.getDeclaringClass(), base);
@@ -80,7 +84,14 @@ public class JavaInheritedInlineEnumTest {
                 assertSame(west.getMethod("setRegion", region).getDeclaringClass(), base);
                 expectThrows(NoSuchFieldException.class, () -> west.getDeclaredField("region"));
             } else {
-                assertSame(west.getDeclaredField("region").getType(), String.class);
+                expectThrows(NoSuchFieldException.class, () -> base.getDeclaredField("region"));
+                Class<?> region = west.getDeclaredField("region").getType();
+                if (inlineEnum) {
+                    assertTrue(region.isEnum());
+                    assertSame(region.getDeclaringClass(), west);
+                } else {
+                    assertSame(region, String.class);
+                }
             }
 
             ObjectMapper mapper = new ObjectMapper();

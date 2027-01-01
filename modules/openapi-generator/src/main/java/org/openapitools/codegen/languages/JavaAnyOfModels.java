@@ -18,6 +18,7 @@ package org.openapitools.codegen.languages;
 
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.media.Schema;
+import org.openapitools.codegen.CodegenConstants;
 import org.openapitools.codegen.CodegenModel;
 import org.openapitools.codegen.CodegenProperty;
 import org.openapitools.codegen.DefaultCodegen;
@@ -41,19 +42,36 @@ final class JavaAnyOfModels {
     private JavaAnyOfModels() {
     }
 
-    static void prepare(OpenAPI api, JavaCompositionAnalyzer analyzer, DefaultCodegen config, Map<String, ModelsMap> models) {
+    static void prepare(OpenAPI api, JavaCompositionAnalyzer analyzer, DefaultCodegen config,
+                        Map<String, ModelsMap> models, boolean explicitAnyOf) {
         Map<String, Schema> schemas = ModelUtils.getSchemas(api);
         Set<String> names = new HashSet<>();
         schemas.keySet().forEach(name -> names.add(config.toModelName(name)));
         for (String name : new ArrayList<>(models.keySet())) {
             Schema<?> schema = schemas.get(name);
-            if (analyzer.representation(schema) == JavaCompositionAnalyzer.Representation.DISCRIMINATED_INHERITANCE) {
-                configureInheritance(config, models.get(name), schema, schemas);
-            }
-            if (!analyzer.isUnion(schema)) {
+            boolean oneOf = ModelUtils.hasOneOf(schema);
+            JavaCompositionAnalyzer.Representation representation = analyzer.representation(schema);
+            if (representation == JavaCompositionAnalyzer.Representation.DEFAULT || (!oneOf && !explicitAnyOf)) {
                 continue;
             }
             CodegenModel union = models.get(name).getModels().get(0).getModel();
+            if (oneOf) {
+                union.vendorExtensions.put("x-java-circular-oneof", true);
+                JavaDiscriminatorValues.selectOneOfMappings(union, schema, schemas, config);
+                if (config instanceof JavaMicronautClientCodegen && config.additionalProperties().containsKey("jackson")) {
+                    // Plain Jackson needs explicit names for Micronaut's required-argument constructors.
+                    for (Schema<?> branch : schema.getOneOf()) {
+                        ModelsMap child = models.get(ModelUtils.getSimpleRef(branch.get$ref()));
+                        if (child != null && !child.getModels().get(0).getModel().requiredVars.isEmpty()) {
+                            child.put("javaOneOfCreator", true);
+                        }
+                    }
+                }
+            }
+            if (representation == JavaCompositionAnalyzer.Representation.DISCRIMINATED_INHERITANCE) {
+                configureInheritance(config, models.get(name), schema, schemas);
+                continue;
+            }
             // The public union has no flattened fields. Keep its ordered composedSchemas
             // and discriminator metadata for the wrapper adapters and generated docs.
             union.vars.clear();
@@ -67,8 +85,11 @@ final class JavaAnyOfModels {
             union.allMandatory.clear();
             union.hasVars = union.hasOptional = union.hasRequired = union.hasEnums = false;
             union.emptyVars = true;
-            boolean useInterface = analyzer.representation(schema) == JavaCompositionAnalyzer.Representation.INTERFACE;
+            boolean useInterface = representation == JavaCompositionAnalyzer.Representation.INTERFACE;
             if (useInterface) {
+                if (oneOf) {
+                    union.vendorExtensions.put(CodegenConstants.X_IS_ONE_OF_INTERFACE, true);
+                }
                 union.vendorExtensions.put("x-java-anyof-interface", true);
             } else {
                 configureWrapper(config, models.get(name), union, schema, schemas);
@@ -78,25 +99,7 @@ final class JavaAnyOfModels {
             if (schema != view) {
                 String key = JavaModelInheritance.uniqueName(name + "Base",
                         candidate -> names.add(config.toModelName(candidate)));
-                CodegenModel base = config.fromModel(name, view);
-                base.classname = config.toModelName(key);
-                base.name = key;
-                base.classFilename = config.toModelFilename(key);
-                base.classVarName = config.toVarName(key);
-                // Keep schemaName for discriminator lookups on the original document.
-                base.vendorExtensions.put("x-java-anyof-base", true);
-                base.vendorExtensions.put("x-java-anyof-hierarchy", true);
-                base.vendorExtensions.put("x-abstract", true);
-                for (ModelsMap group : models.values()) {
-                    CodegenModel child = group.getModels().get(0).getModel();
-                    if (union.classname.equals(child.parent)) {
-                        child.parent = base.classname;
-                        child.allOf.remove(union.classname);
-                        child.allOf.add(base.classname);
-                    }
-                }
-                models.put(key, modelGroup(config, base));
-                implementors.add(base);
+                implementors.add(createBase(config, models, union, name, key, view, oneOf));
             } else if (useInterface) {
                 for (Schema<?> branch : schema.getAnyOf()) {
                     ModelsMap group = models.get(ModelUtils.getSimpleRef(branch.get$ref()));
@@ -111,25 +114,100 @@ final class JavaAnyOfModels {
         }
     }
 
+    private static CodegenModel createBase(DefaultCodegen config, Map<String, ModelsMap> models, CodegenModel union,
+                                            String name, String key, Schema<?> view, boolean oneOf) {
+        CodegenModel base = config.fromModel(name, view);
+        base.classname = config.toModelName(key);
+        base.name = key;
+        base.classFilename = config.toModelFilename(key);
+        base.classVarName = config.toVarName(key);
+        // Keep schemaName for discriminator lookups on the original document.
+        base.vendorExtensions.put("x-java-anyof-base", true);
+        base.vendorExtensions.put("x-java-anyof-hierarchy", true);
+        base.vendorExtensions.put("x-abstract", true);
+        if (oneOf) {
+            base.discriminator.setMappedModels(new LinkedHashSet<>(union.discriminator.getMappedModels()));
+        }
+        ModelsMap baseGroup = modelGroup(config, base);
+        boolean jacksonInterface = oneOf && config.additionalProperties().containsKey("jackson");
+        boolean sealed = jacksonInterface && config instanceof JavaClientCodegen
+                && ((JavaClientCodegen) config).useSealedOneOfInterfaces
+                && Set.of(JavaClientCodegen.RESTCLIENT, JavaClientCodegen.WEBCLIENT, JavaClientCodegen.MICROPROFILE)
+                .contains(config.getLibrary());
+        if (sealed) {
+            union.vendorExtensions.put("x-java-sealed-base", base.classname);
+            baseGroup.put("javaSealedBase", true);
+        }
+        if (jacksonInterface) {
+            useStoredDiscriminator(baseGroup);
+        }
+        for (ModelsMap group : models.values()) {
+            CodegenModel child = group.getModels().get(0).getModel();
+            if (union.classname.equals(child.parent)) {
+                child.parent = base.classname;
+                child.allOf.remove(union.classname);
+                child.allOf.add(base.classname);
+                if (jacksonInterface) {
+                    useStoredDiscriminator(group);
+                }
+                if (sealed) {
+                    group.put("javaSealedChild", true);
+                }
+            }
+        }
+        models.put(key, baseGroup);
+        return base;
+    }
+
+    private static void useStoredDiscriminator(ModelsMap group) {
+        // The interface uses EXISTING_PROPERTY, including when nested in a POJO.
+        group.put("disableDiscriminatorJsonIgnoreProperties", true);
+        group.put("sharedDiscriminator", true);
+    }
+
     private static void configureInheritance(DefaultCodegen config, ModelsMap group, Schema<?> schema,
                                              Map<String, Schema> schemas) {
         CodegenModel parent = group.getModels().get(0).getModel();
         parent.vendorExtensions.put("x-java-anyof-hierarchy", true);
-        boolean gson = usesGson(config);
-        if ((gson && !Set.of("okhttp-gson", "okhttp").contains(config.getLibrary()))
+        if (ModelUtils.hasOneOf(schema)) {
+            // The parent is not an alternative. A concrete class would implicitly accept
+            // its own name as a discriminator in Jackson and MicroProfile JSON-B.
+            parent.vendorExtensions.put("x-java-anyof-base", true);
+            parent.vendorExtensions.put("x-abstract", true);
+        }
+        boolean microProfileJsonb = ModelUtils.hasOneOf(schema) && JavaClientCodegen.MICROPROFILE.equals(config.getLibrary())
+                && config.additionalProperties().containsKey("jsonb") && !config.additionalProperties().containsKey("jsonbPolymorphism");
+        if ((usesGson(config) && !Set.of("okhttp-gson", "okhttp").contains(config.getLibrary()))
                 || config.additionalProperties().containsKey("micronaut_serde_jackson")
-                || config instanceof JavaHelidonClientCodegen || config instanceof JavaCXFClientCodegen) {
+                || config instanceof JavaHelidonClientCodegen || config instanceof JavaCXFClientCodegen
+                || microProfileJsonb) {
             // These clients normally bind the requested parent without consulting the discriminator.
-            List<CodegenProperty> alternatives = schema.getAnyOf().stream()
-                    .map(branch -> config.fromProperty("anyOf", branch, false)).collect(Collectors.toList());
+            List<CodegenProperty> alternatives = hierarchyAlternatives(config, schema);
             group.put("javaAnyOfSerdeBase", config.additionalProperties().containsKey("micronaut_serde_jackson"));
             group.put("javaAnyOfDispatch", metadata(config, parent, schema, schemas, alternatives));
         }
     }
 
+    private static List<CodegenProperty> hierarchyAlternatives(DefaultCodegen config, Schema<?> schema) {
+        String keyword = ModelUtils.hasOneOf(schema) ? "oneOf" : "anyOf";
+        return JavaCompositionAnalyzer.alternatives(schema).stream()
+                .map(branch -> config.fromProperty(keyword, branch, false)).collect(Collectors.toList());
+    }
+
     private static void configureInterface(DefaultCodegen config, ModelsMap group, CodegenModel union,
                                            Schema<?> schema, Map<String, Schema> schemas, List<CodegenModel> implementors) {
-        Map<String, Object> metadata = metadata(config, union, schema, schemas, union.getComposedSchemas().getAnyOf());
+        Map<String, Object> metadata = metadata(config, union, schema, schemas, ModelUtils.hasOneOf(schema)
+                ? hierarchyAlternatives(config, schema) : union.getComposedSchemas().getAnyOf());
+        if (ModelUtils.hasOneOf(schema) && Boolean.TRUE.equals(metadata.get("jacksonUnion"))) {
+            // Jackson needs type information on the declared interface for nested fields.
+            metadata.put("jacksonDispatch", true);
+            metadata.put("jacksonUnion", false);
+        }
+        if (ModelUtils.hasOneOf(schema) && Boolean.TRUE.equals(config.additionalProperties().get("jsonbPolymorphism"))) {
+            // MicroProfile resolves the base deserializer name after linking the hierarchy.
+            metadata.put("jsonbBase", implementors.get(0));
+        }
+        metadata.put("sealedBase", union.vendorExtensions.get("x-java-sealed-base"));
         Set<String> getters = new LinkedHashSet<>();
         metadata.put("interfaceUnion", true);
         for (CodegenModel model : implementors) {
@@ -227,6 +305,7 @@ final class JavaAnyOfModels {
                 // with identical erasures. The existing factory remains the registration API.
                 Map<String, Object> metadata = metadata(config, union, schema, schemas, alternatives);
                 metadata.put("wrapperUnion", true);
+                metadata.put("gsonSerializer", true);
                 group.put("javaAnyOfContainer", metadata);
             }
             group.put("useOneOfDiscriminatorLookup", true);
@@ -241,6 +320,7 @@ final class JavaAnyOfModels {
                 ? union.getComposedSchemas().getOneOf() : union.getComposedSchemas().getAnyOf();
         Map<String, Object> metadata = metadata(config, union, schema, schemas, variants);
         metadata.put("wrapperUnion", true);
+        metadata.put("gsonSerializer", true);
         metadata.put("jsonbSerializer", true);
         group.put("javaAnyOf", metadata);
     }
@@ -255,19 +335,25 @@ final class JavaAnyOfModels {
         Map<String, Object> metadata = new LinkedHashMap<>();
         boolean oneOf = ModelUtils.hasOneOf(schema);
         metadata.put("schemaType", oneOf ? "oneOf" : "anyOf");
-        metadata.put("scalarOneOf", oneOf);
-        List<Schema> branches = oneOf ? schema.getOneOf() : schema.getAnyOf();
+        boolean circular = oneOf && schema.getDiscriminator() != null;
+        metadata.put("circularOneOf", circular);
+        metadata.put("scalarOneOf", oneOf && !circular);
+        List<Schema> branches = JavaCompositionAnalyzer.alternatives(schema);
         metadata.put("nullableUnion", union.isNullable);
         boolean gson = usesGson(config);
         metadata.put("gsonUnion", gson);
+        metadata.put("gsonSerializer", circular);
         metadata.put("okHttpGson", gson && Set.of("okhttp-gson", "okhttp").contains(config.getLibrary()));
         boolean jsonb = config.additionalProperties().containsKey("jsonb")
                 || Boolean.TRUE.equals(config.additionalProperties().get("isJsonb"));
         boolean serde = config.additionalProperties().containsKey("micronaut_serde_jackson");
         metadata.put("jsonbUnion", jsonb);
-        metadata.put("helidon3SeJsonb", jsonb && config instanceof JavaHelidonClientCodegen
+        boolean helidon3Se = config instanceof JavaHelidonClientCodegen
                 && JavaHelidonCommonCodegen.HELIDON_SE.equals(config.getLibrary())
-                && Boolean.TRUE.equals(config.additionalProperties().get(JavaHelidonCommonCodegen.V3_STYLE)));
+                && Boolean.TRUE.equals(config.additionalProperties().get(JavaHelidonCommonCodegen.V3_STYLE));
+        boolean javaxMicroProfile = circular && JavaClientCodegen.MICROPROFILE.equals(config.getLibrary())
+                && "javax".equals(config.additionalProperties().get("rootJavaEEPackage"));
+        metadata.put("replayWithJsonb", jsonb && (helidon3Se || javaxMicroProfile));
         if (jsonb && "okhttp".equals(config.getLibrary())) {
             metadata.put("rootJavaEEPackage", "jakarta");
             metadata.put("okHttpJsonb", true);
@@ -314,7 +400,11 @@ final class JavaAnyOfModels {
             }
             alternatives.add(item);
         }
-        bindings.addAll(alternatives);
+        // An anyOf can try another shape. A discriminated oneOf must resolve to
+        // a single declared child, even if several siblings accept the same fields.
+        if (!circular) {
+            bindings.addAll(alternatives);
+        }
         metadata.put("alternatives", alternatives);
         metadata.put("bindings", bindings);
         return metadata;

@@ -125,6 +125,8 @@ public class AndroidClientCodegen extends DefaultCodegen implements CodegenConfi
     public AndroidClientCodegen() {
         super();
         cliOptions.add(JavaCompositionAnalyzer.cliOption());
+        cliOptions.add(CliOption.newBoolean(AbstractJavaCodegen.USE_ONE_OF_INTERFACES,
+                "Generate an interface with a shared base for discriminated oneOf parents whose alternatives directly inherit from them through allOf."));
         supportsInheritance = true;
 
         // TODO: Android client maintainer review.

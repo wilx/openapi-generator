@@ -40,6 +40,7 @@ These options may be applied as additional-properties (cli) or configOptions (pl
 |sortParamsByRequiredFlag|Sort method arguments to place required parameters before optional parameters.| |true|
 |sourceFolder|source folder for generated code| |null|
 |useAndroidMavenGradlePlugin|A flag to toggle android-maven gradle plugin.| |true|
+|useOneOfInterfaces|Generate an interface with a shared base for discriminated oneOf parents whose alternatives directly inherit from them through allOf.| |false|
 
 ## IMPORT MAPPING
 

@@ -937,6 +937,10 @@ import {{invokerPackage}}.JSON;
         {{/model}}
       }
       {{/jsonbMappedModels}}
+      {{#vendorExtensions.x-java-circular-oneof}}
+      throw new jakarta.json.bind.JsonbException("Unknown or missing discriminator for {{classname}}: " + discriminatorValue);
+      {{/vendorExtensions.x-java-circular-oneof}}
+      {{^vendorExtensions.x-java-circular-oneof}}
       {{! The discriminator value matches no mapping, so the payload binds as the root itself.
           The root has children, so it carries no required-field deserializer either. }}
       validateRequiredFields(jsonObj, openapiRequiredFields, "{{classname}}");
@@ -958,6 +962,7 @@ import {{invokerPackage}}.JSON;
       }
       return instance;
       {{/isAdditionalPropertiesTrue}}
+      {{/vendorExtensions.x-java-circular-oneof}}
     }
 
     /**

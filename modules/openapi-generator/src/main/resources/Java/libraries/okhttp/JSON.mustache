@@ -190,6 +190,7 @@ public class JSON {
         GsonFireBuilder fireBuilder = new GsonFireBuilder();
         {{#models}}
         {{#model}}
+        {{^vendorExtensions.x-java-circular-oneof}}
         {{^gsonDiscriminator}}
         {{#discriminator}}
         fireBuilder.registerTypeSelector({{modelPackage}}.{{classname}}.class, new io.gsonfire.TypeSelector<{{modelPackage}}.{{classname}}>() {
@@ -206,6 +207,7 @@ public class JSON {
         });
         {{/discriminator}}
         {{/gsonDiscriminator}}
+        {{/vendorExtensions.x-java-circular-oneof}}
         {{/model}}
         {{/models}}
         GsonBuilder builder = fireBuilder.createGsonBuilder();
