@@ -68,6 +68,8 @@ class ValidateTaskDslTest : TestBase() {
                       content:
                         application/json:
                           schema: {oneOf: [{type: number}, {type: integer}]}
+                        text/plain:
+                          schema: {allOf: [{oneOf: [{enum: [A]}, {enum: [B]}]}, {enum: [C]}]}
         """.trimIndent()
         for (strict in listOf(false, true)) {
             withProject(
@@ -85,6 +87,8 @@ class ValidateTaskDslTest : TestBase() {
                 .withArguments("openApiValidate").withPluginClasspath()
             val result = if (strict) runner.buildAndFail() else runner.build()
             assertTrue(result.output.contains("/oneOf proven overlap"))
+            assertTrue(result.output.contains("/allOf/0/oneOf"))
+            assertTrue(result.output.contains("no value satisfies"))
             assertEquals(if (strict) FAILED else SUCCESS, result.task(":openApiValidate")?.outcome)
         }
     }

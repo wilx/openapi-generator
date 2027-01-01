@@ -406,15 +406,40 @@ public class CodegenConfiguratorTest {
     }
 
     @Test
+    public void reportsEachImpossiblePropertyOnlyWhenValidating() {
+        ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(CodegenConfigurator.class);
+        ListAppender<ILoggingEvent> appender = attachListAppenderCapturingCurrentThread(logger);
+        try {
+            for (boolean validate : new boolean[]{true, false}) {
+                appender.list.clear();
+                new CodegenConfigurator().setInputSpec("src/test/resources/3_0/oneof-restricted.yaml")
+                        .setGeneratorName("python").setValidateSpec(validate).toContext();
+                for (String path : List.of("/billing/mode", "/shipping/mode")) {
+                    assertThat(appender.list)
+                            .filteredOn(event -> event.getLevel() == ch.qos.logback.classic.Level.WARN)
+                            .extracting(ILoggingEvent::getFormattedMessage)
+                            .filteredOn(message -> message.contains(path) && message.contains("no value satisfies"))
+                            .hasSize(validate ? 1 : 0);
+                }
+            }
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
+    @Test
     public void shouldIncludeOverlapWarningsWithExistingErrors() throws IOException {
         Path spec = Files.createTempFile("oneof-warning", ".yaml");
         try {
             Files.writeString(spec, Files.readString(Paths.get("src/test/resources/3_0/oneof-overlap.yaml"))
-                    + "    Broken: {type: object, discriminator: {propertyName: kind}}\n");
+                    + "    Broken: {type: object, discriminator: {propertyName: kind}}\n"
+                    + "    Duplicate: {oneOf: [{type: object}, {type: object}]}\n");
             SpecValidationException ex = Assertions.assertThrows(SpecValidationException.class,
                     () -> new CodegenConfigurator().setInputSpec(spec.toString()).setGeneratorName("java").toContext());
             assertThat(ex.getErrors()).hasSize(1);
             assertThat(ex.getMessage()).contains("Broken").containsOnlyOnce("/Region/oneOf");
+            assertThat(ex.getMessage()).containsOnlyOnce("/Duplicate/oneOf").contains("no value satisfies");
         } finally {
             Files.deleteIfExists(spec);
         }

@@ -74,12 +74,20 @@ public class ValidateMojoTest extends BaseTestCase {
   }
 
   public void testOverlappingOneOfHonorsStrictSpec() throws Exception {
+    checkOneOfWarnings("{oneOf: [{type: number}, {type: integer}]}");
+  }
+
+  public void testRestrictedOneOfHonorsStrictSpec() throws Exception {
+    checkOneOfWarnings("{allOf: [{oneOf: [{enum: [A]}, {enum: [B]}]}, {enum: [C]}]}");
+  }
+
+  private void checkOneOfWarnings(String schema) throws Exception {
     Path dir = newTempFolder();
     Path spec = Files.writeString(dir.resolve("overlap.yaml"),
         "openapi: 3.0.1\ninfo: {title: Test, version: '1'}\npaths:\n"
             + "  /value:\n    get:\n      responses:\n        '200':\n"
             + "          description: OK\n          content:\n            application/json:\n"
-            + "              schema: {oneOf: [{type: number}, {type: integer}]}\n");
+            + "              schema: " + schema + "\n");
     for (boolean strict : new boolean[]{false, true}) {
       ValidateMojo mojo = loadMojo(dir, "default");
       mojo.inputSpec = new String[]{spec.toString()};
