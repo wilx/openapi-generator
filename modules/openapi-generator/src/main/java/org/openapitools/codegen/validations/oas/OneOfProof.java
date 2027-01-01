@@ -3,9 +3,11 @@ package org.openapitools.codegen.validations.oas;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.MissingNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
@@ -90,11 +92,26 @@ final class OneOfProof {
             if (--remaining < 0 || match.exhausted()) {
                 break;
             }
-            if (other.getKey() != source) {
-                List<String> fields = new ArrayList<>();
-                if (implies(source, other.getKey(), context, "", fields)) {
-                    return index + " implies " + other.getValue().get(0) + " under constraints on " + String.join(", ", fields);
+            if (other.getKey() == source) {
+                continue;
+            }
+            List<String> fields = new ArrayList<>();
+            if (implies(source, other.getKey(), context, fields)) {
+                return index + " implies " + other.getValue().get(0) + " under constraints on " + String.join(", ", fields);
+            }
+        }
+        if (groups.size() >= 3 && !match.exhausted() && remaining > 0) {
+            Coverage coverage = new Coverage();
+            for (Map.Entry<JsonNode, List<Integer>> other : groups.entrySet()) {
+                if (remaining <= 0 || match.exhausted()) {
+                    return null;
                 }
+                if (other.getKey() != source) {
+                    coverage.add(source, other.getKey(), context, other.getValue().get(0));
+                }
+            }
+            if (coverage.complete()) {
+                return index + " covered collectively";
             }
         }
         return null;
@@ -104,10 +121,26 @@ final class OneOfProof {
         return field.path("readOnly").asBoolean() || field.path("writeOnly").asBoolean();
     }
 
-    // Keep every assertion except the differing property schemas identical.
-    // Matching required lists take care of absence. For supplied fields prove
-    // implication separately, always against the SAME alternative.
-    private boolean implies(JsonNode source, JsonNode target, List<JsonNode> context, String path, List<String> fields) {
+    private boolean implies(JsonNode source, JsonNode target, List<JsonNode> context, List<String> fields) {
+        return compare(source, target, context, "", (path, a, b, restrictions, optional) -> {
+            if (!finiteImplication(a, b, restrictions)) {
+                return false;
+            }
+            if (fields.size() < 3) {
+                fields.add(path);
+            }
+            return true;
+        });
+    }
+
+    @FunctionalInterface
+    private interface FieldCheck {
+        boolean check(String path, JsonNode source, JsonNode target, List<JsonNode> restrictions, boolean optional);
+    }
+
+    // Both proofs require identical assertions outside the differing fields,
+    // including the same property names, required lists and access directions.
+    private boolean compare(JsonNode source, JsonNode target, List<JsonNode> context, String path, FieldCheck check) {
         if (--remaining < 0 || !source.isObject() || !target.isObject()
                 || !source.has("properties") || !target.has("properties")
                 || !withoutFields(source).equals(withoutFields(target))) {
@@ -134,15 +167,21 @@ final class OneOfProof {
             }
             String field = path + "/" + OneOfLocations.escape(name);
             List<JsonNode> restrictions = fieldConstraints(context, name);
-            if (finiteImplication(a, b, restrictions)) {
-                if (fields.size() < 3) {
-                    fields.add(field);
-                }
-            } else if (!implies(a, b, restrictions, field, fields)) {
+            boolean optional = directional(a) || !required(source, name);
+            if (!check.check(field, a, b, restrictions, optional) && !compare(a, b, restrictions, field, check)) {
                 return false;
             }
         }
         return true;
+    }
+
+    private static boolean required(JsonNode schema, String name) {
+        for (JsonNode field : schema.path("required")) {
+            if (name.equals(field.asText())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static ObjectNode withoutFields(JsonNode schema) {
@@ -172,7 +211,9 @@ final class OneOfProof {
         }
     }
 
-    private boolean finiteImplication(JsonNode source, JsonNode target, List<JsonNode> context) {
+    // Null means the domain is open or truncated. An empty list rules out
+    // every supplied value but does not rule out omission.
+    private List<JsonNode> finiteValues(JsonNode source, List<JsonNode> context) {
         OneOfCandidates candidates = new OneOfCandidates(match);
         boolean finite = candidates.collect(source);
         for (JsonNode restriction : context) {
@@ -182,18 +223,87 @@ final class OneOfProof {
             finite = candidates.collect(restriction);
         }
         if (!finite) {
-            return false;
+            return null;
         }
+        List<JsonNode> values = new ArrayList<>();
         for (JsonNode value : candidates.values.values()) {
             Result applies = match.test(source, value);
             for (JsonNode restriction : context) {
                 applies = applies.and(match.test(restriction, value));
             }
-            if (applies != Result.NO && match.test(target, value) != Result.YES) {
+            if (applies != Result.NO) {
+                values.add(value);
+            }
+        }
+        return values;
+    }
+
+    private boolean finiteImplication(JsonNode source, JsonNode target, List<JsonNode> context) {
+        List<JsonNode> values = finiteValues(source, context);
+        if (values == null) {
+            return false;
+        }
+        for (JsonNode value : values) {
+            if (match.test(target, value) != Result.YES) {
                 return false;
             }
         }
         return true;
+    }
+
+    // One instance per source alternative. All targets use the same positions
+    // in the source domain. A missing condition accepts every state of a field.
+    private final class Coverage {
+        private final Map<String, List<JsonNode>> domains = new LinkedHashMap<>();
+        private final Map<Integer, Map<String, BitSet>> targets = new LinkedHashMap<>();
+
+        void add(JsonNode source, JsonNode target, List<JsonNode> context, int index) {
+            Map<String, BitSet> conditions = new LinkedHashMap<>();
+            boolean compatible = compare(source, target, context, "", (path, a, b, restrictions, optional) -> {
+                List<JsonNode> values = domains.get(path);
+                if (values == null) {
+                    values = finiteValues(a, restrictions);
+                    if (values == null) {
+                        return false;
+                    }
+                    if (optional) {
+                        values.add(MissingNode.getInstance());
+                    }
+                    domains.put(path, values);
+                }
+                remaining -= values.size();
+                if (remaining < 0 || match.exhausted()) {
+                    return false;
+                }
+                BitSet accepted = new BitSet(values.size());
+                for (int i = 0; i < values.size(); i++) {
+                    JsonNode value = values.get(i);
+                    if (value.isMissingNode() || match.test(b, value) == Result.YES) {
+                        accepted.set(i);
+                    }
+                }
+                if (accepted.cardinality() < values.size()) {
+                    conditions.put(path, accepted);
+                }
+                return true;
+            });
+            if (compatible) {
+                targets.put(index, conditions);
+            }
+        }
+
+        boolean complete() {
+            Map<String, BitSet> covered = new LinkedHashMap<>();
+            for (Map<String, BitSet> target : targets.values()) {
+                // Splitting one field suffices only when this target covers
+                // all other fields throughout the same partition.
+                if (target.size() == 1) {
+                    target.forEach((path, states) -> covered.computeIfAbsent(path, key -> new BitSet()).or(states));
+                }
+            }
+            return remaining >= 0 && !match.exhausted() && covered.entrySet().stream()
+                    .anyMatch(entry -> entry.getValue().cardinality() == domains.get(entry.getKey()).size());
+        }
     }
 
     // Only descend into schema positions. An object in enum or const is data,
