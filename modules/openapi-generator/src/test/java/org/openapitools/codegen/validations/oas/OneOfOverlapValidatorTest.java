@@ -1,0 +1,175 @@
+package org.openapitools.codegen.validations.oas;
+
+import io.swagger.v3.oas.models.OpenAPI;
+import org.openapitools.codegen.TestUtils;
+import org.openapitools.codegen.validation.Invalid;
+import org.openapitools.codegen.validation.ValidationResult;
+import org.testng.annotations.Test;
+
+import java.util.List;
+import java.util.stream.Collectors;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+public class OneOfOverlapValidatorTest {
+    private static final String HEADER = "openapi: 3.0.1\ninfo: {title: Overlap, version: '1'}\n";
+    private static final String SCHEMAS = HEADER + "paths: {}\ncomponents:\n  schemas:\n";
+
+    private List<String> warnings(OpenAPI api) {
+        RuleConfiguration config = new RuleConfiguration();
+        config.setEnableRecommendations(false);
+        ValidationResult result = new OpenApiEvaluator(config).validate(api);
+        assertThat(result.getErrors()).isEmpty();
+        return result.getWarnings().stream().map(Invalid::getMessage)
+                .filter(s -> s.contains("/oneOf")).collect(Collectors.toList());
+    }
+
+    private List<String> warnings(String schemas) {
+        return warnings(TestUtils.parseContent(SCHEMAS + schemas));
+    }
+
+    @Test
+    public void reportsEachSiteOnceBeforeNormalization() {
+        OpenAPI api = TestUtils.parseSpec("src/test/resources/3_0/oneof-overlap.yaml");
+        List<String> messages = warnings(api);
+        assertThat(messages).hasSize(2)
+                .anySatisfy(m -> assertThat(m).contains("#/components/schemas/Region/oneOf", "overlap", "B", "C", "[0, 1, 2]"))
+                .anySatisfy(m -> assertThat(m).contains("#/components/schemas/Event/oneOf", "DefaultEvent", "SearchEvent",
+                        "excludes", "eventTypeName", "SEARCH_DEPLOYMENT_CREATED"));
+        assertThat(warnings(api)).isEqualTo(messages);
+        assertThat(api.getComponents().getSchemas().get("Region").getOneOf()).hasSize(3);
+    }
+
+    @Test
+    public void nestedFailureCanLeaveExactlyOneOuterMatch() {
+        List<String> messages = warnings("    Result:\n"
+                + "      oneOf:\n"
+                + "        - type: object\n"
+                + "          required: [kind]\n"
+                + "          properties:\n"
+                + "            kind: {oneOf: [{enum: [A, B]}, {enum: [B, C]}]}\n"
+                + "        - {type: object, required: [kind], properties: {kind: {enum: [B, D]}}}\n");
+        assertThat(messages).singleElement().asString()
+                .contains("/Result/oneOf/0/properties/kind/oneOf", "overlap", "B");
+    }
+
+    @Test
+    public void respectsSiblingsAndComposesAllImmediateResults() {
+        assertThat(warnings("    Sibling: {enum: [A], oneOf: [{enum: [A, B]}, {enum: [B, C]}]}\n"
+                + "    Not: {oneOf: [{type: integer, not: {enum: [1]}}, {enum: [1]}]}\n"
+                + "    Nested: {oneOf: [{oneOf: [{enum: [A]}, {enum: [B]}]}, {enum: [B, C]}]}\n"
+                + "    Inclusive: {anyOf: [{enum: [A, B]}, {enum: [B, C]}]}\n"
+                + "    All: {allOf: [{enum: [A, B]}, {enum: [B, C]}]}\n"))
+                .singleElement().asString().contains("/Nested/oneOf", "overlap", "B");
+    }
+
+    @Test
+    public void distinguishesMissingMatchesFromOverlaps() {
+        assertThat(warnings("    Impossible: {type: object, oneOf: [{type: string, enum: [A]}, {type: string, enum: [B]}]}\n"))
+                .singleElement().asString().contains("/Impossible/oneOf", "incompatible").doesNotContain("overlap");
+    }
+
+    @Test
+    public void countsReferencesByIndexAndValuesOncePerBranch() {
+        OpenAPI api = TestUtils.parseContent(SCHEMAS
+                + "    Code: {type: string, enum: [A, B]}\n"
+                + "    Twice: {oneOf: [{$ref: '#/components/schemas/Code'}, {$ref: '#/components/schemas/Code'}]}\n"
+                + "    Once: {oneOf: [{enum: [A, A]}, {enum: [B]}]}\n"
+                + "    Same: {oneOf: [{type: boolean}, {type: boolean}]}\n");
+        assertThat(warnings(api)).hasSize(2)
+                .anySatisfy(m -> assertThat(m).contains("/Twice/oneOf", "Code", "[0, 1]", "no value"))
+                .anySatisfy(m -> assertThat(m).contains("/Same/oneOf", "overlap"));
+        assertThat(api.getComponents().getSchemas().get("Twice").getOneOf()).hasSize(2);
+    }
+
+    @Test
+    public void checksNumericConstraintsAndJsonEquality() {
+        assertThat(warnings("    Amount: {oneOf: [{type: integer}, {type: number}]}\n"
+                + "    Equal: {oneOf: [{enum: [1]}, {enum: [1.0, 2]}]}\n"
+                + "    Different: {oneOf: [{enum: [true]}, {enum: [1]}]}\n"
+                + "    Bounds: {oneOf: [{type: integer, minimum: 5}, {type: number, maximum: 4}]}\n"
+                + "    Step: {oneOf: [{type: number, multipleOf: 2}, {enum: [3]}]}\n"
+                + "    Length: {oneOf: [{type: string, maxLength: 1}, {enum: [AB]}]}\n"))
+                .hasSize(2).anyMatch(m -> m.contains("/Amount/oneOf")).anyMatch(m -> m.contains("/Equal/oneOf"));
+    }
+
+    @Test
+    public void supports31ConstTypeUnionsAndRefSiblings() {
+        OpenAPI api = TestUtils.parseContent(SCHEMAS.replace("3.0.1", "3.1.0")
+                + "    Code: {type: string, enum: [A, B]}\n"
+                + "    Coin: {oneOf: [{type: [string, 'null'], const: A}, {$ref: '#/components/schemas/Code'}]}\n"
+                + "    OnlyB: {oneOf: [{$ref: '#/components/schemas/Code', const: B}, {const: A}]}\n"
+                + "    NullOverlap: {oneOf: [{type: [integer, 'null']}, {type: [string, 'null']}]}\n");
+        assertThat(warnings(api)).hasSize(2)
+                .anySatisfy(m -> assertThat(m).contains("/Coin/oneOf", "A"))
+                .anySatisfy(m -> assertThat(m).contains("/NullOverlap/oneOf", "null"));
+    }
+
+    @Test
+    public void locatesNestedInlineSitesAndEscapesJsonPointers() {
+        OpenAPI api = TestUtils.parseContent(HEADER
+                + "paths:\n  /test~path:\n    post:\n      requestBody:\n        content:\n"
+                + "          application/json:\n            schema:\n              type: array\n"
+                + "              items:\n                type: object\n                additionalProperties:\n"
+                + "                  oneOf: [{enum: [A]}, {enum: [A, B]}]\n"
+                + "      responses: {'204': {description: OK}}\n");
+        assertThat(warnings(api)).singleElement().asString()
+                .contains("#/paths/~1test~0path/post/requestBody/content/application~1json/schema/items/additionalProperties/oneOf");
+    }
+
+    private String objects(boolean closed) {
+        return "    Actions:\n      oneOf:\n"
+                + "        - type: object\n          required: [kind, deploymentId]\n"
+                + "          properties: {kind: {enum: [CREATED]}, deploymentId: {type: string}}\n"
+                + "          additionalProperties: " + !closed + "\n"
+                + "        - type: object\n          required: [kind, userId]\n"
+                + "          properties: {kind: {enum: [CREATED]}, userId: {type: string}}\n"
+                + "          additionalProperties: " + !closed + "\n";
+    }
+
+    @Test
+    public void combinesRequiredFieldsWithoutAssumingTheTagIsExcluded() {
+        assertThat(warnings(objects(false))).singleElement().asString().contains("overlap", "CREATED")
+                .doesNotContain("potential", "excludes");
+        assertThat(warnings(objects(true))).isEmpty();
+    }
+
+    @Test
+    public void preservesClosedAllOfScopesAndIntersectsInheritedConstraints() {
+        String base = "    Parent: {type: object, required: [kind], properties: {kind: {enum: [A, B]}}}\n"
+                + "    Result:\n      oneOf:\n"
+                + "        - allOf: [{$ref: '#/components/schemas/Parent'}, {properties: {kind: {enum: [B, C]}}}]\n"
+                + "        - {type: object, required: [kind, id], properties: {kind: {enum: [B]}, id: {type: integer}}}\n";
+        assertThat(warnings(base)).singleElement().asString().contains("overlap", "B").doesNotContain("potential");
+        assertThat(warnings(base.replace("type: object, required: [kind]", "type: object, additionalProperties: false, required: [kind]"))).isEmpty();
+        assertThat(warnings(base.replace("[B, C]", "[C]"))).isEmpty();
+    }
+
+    @Test
+    public void thirdAlternativeCanRescueTheTag() {
+        assertThat(warnings("    Choice:\n      oneOf:\n"
+                + "        - {type: object, required: [kind, id], properties: {kind: {enum: [A]}, id: {type: integer}}}\n"
+                + "        - {type: object, required: [kind, id], properties: {kind: {enum: [A, B]}, id: {type: integer}}}\n"
+                + "        - {type: object, required: [kind], properties: {kind: {enum: [A]}}, additionalProperties: false}\n"))
+                .singleElement().asString().contains("overlap", "A").doesNotContain("excludes");
+    }
+
+    @Test
+    public void incompleteEvidenceIsNeverReportedAsProof() {
+        String token = "    Unknown: {type: string, pattern: '^(foo|bar)$'}\n"
+                + "    Maybe:\n      oneOf:\n"
+                + "        - {type: object, required: [kind, token], properties: {kind: {enum: [A]}, token: {$ref: '#/components/schemas/Unknown'}}}\n"
+                + "        - {type: object, required: [kind], properties: {kind: {enum: [A]}}}\n";
+        assertThat(warnings(token)).singleElement().asString().contains("potential", "kind", "A")
+                .doesNotContain("excludes", "proven");
+        assertThat(warnings("    Missing: {oneOf: [{$ref: '#/components/schemas/Absent'}, {enum: [A]}]}\n"
+                + "    Cycle: {oneOf: [{$ref: '#/components/schemas/Cycle'}, {type: string}]}\n")).isEmpty();
+    }
+
+    @Test
+    public void repeatedReferencesDoNotMaskProvenFailureOrProveSuccess() {
+        String input = "    Loop: {allOf: [{$ref: '#/components/schemas/Loop'}]}\n"
+                + "    Outer: {oneOf: [{enum: [B]}, {enum: [B]}, {$ref: '#/components/schemas/Loop'}]}\n";
+        assertThat(warnings(input)).singleElement().asString().contains("/Outer/oneOf", "overlap").doesNotContain("no value");
+    }
+}

@@ -381,6 +381,46 @@ public class CodegenConfiguratorTest {
     }
 
     @Test
+    public void shouldWarnOnceAboutOverlapsOnlyWhenValidating() {
+        ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(CodegenConfigurator.class);
+        ListAppender<ILoggingEvent> appender = attachListAppenderCapturingCurrentThread(logger);
+        try {
+            for (boolean validate : new boolean[]{true, false}) {
+                appender.list.clear();
+                Context<?> context = new CodegenConfigurator()
+                        .setInputSpec("src/test/resources/3_0/oneof-overlap.yaml")
+                        .setGeneratorName("python")
+                        .setValidateSpec(validate)
+                        .toContext();
+                assertThat(context.getSpecDocument()).isNotNull();
+                assertThat(appender.list)
+                        .filteredOn(event -> event.getLevel() == ch.qos.logback.classic.Level.WARN)
+                        .extracting(ILoggingEvent::getFormattedMessage)
+                        .filteredOn(message -> message.contains("/Region/oneOf"))
+                        .hasSize(validate ? 1 : 0);
+            }
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
+    @Test
+    public void shouldIncludeOverlapWarningsWithExistingErrors() throws IOException {
+        Path spec = Files.createTempFile("oneof-warning", ".yaml");
+        try {
+            Files.writeString(spec, Files.readString(Paths.get("src/test/resources/3_0/oneof-overlap.yaml"))
+                    + "    Broken: {type: object, discriminator: {propertyName: kind}}\n");
+            SpecValidationException ex = Assertions.assertThrows(SpecValidationException.class,
+                    () -> new CodegenConfigurator().setInputSpec(spec.toString()).setGeneratorName("java").toContext());
+            assertThat(ex.getErrors()).hasSize(1);
+            assertThat(ex.getMessage()).contains("Broken").containsOnlyOnce("/Region/oneOf");
+        } finally {
+            Files.deleteIfExists(spec);
+        }
+    }
+
+    @Test
     public void shouldRejectMissingDiscriminatorPropertyBeforeJavaGeneration_issue1095() {
         CodegenConfigurator configurator = new CodegenConfigurator()
                 .setInputSpec("src/test/resources/3_0/issue_1095.yaml")
