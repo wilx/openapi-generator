@@ -51,6 +51,7 @@ public class Pizza extends Entity {
 
   public Pizza() {
 
+    initializeAtType("Pizza");
   }
 
   public Pizza pizzaSize(@javax.annotation.Nullable BigDecimal pizzaSize) {
@@ -76,6 +77,36 @@ public class Pizza extends Entity {
   @JsonInclude(value = JsonInclude.Include.USE_DEFAULTS)
   public void setPizzaSize(@javax.annotation.Nullable BigDecimal pizzaSize) {
     this.pizzaSize = pizzaSize;
+  }
+
+  @Override
+  public Pizza href(@javax.annotation.Nullable String href) {
+    super.href(href);
+    return this;
+  }
+
+  @Override
+  public Pizza id(@javax.annotation.Nullable String id) {
+    super.id(id);
+    return this;
+  }
+
+  @Override
+  public Pizza atSchemaLocation(@javax.annotation.Nullable String atSchemaLocation) {
+    super.atSchemaLocation(atSchemaLocation);
+    return this;
+  }
+
+  @Override
+  public Pizza atBaseType(@javax.annotation.Nullable String atBaseType) {
+    super.atBaseType(atBaseType);
+    return this;
+  }
+
+  @Override
+  public Pizza atType(@javax.annotation.Nonnull String atType) {
+    super.atType(atType);
+    return this;
   }
 
 

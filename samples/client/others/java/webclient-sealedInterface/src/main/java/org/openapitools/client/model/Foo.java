@@ -52,6 +52,7 @@ public final class Foo extends Entity implements FooRefOrValue {
 
   public Foo() {
 
+    initializeAtType("Foo");
   }
 
   public Foo fooPropA(@javax.annotation.Nullable String fooPropA) {
@@ -102,6 +103,36 @@ public final class Foo extends Entity implements FooRefOrValue {
   @JsonInclude(value = JsonInclude.Include.USE_DEFAULTS)
   public void setFooPropB(@javax.annotation.Nullable String fooPropB) {
     this.fooPropB = fooPropB;
+  }
+
+  @Override
+  public Foo href(@javax.annotation.Nullable String href) {
+    super.href(href);
+    return this;
+  }
+
+  @Override
+  public Foo id(@javax.annotation.Nullable String id) {
+    super.id(id);
+    return this;
+  }
+
+  @Override
+  public Foo atSchemaLocation(@javax.annotation.Nullable String atSchemaLocation) {
+    super.atSchemaLocation(atSchemaLocation);
+    return this;
+  }
+
+  @Override
+  public Foo atBaseType(@javax.annotation.Nullable String atBaseType) {
+    super.atBaseType(atBaseType);
+    return this;
+  }
+
+  @Override
+  public Foo atType(@javax.annotation.Nonnull String atType) {
+    super.atType(atType);
+    return this;
   }
 
 

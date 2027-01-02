@@ -35,6 +35,10 @@ public class Cat extends Animal {
   @JsonbProperty("declawed")
   protected Boolean declawed;
 
+  {
+    initializeClassName("CAT");
+  }
+
 
   /**
    * Get declawed
@@ -53,6 +57,18 @@ public class Cat extends Animal {
 
   public Cat declawed(Boolean declawed) {
     this.declawed = declawed;
+    return this;
+  }
+
+  @Override
+  public Cat className(String className) {
+    super.className(className);
+    return this;
+  }
+
+  @Override
+  public Cat color(String color) {
+    super.color(color);
     return this;
   }
 

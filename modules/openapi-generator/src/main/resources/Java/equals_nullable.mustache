@@ -1,0 +1,8 @@
+  {{#typeParameters}}
+  private static boolean equalsNullable(JsonNullable<?> a, JsonNullable<?> b) {
+  {{/typeParameters}}
+  {{^typeParameters}}
+  private static <T> boolean equalsNullable(JsonNullable<T> a, JsonNullable<T> b) {
+  {{/typeParameters}}
+    return a == b || (a != null && b != null && a.isPresent() && b.isPresent() && Objects.deepEquals(a.get(), b.get()));
+  }

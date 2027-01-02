@@ -129,18 +129,24 @@ public class DataQuery extends Query {
     this.date = date;
   }
 
-
   @Override
   public DataQuery id(@javax.annotation.Nullable Long id) {
-    this.setId(id);
+    super.id(id);
     return this;
   }
 
   @Override
   public DataQuery outcomes(@javax.annotation.Nullable List<OutcomesEnum> outcomes) {
-    this.setOutcomes(outcomes);
+    super.outcomes(outcomes);
     return this;
   }
+
+  @Override
+  public DataQuery addOutcomesItem(OutcomesEnum outcomesItem) {
+    super.addOutcomesItem(outcomesItem);
+    return this;
+  }
+
 
   @Override
   public boolean equals(Object o) {

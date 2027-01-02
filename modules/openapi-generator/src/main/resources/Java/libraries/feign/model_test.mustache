@@ -14,8 +14,10 @@ class {{classname}}Test {
     {{#model}}
     {{^vendorExtensions.x-is-one-of-interface}}
     {{^isEnum}}
+    {{^vendorExtensions.x-java-anyof-base}}
     private final {{classname}} model = new {{classname}}();
 
+    {{/vendorExtensions.x-java-anyof-base}}
     {{/isEnum}}
     /**
      * Model tests for {{classname}}

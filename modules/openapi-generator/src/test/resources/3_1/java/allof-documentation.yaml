@@ -1,0 +1,29 @@
+openapi: 3.1.0
+info: { title: Documentation on inherited properties, version: '1' }
+paths: {}
+components:
+  schemas:
+    Entity:
+      type: object
+      discriminator: { propertyName: kind }
+      required: [kind]
+      properties:
+        kind: { type: string }
+        id: { type: integer, readOnly: true, title: Identifier, examples: [1, 2] }
+    Record:
+      allOf:
+        - $ref: '#/components/schemas/Entity'
+        - type: object
+          properties:
+            id: { description: Record identifier }
+            label: { type: [string, 'null'], maxLength: 50, title: Label, example: Basic }
+            tags: { type: array, items: { type: string }, examples: [[one], [two]] }
+    DetailedRecord:
+      allOf:
+        - type: object
+          properties:
+            id: { examples: [50, 60] }
+            label: { title: Display label, description: Detailed label, example: Special, examples: [A, B] }
+            tags: { examples: [[three, four]] }
+            status: { type: string }
+        - $ref: '#/components/schemas/Record'

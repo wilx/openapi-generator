@@ -47,6 +47,7 @@ public class Pasta extends Entity {
 
   public Pasta() {
 
+    initializeAtType("Pasta");
   }
 
   public Pasta vendor(@javax.annotation.Nullable String vendor) {
@@ -72,6 +73,36 @@ public class Pasta extends Entity {
   @JsonInclude(value = JsonInclude.Include.USE_DEFAULTS)
   public void setVendor(@javax.annotation.Nullable String vendor) {
     this.vendor = vendor;
+  }
+
+  @Override
+  public Pasta href(@javax.annotation.Nullable String href) {
+    super.href(href);
+    return this;
+  }
+
+  @Override
+  public Pasta id(@javax.annotation.Nullable String id) {
+    super.id(id);
+    return this;
+  }
+
+  @Override
+  public Pasta atSchemaLocation(@javax.annotation.Nullable String atSchemaLocation) {
+    super.atSchemaLocation(atSchemaLocation);
+    return this;
+  }
+
+  @Override
+  public Pasta atBaseType(@javax.annotation.Nullable String atBaseType) {
+    super.atBaseType(atBaseType);
+    return this;
+  }
+
+  @Override
+  public Pasta atType(@javax.annotation.Nonnull String atType) {
+    super.atType(atType);
+    return this;
   }
 
 

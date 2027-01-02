@@ -92,6 +92,10 @@ public class Animal {
     this.color = color;
   }
 
+  final void initializeClassName(String value) {
+    this.className = value;
+  }
+
   /**
    * A container for additional, undeclared properties.
    * This is a holder for any undeclared properties as specified with
@@ -201,8 +205,11 @@ public class Animal {
         }
         return; // nothing else to validate in an empty JSON string
       }
-
-      String discriminatorValue = jsonElement.getAsJsonObject().get("className").getAsString();
+      JsonElement discriminator = jsonElement.getAsJsonObject().get("className");
+      if (discriminator == null || !discriminator.isJsonPrimitive()) {
+        throw new IllegalArgumentException("missing or invalid discriminator field: <className>");
+      }
+      String discriminatorValue = discriminator.getAsString();
       switch (discriminatorValue) {
         case "Cat":
           Cat.validateJsonElement(jsonElement);
@@ -210,8 +217,10 @@ public class Animal {
         case "Dog":
           Dog.validateJsonElement(jsonElement);
           break;
+        case "Animal":
+          break;
         default:
-          throw new IllegalArgumentException(String.format(java.util.Locale.ROOT, "The value of the `className` field `%s` does not match any key defined in the discriminator's mapping.", discriminatorValue));
+          throw new IllegalArgumentException("Invalid discriminator value for Animal: " + discriminatorValue);
       }
   }
 

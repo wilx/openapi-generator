@@ -21,8 +21,12 @@ import io.swagger.v3.oas.models.media.Schema;
 import lombok.Getter;
 import lombok.Setter;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.text.StringEscapeUtils;
 import org.openapitools.codegen.*;
 import org.openapitools.codegen.meta.features.*;
+import org.openapitools.codegen.model.ModelMap;
+import org.openapitools.codegen.model.ModelsMap;
+import org.openapitools.codegen.model.OperationsMap;
 import org.openapitools.codegen.utils.ModelUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -31,6 +35,9 @@ import java.io.File;
 import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import static org.openapitools.codegen.utils.CamelizeOption.LOWERCASE_FIRST_LETTER;
 import static org.openapitools.codegen.utils.StringUtils.camelize;
@@ -71,8 +78,55 @@ public class AndroidClientCodegen extends DefaultCodegen implements CodegenConfi
     protected String apiDocPath = "docs/";
     protected String modelDocPath = "docs/";
 
+    private final JavaModelInheritance modelInheritance = new JavaModelInheritance();
+
+    @Override
+    public CodegenModel fromModel(String name, Schema model) {
+        CodegenModel result = super.fromModel(name, modelInheritance.declaration(openAPI, model));
+        modelInheritance.mark(result, model);
+        return result;
+    }
+
+    @Override
+    protected void addProperties(Map<String, Schema> properties, List<String> required, Schema schema, Set<Schema> visitedSchemas) {
+        super.addProperties(properties, required, modelInheritance.schemaForModel(openAPI, schema), visitedSchemas);
+    }
+
+    @Override
+    protected void addVars(CodegenModel model, Map<String, Schema> properties, List<String> required,
+                           Map<String, Schema> allProperties, List<String> allRequired) {
+        if (allProperties != null) {
+            modelInheritance.resolveProperties(openAPI, this, model, properties, required, allProperties, allRequired);
+        }
+        super.addVars(model, properties, required, allProperties, allRequired);
+    }
+
+    @Override
+    public Map<String, ModelsMap> updateAllModels(Map<String, ModelsMap> models) {
+        modelInheritance.prepareUnions(openAPI, this, models);
+        return super.updateAllModels(models);
+    }
+
+    @Override
+    public Map<String, ModelsMap> postProcessAllModels(Map<String, ModelsMap> objs) {
+        objs = super.postProcessAllModels(objs);
+        modelInheritance.configure(getAllModels(objs), this, true);
+        return objs;
+    }
+
+    @Override
+    public OperationsMap postProcessOperationsWithModels(OperationsMap objs, List<ModelMap> allModels) {
+        objs = super.postProcessOperationsWithModels(objs, allModels);
+        modelInheritance.configureOperations(objs.getOperations().getOperation());
+        return objs;
+    }
+
     public AndroidClientCodegen() {
         super();
+        cliOptions.add(JavaCompositionAnalyzer.cliOption());
+        cliOptions.add(CliOption.newBoolean(AbstractJavaCodegen.USE_ONE_OF_INTERFACES,
+                "Generate an interface with a shared base for discriminated oneOf parents whose alternatives directly inherit from them through allOf."));
+        supportsInheritance = true;
 
         // TODO: Android client maintainer review.
         modifyFeatureSet(features -> features
@@ -142,6 +196,7 @@ public class AndroidClientCodegen extends DefaultCodegen implements CodegenConfi
         instantiationTypes.put("map", "HashMap");
         typeMapping.put("date", "Date");
         typeMapping.put("file", "File");
+        typeMapping.put("AnyType", "Object");
 
         importMapping.put("BigDecimal", "java.math.BigDecimal");
         importMapping.put("UUID", "java.util.UUID");
@@ -226,6 +281,14 @@ public class AndroidClientCodegen extends DefaultCodegen implements CodegenConfi
     }
 
     @Override
+    public String toDefaultValue(CodegenProperty property, Schema schema) {
+        if (schema.getDefault() != null && "String".equals(property.dataType) && !property.getIsEnumOrRef()) {
+            return "\"" + StringEscapeUtils.escapeJava(schema.getDefault().toString()) + "\"";
+        }
+        return super.toDefaultValue(property, schema);
+    }
+
+    @Override
     public String getTypeDeclaration(Schema p) {
         if (ModelUtils.isArraySchema(p)) {
             Schema inner = ModelUtils.getSchemaItems(p);
@@ -257,8 +320,8 @@ public class AndroidClientCodegen extends DefaultCodegen implements CodegenConfi
 
     @Override
     public String toVarName(String name) {
-        // sanitize name
-        name = sanitizeName(name); // FIXME: a parameter should not be assigned. Also declare the methods parameters as 'final'.
+        // Keep '$' in Java variable and parameter names so that e.g. "$type" and "type" stay distinct.
+        name = sanitizeName(name, "[^\\w$]");
 
         // replace - with _ e.g. created-at => created_at
         name = name.replaceAll("-", "_"); // FIXME: a parameter should not be assigned. Also declare the methods parameters as 'final'.
@@ -412,6 +475,7 @@ public class AndroidClientCodegen extends DefaultCodegen implements CodegenConfi
     @Override
     public void processOpts() {
         super.processOpts();
+        modelInheritance.captureOriginalSchemas(openAPI, this);
 
         if (additionalProperties.containsKey(CodegenConstants.INVOKER_PACKAGE)) {
             this.setInvokerPackage((String) additionalProperties.get(CodegenConstants.INVOKER_PACKAGE));

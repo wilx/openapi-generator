@@ -1,4 +1,4 @@
-{{>common/licenseInfo}}
+{{#javaAnyOf}}{{>java/anyof}}{{/javaAnyOf}}{{^javaAnyOf}}{{>common/licenseInfo}}
 package {{package}};
 
 {{#useReflectionEqualsHashCode}}
@@ -53,9 +53,16 @@ import io.swagger.v3.oas.annotations.media.Schema;
 
             {{/vendorExtensions.x-is-one-of-interface}}
             {{^vendorExtensions.x-is-one-of-interface}}
+{{! Keep both pojo calls. The positive section pushes the x-java-pojo map onto the context stack
+    to override vars and parent. The inverted section renders the original model when the map is absent. }}
+{{#vendorExtensions.x-java-pojo}}
 {{>common/model/pojo}}
+{{/vendorExtensions.x-java-pojo}}
+{{^vendorExtensions.x-java-pojo}}
+{{>common/model/pojo}}
+{{/vendorExtensions.x-java-pojo}}
 
             {{/vendorExtensions.x-is-one-of-interface}}
         {{/isEnum}}
     {{/model}}
-{{/models}}
+{{/models}}{{/javaAnyOf}}

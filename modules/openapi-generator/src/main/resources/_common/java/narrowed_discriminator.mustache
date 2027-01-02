@@ -1,0 +1,38 @@
+{{#vars}}
+{{#vendorExtensions.x-java-clear-discriminator}}
+  // Only for constructing a subtype without an unambiguous default.
+  final void clear{{nameInPascalCase}}Default() {
+    this.{{name}} = null;
+  }
+
+{{/vendorExtensions.x-java-clear-discriminator}}
+{{/vars}}
+{{#narrowedDiscriminator}}
+{{#property}}
+  {
+    {{#initial}}
+    super.{{setter}}({{{initial}}});
+    {{/initial}}
+    {{^initial}}
+    clear{{nameInPascalCase}}Default();
+    {{/initial}}
+  }
+
+  @Override
+  public void {{setter}}({{{datatypeWithEnum}}} {{name}}) {
+    if ({{#allowed}}{{name}} != {{{datatypeWithEnum}}}.{{constant}}{{^-last}} && {{/-last}}{{/allowed}}) {
+      throw new IllegalArgumentException("Invalid {{baseName}} '" + {{name}} + "' for {{classname}}, expected {{{allowedDescription}}}");
+    }
+    super.{{setter}}({{name}});
+  }
+
+  {{#fluent}}
+  @Override
+  public {{classname}}{{{typeArguments}}} {{name}}({{{datatypeWithEnum}}} {{name}}) {
+    {{setter}}({{name}});
+    return this;
+  }
+
+  {{/fluent}}
+{{/property}}
+{{/narrowedDiscriminator}}

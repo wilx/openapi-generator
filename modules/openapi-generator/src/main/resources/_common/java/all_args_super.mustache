@@ -1,0 +1,4 @@
+    super({{#parentVars}}{{name}}{{^-last}}, {{/-last}}{{/parentVars}});
+    {{#narrowedDiscriminator}}
+    {{property.setter}}({{property.name}});
+    {{/narrowedDiscriminator}}

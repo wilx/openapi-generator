@@ -1,0 +1,45 @@
+openapi: 3.0.2
+info: { title: Inherited fluent setters and component order, version: "1" }
+paths:
+  /pet:
+    get:
+      responses:
+        '200':
+          description: A pet
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pet'
+components:
+  schemas:
+    MyPets:
+      oneOf:
+        - $ref: '#/components/schemas/Cat'
+        - $ref: '#/components/schemas/Dog'
+      discriminator:
+        propertyName: petType
+    Pet:
+      type: object
+      required: [petType]
+      properties:
+        petType: { type: string }
+      discriminator:
+        propertyName: petType
+    Cat:
+      allOf:
+        - $ref: '#/components/schemas/Pet'
+        - type: object
+          properties:
+            name: { type: string }
+            characteristics:
+              $ref: '#/components/schemas/Characteristics'
+    Dog:
+      allOf:
+        - $ref: '#/components/schemas/Pet'
+        - type: object
+          properties:
+            bark: { type: string }
+    Characteristics:
+      type: object
+      properties:
+        canHunt: { type: boolean }

@@ -83,6 +83,9 @@ import {{invokerPackage}}.JSON;
 @JsonbTypeDeserializer({{classname}}.{{classname}}Deserializer.class)
 @JsonbTypeSerializer({{classname}}.{{classname}}Serializer.class)
 {{/isJsonb}}
+{{#javaAnyOfContainer}}
+@com.google.gson.annotations.JsonAdapter({{classname}}.Adapter.class)
+{{/javaAnyOfContainer}}
 public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-implements}} implements {{{.}}}{{^-last}}, {{/-last}}{{/vendorExtensions.x-implements}} {
     private static final Logger log = Logger.getLogger({{classname}}.class.getName());
 
@@ -173,6 +176,10 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
     {{/isAdditionalPropertiesTrue}}
 
     {{#isGson}}
+    {{#javaAnyOfContainer}}
+{{>java/anyof_okhttp_gson}}
+    {{/javaAnyOfContainer}}
+    {{^javaAnyOfContainer}}
     /**
      * Validates the JSON Element and throws an exception if issues found
      *
@@ -595,6 +602,7 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
             }.nullSafe();
         }
     }
+    {{/javaAnyOfContainer}}
     {{/isGson}}
 
     {{#isJackson}}
@@ -677,6 +685,9 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
             {{^vendorExtensions.x-duplicated-data-type}}
             // deserialize {{{dataType}}}
             try {
+                {{#vendorExtensions.x-java-anyof-match}}
+{{>java/anyof_jackson_match}}
+                {{/vendorExtensions.x-java-anyof-match}}
                 {{^useJackson3}}
                 deserialized = tree.traverse(jp.getCodec()).readValueAs(new TypeReference<{{{dataType}}}>() {});
                 {{/useJackson3}}
@@ -944,7 +955,17 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
             {{^vendorExtensions.x-duplicated-data-type}}
             // deserialize {{{dataType}}}
             try {
+                {{#vendorExtensions.x-java-anyof-match}}
+                {{#isContainer}}
+                deserialized = JSON.getJsonb().fromJson(jsonValue.toString(), new JSON.GenericType<{{{dataType}}}>() {}.getType());
+                {{/isContainer}}
+                {{^isContainer}}
                 deserialized = deserializeBranch({{{baseType}}}.class, jsonValue);
+                {{/isContainer}}
+                {{/vendorExtensions.x-java-anyof-match}}
+                {{^vendorExtensions.x-java-anyof-match}}
+                deserialized = deserializeBranch({{{baseType}}}.class, jsonValue);
+                {{/vendorExtensions.x-java-anyof-match}}
                 match++;
                 {{classname}} ret = new {{classname}}();
                 ret.setActualInstance(deserialized);

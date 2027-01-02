@@ -1,0 +1,35 @@
+openapi: 3.0.1
+info: {title: Event alternatives, version: "1"}
+paths: {}
+components:
+  schemas:
+    # Reduced from MongoDB Atlas EventViewForNdsGroup. Only the metric
+    # alternative declares a discriminator. Neither alternative is Event's parent.
+    Event:
+      type: object
+      oneOf:
+        - $ref: '#/components/schemas/PlainEvent'
+        - $ref: '#/components/schemas/MetricEvent'
+    PlainEvent:
+      type: object
+      required: [category]
+      properties:
+        category: {type: string, pattern: '^plain$'}
+        id: {type: string, readOnly: true}
+    MetricEvent:
+      type: object
+      required: [category, metricName]
+      discriminator:
+        propertyName: metricName
+        mapping:
+          cpu: '#/components/schemas/CpuMetricEvent'
+      properties:
+        category: {type: string, pattern: '^metric$'}
+        metricName: {type: string, readOnly: true}
+        reading: {type: string, nullable: true}
+    CpuMetricEvent:
+      allOf:
+        - $ref: '#/components/schemas/MetricEvent'
+        - type: object
+          properties:
+            cores: {type: integer}

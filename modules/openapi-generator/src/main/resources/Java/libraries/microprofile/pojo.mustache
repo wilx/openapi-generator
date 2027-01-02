@@ -7,16 +7,13 @@
 
 {{/withXml}}
 {{#jackson}}
+{{! model.vars keeps redeclared properties in order even when they reuse inherited fields. }}
 @JsonPropertyOrder({
-{{#vars}}
+{{#model.vars}}
   {{classname}}.JSON_PROPERTY_{{nameInSnakeCase}}{{^-last}},{{/-last}}
-{{/vars}}
+{{/model.vars}}
 })
-{{#isClassnameSanitized}}
-{{^hasDiscriminatorWithNonEmptyMapping}}
-@JsonTypeName("{{name}}")
-{{/hasDiscriminatorWithNonEmptyMapping}}
-{{/isClassnameSanitized}}
+{{>java/discriminator_type_name}}
 {{/jackson}}
 {{#description}}
 /**
@@ -24,11 +21,14 @@
   */
 {{/description}}
 {{>additionalModelTypeAnnotations}}{{#discriminator}}{{>typeInfoAnnotation}}{{/discriminator}}
+{{#vendorExtensions.x-jsonb-polymorphic}}
+@JsonbTypeDeserializer({{classname}}.{{vendorExtensions.x-jsonb-deserializer-name}}.class)
+{{/vendorExtensions.x-jsonb-polymorphic}}
 {{#vendorExtensions.x-class-extra-annotation}}
 {{{.}}}
 {{/vendorExtensions.x-class-extra-annotation}}
-public {{>sealed}}class {{classname}} {{#parent}}extends {{{.}}}{{/parent}}{{#vendorExtensions.x-implements}}{{#-first}} implements {{{.}}}{{/-first}}{{^-first}}, {{{.}}}{{/-first}}{{/vendorExtensions.x-implements}} {{>permits}}{
-  {{#vars}}{{#isEnum}}{{^isContainer}}
+{{#javaAnyOfDispatch}}{{>java/anyof_dispatch}}{{/javaAnyOfDispatch}}{{#vendorExtensions.x-java-anyof-jackson}}{{>java/anyof_jackson_implementation}}{{/vendorExtensions.x-java-anyof-jackson}}public {{>sealed}}{{#vendorExtensions.x-java-anyof-base}}abstract {{/vendorExtensions.x-java-anyof-base}}class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}}{{/parent}}{{#vendorExtensions.x-implements}}{{#-first}} implements {{{.}}}{{/-first}}{{^-first}}, {{{.}}}{{/-first}}{{/vendorExtensions.x-implements}} {{>permits}}{
+{{#javaAnyOfDispatch}}{{>java/anyof_jsonb}}{{/javaAnyOfDispatch}}  {{#vars}}{{#isEnum}}{{^isContainer}}
 {{>enumClass}}{{/isContainer}}{{#isContainer}}{{#mostInnerItems}}
 {{>enumClass}}{{/mostInnerItems}}{{/isContainer}}{{/isEnum}}
 {{#jackson}}
@@ -62,9 +62,30 @@ public {{>sealed}}class {{classname}} {{#parent}}extends {{{.}}}{{/parent}}{{#ve
 {{/isContainer}}
   {{/vars}}
 {{>additional_properties}}
+  {{#jsonbInheritedDiscriminator}}
+  {{#vendorExtensions.x-jsonb-discriminator-defaults}}
+  {{#-first}}
 
+  {
+  {{/-first}}
+    this.{{jsonbDefaultBuilderMethod}} = {{{jsonbDefaultValue}}};
+  {{#-last}}
+  }
+  {{/-last}}
+  {{/vendorExtensions.x-jsonb-discriminator-defaults}}
+  {{/jsonbInheritedDiscriminator}}
+
+{{^vendorExtensions.x-has-readonly-properties}}
+{{>java/discriminator_default_block}}
+{{/vendorExtensions.x-has-readonly-properties}}
+{{#withXml}}
+{{#vendorExtensions.x-has-readonly-properties}}
+{{>java/discriminator_default_block}}
+{{/vendorExtensions.x-has-readonly-properties}}
+{{/withXml}}
 {{#vendorExtensions.x-has-readonly-properties}}{{^withXml}}
   public {{classname}}() {
+{{>java/refined_readonly_defaults}}
   }
 
  {{#jsonb}}@JsonbCreator{{/jsonb}}{{#jackson}}@JsonCreator{{/jackson}}
@@ -73,9 +94,7 @@ public {{>sealed}}class {{classname}} {{#parent}}extends {{{.}}}{{/parent}}{{#ve
     {{#jsonb}}@JsonbProperty(value = "{{baseName}}"{{^required}}, nillable = true{{/required}}){{/jsonb}}{{#jackson}}@JsonProperty(value = JSON_PROPERTY_{{nameInSnakeCase}}{{#required}}, required = true{{/required}}){{/jackson}} {{#useJspecify}}{{>nullable_var_annotations}}{{/useJspecify}}{{>nullableDatatypeWithEnum}} {{name}}{{^-last}}, {{/-last}}
   {{/readOnlyVars}}
   ) {
-  {{#readOnlyVars}}
-    this.{{name}} = {{name}};
-  {{/readOnlyVars}}
+{{>java/readonly_constructor_body}}
   }
   {{/withXml}}{{/vendorExtensions.x-has-readonly-properties}}
   {{#vars}}
@@ -103,6 +122,14 @@ public {{>sealed}}class {{classname}} {{#parent}}extends {{{.}}}{{/parent}}{{#ve
 {{#vendorExtensions.x-extra-annotation}}
   {{{vendorExtensions.x-extra-annotation}}}
 {{/vendorExtensions.x-extra-annotation}}
+{{#jsonbInheritedDiscriminator}}
+  {{#isDiscriminator}}
+  {{#vendorExtensions.x-java-shared-discriminator}}
+  @JsonbTypeSerializer({{{datatypeWithEnum}}}.Serializer.class)
+  {{/vendorExtensions.x-java-shared-discriminator}}
+  @JsonbProperty("{{baseName}}")
+  {{/isDiscriminator}}
+{{/jsonbInheritedDiscriminator}}
 {{#useBeanValidation}}{{>beanValidation}}{{/useBeanValidation}}{{#jackson}}{{> jackson_annotations}}{{/jackson}}  {{#withXml}}{{#isEnum}}{{^isArray}}{{^isMap}} public {{#useJspecify}}{{>nullable_var_annotations}}{{/useJspecify}}{{#lambda.jSpecifyDatatype}}{{{dataType}}}{{/lambda.jSpecifyDatatype}} {{getter}}() {
     if ({{name}} == null) {
       return null;
@@ -133,13 +160,13 @@ public {{>sealed}}class {{classname}} {{#parent}}extends {{{.}}}{{/parent}}{{#ve
   {{#deprecated}}
   @Deprecated
   {{/deprecated}}
-  public {{classname}} {{name}}({{#useJspecify}}{{>nullable_var_annotations}}{{/useJspecify}}{{>nullableDatatypeWithEnum}} {{name}}) {
+  public {{classname}}{{{typeArguments}}} {{name}}({{#useJspecify}}{{>nullable_var_annotations}}{{/useJspecify}}{{>nullableDatatypeWithEnum}} {{name}}) {
     this.{{name}} = {{name}};
     return this;
   }
   {{#isArray}}
 
-  public {{classname}} add{{nameInPascalCase}}Item({{{items.datatypeWithEnum}}} {{name}}Item) {
+  public {{classname}}{{{typeArguments}}} add{{nameInPascalCase}}Item({{{items.datatypeWithEnum}}} {{name}}Item) {
     if (this.{{name}} == null) {
       this.{{name}} = new {{{vendorExtensions.x-java-container-instantiation-type}}}<>();
     }
@@ -149,7 +176,7 @@ public {{>sealed}}class {{classname}} {{#parent}}extends {{{.}}}{{/parent}}{{#ve
   {{/isArray}}
   {{#isMap}}
 
-  public {{classname}} put{{nameInPascalCase}}Item(String key, {{{items.datatypeWithEnum}}} {{name}}Item) {
+  public {{classname}}{{{typeArguments}}} put{{nameInPascalCase}}Item(String key, {{{items.datatypeWithEnum}}} {{name}}Item) {
     if (this.{{name}} == null) {
       this.{{name}} = new {{{vendorExtensions.x-java-container-instantiation-type}}}<>();
     }
@@ -160,6 +187,11 @@ public {{>sealed}}class {{classname}} {{#parent}}extends {{{.}}}{{/parent}}{{#ve
   {{/isReadOnly}}
 
   {{/vars}}
+{{>inherited_required_accessors}}
+{{>java/inherited_fluent_overrides}}
 {{>pojoOverrides}}
+{{#vendorExtensions.x-jsonb-polymorphic}}
+{{>libraries/microprofile/jsonbDeserializer}}
+{{/vendorExtensions.x-jsonb-polymorphic}}
 
 }

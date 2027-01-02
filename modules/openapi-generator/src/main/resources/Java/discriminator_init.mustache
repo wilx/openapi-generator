@@ -1,0 +1,14 @@
+{{^narrowedDiscriminator}}
+{{#discriminator}}
+{{#discriminator.isEnum}}
+{{#readWriteVars}}{{#isDiscriminator}}{{#defaultValue}}
+    this.{{name}} = {{defaultValue}};
+{{/defaultValue}}{{/isDiscriminator}}{{/readWriteVars}}
+{{/discriminator.isEnum}}
+{{^discriminator.isEnum}}
+    {{^model.vendorExtensions.x-java-initializes-discriminator}}
+    this.{{{discriminatorName}}} = this.getClass().getSimpleName();
+    {{/model.vendorExtensions.x-java-initializes-discriminator}}
+{{/discriminator.isEnum}}
+{{/discriminator}}
+{{/narrowedDiscriminator}}

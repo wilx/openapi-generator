@@ -58,7 +58,7 @@ public class Dog extends Animal {
   private String breed;
 
   public Dog() {
-    this.className = this.getClass().getSimpleName();
+    initializeClassName("Dog");
   }
 
   public Dog breed(@javax.annotation.Nullable String breed) {
@@ -77,6 +77,18 @@ public class Dog extends Animal {
 
   public void setBreed(@javax.annotation.Nullable String breed) {
     this.breed = breed;
+  }
+
+  @Override
+  public Dog className(@javax.annotation.Nonnull String className) {
+    super.className(className);
+    return this;
+  }
+
+  @Override
+  public Dog color(@javax.annotation.Nullable String color) {
+    super.color(color);
+    return this;
   }
 
 
@@ -155,6 +167,20 @@ public class Dog extends Animal {
         if (jsonElement.getAsJsonObject().get(requiredField) == null) {
           throw new IllegalArgumentException(String.format(java.util.Locale.ROOT, "The required field `%s` is not found in the JSON string: %s", requiredField, jsonElement.toString()));
         }
+      }
+      JsonElement discriminator = jsonElement.getAsJsonObject().get("className");
+      if (discriminator == null) {
+        return;
+      }
+      if (!discriminator.isJsonPrimitive()) {
+        throw new IllegalArgumentException("missing or invalid discriminator field: <className>");
+      }
+      String discriminatorValue = discriminator.getAsString();
+      switch (discriminatorValue) {
+        case "Dog":
+          break;
+        default:
+          throw new IllegalArgumentException("Invalid discriminator value for Dog: " + discriminatorValue);
       }
   }
 

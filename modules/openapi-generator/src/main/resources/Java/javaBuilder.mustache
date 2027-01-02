@@ -19,7 +19,12 @@ public static class Builder {{#parentModel}}extends {{classname}}.Builder {{/par
       this.instance.{{name}} = JsonNullable.<{{#removeAnnotations}}{{{datatypeWithEnum}}}{{/removeAnnotations}}>of({{name}});
     {{/vendorExtensions.x-is-jackson-optional-nullable}}
     {{^vendorExtensions.x-is-jackson-optional-nullable}}
+      {{#vendorExtensions.x-java-shared-discriminator}}
+      this.instance.{{setter}}({{name}});
+      {{/vendorExtensions.x-java-shared-discriminator}}
+      {{^vendorExtensions.x-java-shared-discriminator}}
       this.instance.{{name}} = {{name}};
+      {{/vendorExtensions.x-java-shared-discriminator}}
     {{/vendorExtensions.x-is-jackson-optional-nullable}}
       return this;
     }
@@ -37,8 +42,8 @@ public static class Builder {{#parentModel}}extends {{classname}}.Builder {{/par
       return this;
    }
     {{#vendorExtensions.x-is-jackson-optional-nullable}}
-    public {{classname}}.Builder {{name}}(JsonNullable<{{#removeAnnotations}}{{{datatypeWithEnum}}}{{/removeAnnotations}}> {{name}}) {
-      this.instance.{{name}} = {{name}};
+    public {{classname}}.Builder {{name}}(org.openapitools.jackson.nullable.JsonNullable<{{#removeAnnotations}}{{{datatypeWithEnum}}}{{/removeAnnotations}}> {{name}}) {
+      super.{{name}}({{name}});
       return this;
     }
     {{/vendorExtensions.x-is-jackson-optional-nullable}}

@@ -1,4 +1,5 @@
 {{#required}}
+{{^vendorExtensions.x-java-required-nullable}}
 {{^isReadOnly}}
 {{^isDiscriminator}}
   @NotNull
@@ -9,6 +10,7 @@
 {{/disableDiscriminatorJsonIgnoreProperties}}
 {{/isDiscriminator}}
 {{/isReadOnly}}
+{{/vendorExtensions.x-java-required-nullable}}
 {{/required}}
 {{^isContainer}}
 {{^isPrimitiveType}}

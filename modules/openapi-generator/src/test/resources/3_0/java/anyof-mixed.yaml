@@ -1,0 +1,35 @@
+openapi: 3.0.3
+info:
+  title: Mixed anyOf representations
+  version: '1'
+paths: {}
+components:
+  schemas:
+    Result:
+      anyOf:
+        - $ref: '#/components/schemas/User'
+        - $ref: '#/components/schemas/Article'
+    User:
+      type: object
+      required: [username]
+      properties:
+        username:
+          type: string
+    Article:
+      type: object
+      required: [headline]
+      properties:
+        headline:
+          type: string
+    Items:
+      anyOf:
+        - type: array
+          items:
+            $ref: '#/components/schemas/User'
+        - type: string
+    Labels:
+      anyOf:
+        - type: object
+          additionalProperties:
+            type: string
+        - type: boolean

@@ -63,6 +63,7 @@ public final class BarCreate extends Entity implements Serializable {
 
   public BarCreate() {
 
+    initializeAtType("Bar_Create");
   }
 
   public BarCreate barPropA(@jakarta.annotation.Nullable String barPropA) {
@@ -140,36 +141,36 @@ public final class BarCreate extends Entity implements Serializable {
     this.foo = foo;
   }
 
-
   @Override
   public BarCreate href(@jakarta.annotation.Nullable String href) {
-    this.setHref(href);
+    super.href(href);
     return this;
   }
 
   @Override
   public BarCreate id(@jakarta.annotation.Nullable String id) {
-    this.setId(id);
+    super.id(id);
     return this;
   }
 
   @Override
   public BarCreate atSchemaLocation(@jakarta.annotation.Nullable String atSchemaLocation) {
-    this.setAtSchemaLocation(atSchemaLocation);
+    super.atSchemaLocation(atSchemaLocation);
     return this;
   }
 
   @Override
   public BarCreate atBaseType(@jakarta.annotation.Nullable String atBaseType) {
-    this.setAtBaseType(atBaseType);
+    super.atBaseType(atBaseType);
     return this;
   }
 
   @Override
   public BarCreate atType(@jakarta.annotation.Nonnull String atType) {
-    this.setAtType(atType);
+    super.atType(atType);
     return this;
   }
+
 
   @Override
   public boolean equals(Object o) {

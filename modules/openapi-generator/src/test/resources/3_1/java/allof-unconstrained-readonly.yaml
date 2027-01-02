@@ -1,0 +1,47 @@
+openapi: 3.1.0
+info: { title: Refinements of read-only unconstrained properties, version: "1" }
+paths: {}
+components:
+  schemas:
+    Event:
+      type: object
+      required: [kind]
+      discriminator:
+        propertyName: kind
+      properties:
+        kind: { type: string }
+        added:
+          description: The new value
+          readOnly: true
+        removed: { readOnly: true }
+    Change:
+      allOf:
+        - $ref: '#/components/schemas/Event'
+        - type: object
+          properties:
+            added: { readOnly: true }
+    Rename:
+      allOf:
+        - $ref: '#/components/schemas/Change'
+        - type: object
+          properties:
+            added: { type: string, readOnly: true }
+            removed: { type: integer, format: int64, readOnly: true }
+    Tags:
+      allOf:
+        - $ref: '#/components/schemas/Change'
+        - type: object
+          properties:
+            added:
+              type: array
+              items: { type: string }
+            removed:
+              type: array
+              readOnly: true
+              items: { type: string }
+    StatusChange:
+      allOf:
+        - $ref: '#/components/schemas/Change'
+        - type: object
+          properties:
+            added: { type: string, enum: [in-progress, done] }

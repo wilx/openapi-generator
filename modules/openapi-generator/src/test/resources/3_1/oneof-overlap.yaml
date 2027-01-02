@@ -1,0 +1,33 @@
+openapi: 3.1.0
+info: {title: Nested exclusive alternatives, version: '1'}
+paths: {}
+components:
+  schemas:
+    Record:
+      type: object
+      required: [kind, ids]
+      properties:
+        kind: {const: EVENT}
+        ids:
+          type: array
+          minItems: 1
+          items:
+            oneOf:
+              - {enum: [1, 2]}
+              - {enum: [2, 3]}
+    Ambiguous:
+      oneOf:
+        - $ref: '#/components/schemas/Record'
+        - type: object
+          required: [kind, ids]
+          properties:
+            kind: {const: EVENT}
+            ids: {const: [1]}
+    Unique:
+      oneOf:
+        - $ref: '#/components/schemas/Record'
+        - type: object
+          required: [kind, ids]
+          properties:
+            kind: {const: EVENT}
+            ids: {const: [2]}

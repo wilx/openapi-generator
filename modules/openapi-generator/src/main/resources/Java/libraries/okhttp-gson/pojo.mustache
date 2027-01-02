@@ -41,11 +41,15 @@ import {{invokerPackage}}.JSON;
 {{#vendorExtensions.x-class-extra-annotation}}
 {{{.}}}
 {{/vendorExtensions.x-class-extra-annotation}}
-public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtensions.x-implements}}{{#-first}}implements {{{.}}}{{/-first}}{{^-first}}, {{{.}}}{{/-first}}{{#-last}} {{/-last}}{{/vendorExtensions.x-implements}}{
+{{#gsonAdapter}}
+@com.google.gson.annotations.JsonAdapter({{classname}}.{{gsonAdapter}}.class)
+{{/gsonAdapter}}
+{{#vendorExtensions.x-java-anyof-jackson}}{{>java/anyof_jackson_implementation}}{{/vendorExtensions.x-java-anyof-jackson}}public {{#vendorExtensions.x-java-anyof-base}}abstract {{/vendorExtensions.x-java-anyof-base}}class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtensions.x-implements}}{{#-first}}implements {{{.}}}{{/-first}}{{^-first}}, {{{.}}}{{/-first}}{{#-last}} {{/-last}}{{/vendorExtensions.x-implements}}{
 {{#serializableModel}}
   private static final long serialVersionUID = 1L;
 
 {{/serializableModel}}
+{{>java/bounded_type_adapter}}
   {{#vars}}
     {{#isEnum}}
     {{^isContainer}}
@@ -83,16 +87,8 @@ public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtens
     super();
     {{/parcelableModel}}
     {{/parent}}
-    {{#discriminator}}
-    {{#discriminator.isEnum}}
-{{#readWriteVars}}{{#isDiscriminator}}{{#defaultValue}}
-    this.{{name}} = {{defaultValue}};
-{{/defaultValue}}{{/isDiscriminator}}{{/readWriteVars}}
-    {{/discriminator.isEnum}}
-    {{^discriminator.isEnum}}
-    this.{{{discriminatorName}}} = this.getClass().getSimpleName();
-    {{/discriminator.isEnum}}
-    {{/discriminator}}
+{{>discriminator_init}}
+{{>java/refined_readonly_defaults}}
   }
   {{#vendorExtensions.x-has-readonly-properties}}
   {{^withXml}}
@@ -102,10 +98,10 @@ public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtens
      {{{datatypeWithEnum}}} {{name}}{{^-last}}, {{/-last}}
   {{/readOnlyVars}}
   ) {
-    this();
-  {{#readOnlyVars}}
-    this.{{name}} = {{name}};
-  {{/readOnlyVars}}
+{{>readonly_constructor_body}}
+  {{#vendorExtensions.x-java-init-discriminator}}
+{{>discriminator_init}}
+  {{/vendorExtensions.x-java-init-discriminator}}
   }
   {{/withXml}}
   {{/vendorExtensions.x-has-readonly-properties}}
@@ -115,13 +111,13 @@ public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtens
   {{#deprecated}}
   @Deprecated
   {{/deprecated}}
-  public {{classname}} {{name}}({{>nullable_var_annotations}} {{{datatypeWithEnum}}} {{name}}) {
+  public {{classname}}{{{typeArguments}}} {{name}}({{>nullable_var_annotations}} {{{datatypeWithEnum}}} {{name}}) {
     this.{{name}} = {{name}};
     return this;
   }
   {{#isArray}}
 
-  public {{classname}} add{{nameInPascalCase}}Item({{{items.datatypeWithEnum}}} {{name}}Item) {
+  public {{classname}}{{{typeArguments}}} add{{nameInPascalCase}}Item({{{items.datatypeWithEnum}}} {{name}}Item) {
     if (this.{{name}} == null) {
       this.{{name}} = new {{{vendorExtensions.x-java-container-instantiation-type}}}<>();
     }
@@ -131,7 +127,7 @@ public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtens
   {{/isArray}}
   {{#isMap}}
 
-  public {{classname}} put{{nameInPascalCase}}Item(String key, {{{items.datatypeWithEnum}}} {{name}}Item) {
+  public {{classname}}{{{typeArguments}}} put{{nameInPascalCase}}Item(String key, {{{items.datatypeWithEnum}}} {{name}}Item) {
     if (this.{{name}} == null) {
       this.{{name}} = new {{{vendorExtensions.x-java-container-instantiation-type}}}<>();
     }
@@ -189,6 +185,8 @@ public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtens
   {{/isReadOnly}}
 
   {{/vars}}
+{{>inherited_required_accessors}}
+{{>java/inherited_fluent_overrides}}
 {{>libraries/okhttp-gson/additional_properties}}
 
 
@@ -204,7 +202,7 @@ public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtens
     if (o == null || getClass() != o.getClass()) {
       return false;
     }{{#hasVars}}
-    {{classname}} {{classVarName}} = ({{classname}}) o;
+    {{classname}}{{{typeWildcards}}} {{classVarName}} = ({{classname}}{{{typeWildcards}}}) o;
     return {{#vars}}{{#isByteArray}}Arrays{{/isByteArray}}{{^isByteArray}}Objects{{/isByteArray}}.equals(this.{{name}}, {{classVarName}}.{{name}}){{^-last}} &&
         {{/-last}}{{/vars}}{{#isAdditionalPropertiesTrue}}{{^vendorExtensions.x-inherits-additional-properties}}&&
         Objects.equals(this.additionalProperties, {{classVarName}}.additionalProperties){{/vendorExtensions.x-inherits-additional-properties}}{{/isAdditionalPropertiesTrue}}{{#parent}} &&
@@ -213,9 +211,7 @@ public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtens
   {{/useReflectionEqualsHashCode}}
   }{{#vendorExtensions.x-jackson-optional-nullable-helpers}}
 
-  private static <T> boolean equalsNullable(JsonNullable<T> a, JsonNullable<T> b) {
-    return a == b || (a != null && b != null && a.isPresent() && b.isPresent() && Objects.deepEquals(a.get(), b.get()));
-  }{{/vendorExtensions.x-jackson-optional-nullable-helpers}}
+{{>equals_nullable}}{{/vendorExtensions.x-jackson-optional-nullable-helpers}}
 
   @Override
   public int hashCode() {
@@ -326,16 +322,18 @@ public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtens
 
   static {
     // a set of all properties/fields (JSON key names)
-    {{#hasVars}}
-    openapiFields = new HashSet<String>(Arrays.asList({{#allVars}}"{{baseName}}"{{^-last}}, {{/-last}}{{/allVars}}));
-    {{/hasVars}}
-    {{^hasVars}}
+    {{#allVars}}
+    {{#-first}}
+    openapiFields = new HashSet<String>(Arrays.asList({{#model.allVars}}"{{baseName}}"{{^-last}}, {{/-last}}{{/model.allVars}}));
+    {{/-first}}
+    {{/allVars}}
+    {{^allVars}}
     openapiFields = new HashSet<String>(0);
-    {{/hasVars}}
+    {{/allVars}}
 
     // a set of required properties/fields (JSON key names)
     {{#hasRequired}}
-    openapiRequiredFields = new HashSet<String>(Arrays.asList({{#requiredVars}}"{{baseName}}"{{^-last}}, {{/-last}}{{/requiredVars}}));
+    openapiRequiredFields = new HashSet<String>(Arrays.asList({{#responseRequiredVars}}"{{baseName}}"{{^-last}}, {{/-last}}{{/responseRequiredVars}}));
     {{/hasRequired}}
     {{^hasRequired}}
     openapiRequiredFields = new HashSet<String>(0);
@@ -365,7 +363,7 @@ public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtens
         }
       }
       {{/isAdditionalPropertiesTrue}}
-      {{#requiredVars}}
+      {{#responseRequiredVars}}
       {{#-first}}
 
       // check to make sure all required properties/fields are present in the JSON string
@@ -375,13 +373,13 @@ public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtens
         }
       }
       {{/-first}}
-      {{/requiredVars}}
+      {{/responseRequiredVars}}
       {{/hasChildren}}
       {{^discriminator}}
-      {{#hasVars}}
+      {{#responseVars}}
+      {{#-first}}
         JsonObject jsonObj = jsonElement.getAsJsonObject();
-      {{/hasVars}}
-      {{#vars}}
+      {{/-first}}
       {{#vendorExtensions.x-java-not-string-enum-values}}
         if (jsonObj.get("{{{baseName}}}") != null
                 && !jsonObj.get("{{{baseName}}}").isJsonNull()
@@ -505,23 +503,14 @@ public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtens
       {{/required}}
       {{/isEnumRef}}
       {{/isContainer}}
-      {{/vars}}
+      {{/responseVars}}
       {{/discriminator}}
-      {{#hasChildren}}
-      {{#discriminator}}
-
-      String discriminatorValue = jsonElement.getAsJsonObject().get("{{{propertyBaseName}}}").getAsString();
-      switch (discriminatorValue) {
-      {{#mappedModels}}
-        case "{{mappingName}}":
-          {{modelName}}.validateJsonElement(jsonElement);
-          break;
-      {{/mappedModels}}
-        default:
-          throw new IllegalArgumentException(String.format(java.util.Locale.ROOT, "The value of the `{{{propertyBaseName}}}` field `%s` does not match any key defined in the discriminator's mapping.", discriminatorValue));
-      }
-      {{/discriminator}}
-      {{/hasChildren}}
+      {{#narrowedDiscriminator}}
+      validateDiscriminator(jsonElement);
+      {{/narrowedDiscriminator}}
+      {{^narrowedDiscriminator}}
+{{>gson_validate_discriminator}}
+      {{/narrowedDiscriminator}}
   }
 
 {{^hasChildren}}
@@ -614,7 +603,7 @@ public class {{classname}} {{#parent}}extends {{{.}}} {{/parent}}{{#vendorExtens
    * @return An instance of {{classname}}
    * @throws IOException if the JSON string is invalid with respect to {{classname}}
    */
-  public static {{{classname}}} fromJson(String jsonString) throws IOException {
+  public static {{{classname}}}{{{typeWildcards}}} fromJson(String jsonString) throws IOException {
     return JSON.getGson().fromJson(jsonString, {{{classname}}}.class);
   }
 

@@ -53,6 +53,7 @@ public class ChildSchema extends Parent {
   private String prop1;
 
   public ChildSchema() { 
+    initializeObjectType("ChildSchema");
   }
 
   public ChildSchema prop1(@javax.annotation.Nullable String prop1) {
@@ -77,6 +78,12 @@ public class ChildSchema extends Parent {
   @JsonInclude(value = JsonInclude.Include.USE_DEFAULTS)
   public void setProp1(@javax.annotation.Nullable String prop1) {
     this.prop1 = prop1;
+  }
+
+  @Override
+  public ChildSchema objectType(@javax.annotation.Nullable String objectType) {
+    super.objectType(objectType);
+    return this;
   }
 
   /**

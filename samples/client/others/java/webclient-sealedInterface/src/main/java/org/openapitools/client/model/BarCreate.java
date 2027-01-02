@@ -59,6 +59,7 @@ public class BarCreate extends Entity {
 
   public BarCreate() {
 
+    initializeAtType("Bar_Create");
   }
 
   public BarCreate barPropA(@javax.annotation.Nullable String barPropA) {
@@ -134,6 +135,36 @@ public class BarCreate extends Entity {
   @JsonInclude(value = JsonInclude.Include.USE_DEFAULTS)
   public void setFoo(@javax.annotation.Nullable FooRefOrValue foo) {
     this.foo = foo;
+  }
+
+  @Override
+  public BarCreate href(@javax.annotation.Nullable String href) {
+    super.href(href);
+    return this;
+  }
+
+  @Override
+  public BarCreate id(@javax.annotation.Nullable String id) {
+    super.id(id);
+    return this;
+  }
+
+  @Override
+  public BarCreate atSchemaLocation(@javax.annotation.Nullable String atSchemaLocation) {
+    super.atSchemaLocation(atSchemaLocation);
+    return this;
+  }
+
+  @Override
+  public BarCreate atBaseType(@javax.annotation.Nullable String atBaseType) {
+    super.atBaseType(atBaseType);
+    return this;
+  }
+
+  @Override
+  public BarCreate atType(@javax.annotation.Nonnull String atType) {
+    super.atType(atType);
+    return this;
   }
 
 

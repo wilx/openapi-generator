@@ -28,6 +28,85 @@ public class OpenApiEvaluator implements Validator<OpenAPI> {
     }
 
     /**
+     * Check discriminator names before generation without running optional recommendations.
+     * A property can be declared or required by any member of an allOf composition.
+     *
+     * @param specification the parsed OpenAPI document
+     * @return errors for discriminator properties missing from the declaring schema
+     */
+    public static ValidationResult validateDiscriminatorProperties(OpenAPI specification) {
+        ValidationResult result = new ValidationResult();
+        if (specification == null) {
+            return result;
+        }
+
+        Map<Schema<?>, String> names = new IdentityHashMap<>();
+        ModelUtils.getSchemas(specification).forEach((name, schema) -> names.put(schema, name));
+        ValidationRule rule = ValidationRule.error("Missing discriminator property", (Schema<?> schema) ->
+                isDiscriminatorPropertyMissing(specification, schema, schema.getDiscriminator().getPropertyName(),
+                        new IdentityHashMap<>())
+                        ? ValidationRule.Fail.empty() : ValidationRule.Pass.empty());
+
+        for (Schema<?> schema : ModelUtils.getAllSchemasInDocument(specification)) {
+            if (schema.getDiscriminator() == null || schema.getDiscriminator().getPropertyName() == null) {
+                continue;
+            }
+            if (rule.evaluate(schema).failed()) {
+                String name = names.get(schema);
+                String owner = name == null ? "Inline schema" : "Schema '" + name + "'";
+                result.addResult(Validated.invalid(rule, String.format(Locale.ROOT,
+                        "%s defines discriminator '%s', but the property is missing from both 'properties' and 'required', "
+                                + "including inherited declarations.", owner, schema.getDiscriminator().getPropertyName())));
+            }
+        }
+        return result;
+    }
+
+    private static boolean isDiscriminatorPropertyMissing(OpenAPI specification, Schema<?> schema, String propertyName,
+                                                          Map<Schema<?>, Boolean> missing) {
+        // Union alternatives may supply the property.
+        if (schema == null || ModelUtils.hasOneOf(schema) || ModelUtils.hasAnyOf(schema)) {
+            return false;
+        }
+        // Visit shared ancestors once per discriminator. A cycle or an unresolved
+        // reference (which resolves to itself) cannot establish absence.
+        Boolean known = missing.putIfAbsent(schema, false);
+        if (known != null) {
+            return known;
+        }
+        if ((schema.getProperties() != null && schema.getProperties().containsKey(propertyName))
+                || (schema.getRequired() != null && schema.getRequired().contains(propertyName))) {
+            return false;
+        }
+        if (schema.get$ref() != null && !isDiscriminatorPropertyMissing(specification,
+                ModelUtils.getReferencedSchema(specification, schema), propertyName, missing)) {
+            return false;
+        }
+        if (schema.getAllOf() != null) {
+            for (Schema<?> member : schema.getAllOf()) {
+                if (!isDiscriminatorPropertyMissing(specification, member, propertyName, missing)) {
+                    return false;
+                }
+            }
+        }
+        missing.put(schema, true);
+        return true;
+    }
+
+    /**
+     * Check exclusivity before normalization, without enabling unrelated recommendations.
+     *
+     * @param specification the parsed OpenAPI document
+     * @return advisory findings for oneOf declarations and for uses where
+     *         additional constraints rule out every exclusive match. A restricted
+     *         use is reported once per caller, property path and union.
+     */
+    public ValidationResult validateOneOfOverlaps(OpenAPI specification) {
+        return specification != null && ruleConfiguration.isEnableOneOfOverlap()
+                ? OneOfOverlapValidator.validate(specification) : new ValidationResult();
+    }
+
+    /**
      * Validates input, resulting in a instance of {@link ValidationResult} which provides details on all validations performed (success, error, warning).
      *
      * @param specification The {@link OpenAPI} object instance to be validated.
@@ -35,8 +114,9 @@ public class OpenApiEvaluator implements Validator<OpenAPI> {
      */
     @Override
     public ValidationResult validate(OpenAPI specification) {
-        ValidationResult validationResult = new ValidationResult();
+        ValidationResult validationResult = validateDiscriminatorProperties(specification);
         if (specification == null) return validationResult;
+        validationResult.consume(validateOneOfOverlaps(specification));
 
         OpenApiParameterValidations parameterValidations = new OpenApiParameterValidations(ruleConfiguration);
         OpenApiSecuritySchemeValidations securitySchemeValidations = new OpenApiSecuritySchemeValidations(ruleConfiguration);

@@ -50,6 +50,18 @@ public class ChildWithNullable extends ParentWithNullable {
     return this;
   }
 
+  @Override
+  public ChildWithNullable type(TypeEnum type) {
+    super.type(type);
+    return this;
+  }
+
+  @Override
+  public ChildWithNullable nullableProperty(String nullableProperty) {
+    super.nullableProperty(nullableProperty);
+    return this;
+  }
+
 
   /**
     * Create a string representation of this pojo.

@@ -15,20 +15,33 @@
         value = v;
     }
 
+    {{#vendorExtensions.x-java-refined-enum}}
+    @com.fasterxml.jackson.annotation.JsonValue
+    {{/vendorExtensions.x-java-refined-enum}}
     public {{dataType}} value() {
         return value;
     }
 
     @Override
+    {{^vendorExtensions.x-java-refined-enum}}
     {{#jackson}}
     @JsonValue
     {{/jackson}}
+    {{/vendorExtensions.x-java-refined-enum}}
     public String toString() {
         return String.valueOf(value);
     }
 
     {{#jackson}}
     @JsonCreator
+    {{/jackson}}
+    {{^jackson}}
+    {{#vendorExtensions.x-java-refined-enum}}
+    @com.fasterxml.jackson.annotation.JsonCreator
+    {{/vendorExtensions.x-java-refined-enum}}
+    {{#vendorExtensions.x-java-shared-discriminator}}
+    @com.fasterxml.jackson.annotation.JsonCreator
+    {{/vendorExtensions.x-java-shared-discriminator}}
     {{/jackson}}
     public static {{datatypeWithEnum}} fromValue({{dataType}} value) {
         for ({{{datatypeWithEnum}}}{{^datatypeWithEnum}}{{{classname}}}{{/datatypeWithEnum}} b : {{{datatypeWithEnum}}}{{^datatypeWithEnum}}{{{classname}}}{{/datatypeWithEnum}}.values()) {

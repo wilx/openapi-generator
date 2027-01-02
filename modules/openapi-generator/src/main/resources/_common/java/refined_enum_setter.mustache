@@ -1,0 +1,11 @@
+  {{#isMap}}
+  @{{#isJsonb}}jakarta{{/isJsonb}}{{^isJsonb}}{{rootJavaEEPackage}}{{/isJsonb}}.json.bind.annotation.JsonbTypeAdapter({{nameInPascalCase}}MapAdapter.class)
+  {{/isMap}}
+  {{^isContainer}}
+  {{#isJsonb}}
+  @jakarta.json.bind.annotation.JsonbTypeAdapter({{datatypeWithEnum}}.Adapter.class)
+  {{/isJsonb}}
+  {{^isJsonb}}
+  @JsonbTypeDeserializer({{datatypeWithEnum}}.Deserializer.class)
+  {{/isJsonb}}
+  {{/isContainer}}

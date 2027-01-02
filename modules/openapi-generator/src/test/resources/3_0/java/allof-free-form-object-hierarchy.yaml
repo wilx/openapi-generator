@@ -1,0 +1,34 @@
+openapi: 3.0.3
+info: { title: Inherited object documentation, version: '1' }
+paths: {}
+components:
+  schemas:
+    Document:
+      type: object
+      required: [attributes, links]
+      properties:
+        attributes: { type: object, description: Document attributes }
+        links: { type: object, description: Document links }
+    LabeledDocument:
+      allOf:
+        - $ref: '#/components/schemas/Document'
+        - type: object
+          properties:
+            attributes: { type: object, description: Labeled attributes }
+            links: { type: object, description: Labeled links }
+    UserDocument:
+      allOf:
+        - $ref: '#/components/schemas/LabeledDocument'
+        - type: object
+          properties:
+            attributes: { $ref: '#/components/schemas/UserData' }
+    PlainDocument:
+      allOf:
+        - $ref: '#/components/schemas/Document'
+        - type: object
+          properties:
+            links: { type: object, description: Plain links }
+    UserData:
+      type: object
+      properties:
+        id: { type: string }

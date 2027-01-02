@@ -110,6 +110,10 @@ public class Animal {
     this.color = color;
   }
 
+  final void initializeClassName(String value) {
+    this.className = value;
+  }
+
 
   /**
    * Return true if this Animal object is equal to o.

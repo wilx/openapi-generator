@@ -1,0 +1,33 @@
+openapi: 3.0.1
+info: { title: Constrained Java Object properties, version: "1" }
+paths: {}
+components:
+  schemas:
+    Constrained:
+      type: object
+      required: [kind]
+      discriminator:
+        propertyName: kind
+      properties:
+        added: { type: object }
+        removed: { type: object }
+        name: { minLength: 3 }
+        flag: { not: { type: string } }
+        choice: {}
+        kind: { type: string }
+    Detail:
+      allOf:
+        - $ref: '#/components/schemas/Constrained'
+        - type: object
+          properties:
+            # The first two properties cannot be present under both contracts.
+            added: { type: array, items: { type: string } }
+            removed: { type: integer }
+            # A typeless schema can still constrain values.
+            name: { type: string }
+            flag: { type: boolean }
+            choice: { $ref: '#/components/schemas/Either' }
+    Either:
+      oneOf:
+        - type: string
+        - type: integer

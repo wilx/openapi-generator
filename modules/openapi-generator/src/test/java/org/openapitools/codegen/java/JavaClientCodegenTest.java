@@ -17,12 +17,19 @@
 
 package org.openapitools.codegen.java;
 
+import com.fasterxml.jackson.annotation.JsonPropertyOrder;
+import com.fasterxml.jackson.annotation.JsonTypeName;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonMappingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.github.javaparser.JavaParser;
 import com.github.javaparser.StaticJavaParser;
 import com.github.javaparser.ast.CompilationUnit;
+import com.github.javaparser.ast.body.EnumDeclaration;
 import com.github.javaparser.ast.body.FieldDeclaration;
 import com.github.javaparser.ast.body.MethodDeclaration;
+import com.github.javaparser.ast.body.TypeDeclaration;
 import com.github.javaparser.ast.expr.Expression;
 import com.github.javaparser.ast.expr.MethodCallExpr;
 import com.github.javaparser.ast.stmt.ForEachStmt;
@@ -31,6 +38,10 @@ import com.github.javaparser.ast.stmt.IfStmt;
 import com.github.javaparser.ast.stmt.TryStmt;
 import com.github.javaparser.ast.visitor.VoidVisitorAdapter;
 import com.google.common.collect.ImmutableMap;
+import com.google.gson.Gson;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonParser;
+import com.google.gson.reflect.TypeToken;
 import io.swagger.parser.OpenAPIParser;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
@@ -40,15 +51,21 @@ import io.swagger.v3.oas.models.parameters.RequestBody;
 import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.parser.core.models.ParseOptions;
 import io.swagger.v3.parser.util.SchemaTypeUtil;
+import jakarta.json.bind.Jsonb;
+import jakarta.json.bind.JsonbBuilder;
+import jakarta.json.bind.JsonbConfig;
+import jakarta.json.bind.serializer.JsonbDeserializer;
 import lombok.Getter;
 import lombok.SneakyThrows;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.Assertions;
 import org.openapitools.codegen.*;
 import org.openapitools.codegen.config.CodegenConfigurator;
+import org.openapitools.codegen.config.GlobalSettings;
 import org.openapitools.codegen.java.assertions.JavaFileAssert;
 import org.openapitools.codegen.languages.AbstractJavaCodegen;
 import org.openapitools.codegen.languages.JavaClientCodegen;
+import org.openapitools.codegen.languages.JavaMicronautAbstractCodegen;
 import org.openapitools.codegen.languages.features.BeanValidationFeatures;
 import org.openapitools.codegen.languages.features.CXFServerFeatures;
 import org.openapitools.codegen.meta.features.SecurityFeature;
@@ -57,6 +74,8 @@ import org.openapitools.codegen.model.ModelsMap;
 import org.openapitools.codegen.model.OperationMap;
 import org.openapitools.codegen.model.OperationsMap;
 import org.openapitools.codegen.testutils.ConfigAssert;
+import org.openapitools.jackson.nullable.JsonNullable;
+import org.openapitools.jackson.nullable.JsonNullableModule;
 import org.testng.Assert;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -64,6 +83,9 @@ import org.testng.annotations.Test;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.net.URL;
 import java.net.URLClassLoader;
@@ -82,6 +104,7 @@ import javax.tools.ToolProvider;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.entry;
 import static org.assertj.core.api.InstanceOfAssertFactories.FILE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -636,6 +659,21 @@ public class JavaClientCodegenTest {
 
         assertThat(output.resolve("src/main/java/org/openapitools/client/api/QueryApi.java"))
                 .content().contains("import java.time.Instant;");
+    }
+
+    @Test
+    public void testRetrofit2GradleAnnotationApiMatchesGeneratedNamespace() {
+        for (boolean useJakartaEe : new boolean[]{false, true}) {
+            final Map<String, File> files = generateFromContract("src/test/resources/3_0/petstore.yaml", RETROFIT_2,
+                    Map.of(JavaClientCodegen.USE_JAKARTA_EE, useJakartaEe));
+            final String version = useJakartaEe ? "2.1.1" : "1.3.5";
+
+            assertThat(files.get("Pet.java")).content()
+                    .contains(useJakartaEe ? "@jakarta.annotation.Generated" : "@javax.annotation.Generated");
+            assertThat(files.get("build.gradle")).content()
+                    .contains("jakarta_annotation_version = \"" + version + "\"",
+                            "jakarta.annotation:jakarta.annotation-api:$jakarta_annotation_version");
+        }
     }
 
     @Test
@@ -3774,7 +3812,7 @@ public class JavaClientCodegenTest {
     }
 
     @Test
-    public void testInheritedInlineEnumThatIsNarrowedIsKeptInChildModel() {
+    public void testNarrowedDiscriminatorUsesInheritedInlineEnum() {
         final Path output = newTempFolder();
         final CodegenConfigurator configurator = new CodegenConfigurator()
                 .setGeneratorName(JAVA_GENERATOR)
@@ -3791,10 +3829,9 @@ public class JavaClientCodegenTest {
         assertFileContains(modelDir.resolve("Animal.java"),
                 "public enum TypeEnum", "CAT(String.valueOf(\"cat\"))", "DOG(String.valueOf(\"dog\"))");
 
-        // narrowed child enum must be kept in child model
-        assertFileContains(modelDir.resolve("Dog.java"),
-                "public class Dog extends Animal", "public enum TypeEnum", "DOG(String.valueOf(\"dog\"))", "private TypeEnum type");
-        assertFileNotContains(modelDir.resolve("Dog.java"), "CAT(String.valueOf(\"cat\"))");
+        assertFileContains(modelDir.resolve("Dog.java"), "public class Dog extends Animal",
+                "super.setType(TypeEnum.DOG)", "public void setType(TypeEnum type)", "public Dog type(TypeEnum type)");
+        assertFileNotContains(modelDir.resolve("Dog.java"), "public enum TypeEnum", "private TypeEnum type");
     }
 
     @Test
@@ -4290,6 +4327,3365 @@ public class JavaClientCodegenTest {
 
         validateJavaSourceFiles(files);
         assertFileContains(output.resolve("src/main/java/xyz/abcdef/api/DepartmentApi.java"), "if (filter != null) {");
+    }
+
+    @DataProvider
+    public Iterator<AllOfClient> allOfClientLibraries() {
+        List<AllOfClient> clients = new ArrayList<>();
+        for (Library library : Library.values()) {
+            clients.add(new AllOfClient(JAVA_GENERATOR, library.value, library.defaultSerializer));
+        }
+        clients.add(new AllOfClient(JAVA_GENERATOR, FEIGN_HC5, Serializer.JACKSON));
+        androidClientLibraries().forEachRemaining(clients::add);
+        clients.add(new AllOfClient("java-helidon-client", "mp", Serializer.JACKSON));
+        clients.add(new AllOfClient("java-helidon-client", "se", Serializer.JACKSON));
+        clients.add(new AllOfClient("java-micronaut-client", null, Serializer.JACKSON));
+        clients.add(new AllOfClient("jaxrs-cxf-client", null, Serializer.JACKSON));
+        return clients.iterator();
+    }
+
+    @DataProvider
+    public Iterator<AllOfClient> androidClientLibraries() {
+        return List.of(new AllOfClient("android", "volley", Serializer.GSON),
+                new AllOfClient("android", "httpclient", Serializer.GSON)).iterator();
+    }
+
+    @DataProvider
+    public Iterator<Boolean> openApiNullableModes() {
+        return List.of(false, true).iterator();
+    }
+
+    @DataProvider
+    public Iterator<AllOfClient> nullableClientLibraries() {
+        return withNullableVariants(allOfClientLibraries());
+    }
+
+    @DataProvider
+    public Iterator<AllOfClient> nullableClients() {
+        return withNullableVariants(discriminatorClients());
+    }
+
+    private static Iterator<AllOfClient> withNullableVariants(Iterator<AllOfClient> clients) {
+        List<AllOfClient> variants = new ArrayList<>();
+        clients.forEachRemaining(client -> {
+            variants.add(client);
+            // Android ignores the option. MicroProfile and okhttp force it off.
+            // okhttp-gson is a separate library and does use the option.
+            if (!client.isAndroid() && !MICROPROFILE.equals(client.library) && !OKHTTP.equals(client.library)) {
+                variants.add(new AllOfClient(client.generator, client.library, client.serializer, true));
+            }
+        });
+        return variants.iterator();
+    }
+
+    private static final class AllOfClient {
+        final String generator;
+        final String library;
+        final Serializer serializer;
+        final boolean openApiNullable;
+
+        AllOfClient(String generator, String library, Serializer serializer) {
+            this(generator, library, serializer, false);
+        }
+
+        AllOfClient(String generator, String library, Serializer serializer, boolean openApiNullable) {
+            this.generator = generator;
+            this.library = library;
+            this.serializer = serializer;
+            this.openApiNullable = openApiNullable;
+        }
+
+        @Override
+        public String toString() {
+            return generator + (library == null ? "" : "/" + library) + "/" + serializer
+                    + " openApiNullable=" + openApiNullable;
+        }
+
+        boolean hasReadOnlyConstructor() {
+            return JAVA_GENERATOR.equals(generator);
+        }
+
+        boolean isAndroid() {
+            return "android".equals(generator);
+        }
+
+        boolean usesDiscriminator() {
+            return serializer != Serializer.GSON && (JAVA_GENERATOR.equals(generator) || isMicronaut());
+        }
+
+        boolean usesConstructorDelegation() {
+            return OKHTTP_GSON.equals(library) || NATIVE.equals(library);
+        }
+
+        boolean hasFluentMethods() {
+            return !isAndroid();
+        }
+
+        boolean hasValueEquality() {
+            return !"java-helidon-client".equals(generator);
+        }
+
+        boolean hasGeneratedGsonMethods() {
+            return serializer == Serializer.GSON && (OKHTTP_GSON.equals(library) || OKHTTP.equals(library));
+        }
+
+        boolean isMicronaut() {
+            return "java-micronaut-client".equals(generator);
+        }
+
+        Map<String, File> models(String fixture) {
+            return generate(fixture, config -> {
+                if (isMicronaut()) {
+                    // Plain Jackson cannot use Micronaut's introspected required-argument constructor.
+                    config.addAdditionalProperty(JavaMicronautAbstractCodegen.OPT_REQUIRED_PROPERTIES_IN_CONSTRUCTOR, false);
+                }
+            });
+        }
+
+        Map<String, File> constructorModels(String fixture) {
+            return generate(fixture, config -> {
+                if (NATIVE.equals(library)) {
+                    config.addAdditionalProperty(JavaClientCodegen.USE_JAKARTA_EE, true);
+                }
+            });
+        }
+
+        Map<String, File> generate(String fixture, Consumer<CodegenConfigurator> customize) {
+            return generateFromSpec("src/test/resources/3_0/java/" + fixture + ".yaml", customize);
+        }
+
+        Map<String, File> documentedModels(String fixture) {
+            return generateModels(inputWithSerializer(fixture));
+        }
+
+        ClientOptInput inputWithSerializer(String fixture) {
+            return modelInput("src/test/resources/" + fixture + ".yaml", config -> {
+                if (JAVA_GENERATOR.equals(generator)) {
+                    config.addAdditionalProperty(CodegenConstants.SERIALIZATION_LIBRARY, serializer.toString());
+                }
+            });
+        }
+
+        Map<String, File> generateFromSpec(String inputSpec, Consumer<CodegenConfigurator> customize) {
+            return generateModels(modelInput(inputSpec, customize));
+        }
+
+        private ClientOptInput modelInput(String inputSpec, Consumer<CodegenConfigurator> customize) {
+            CodegenConfigurator config = new CodegenConfigurator()
+                    .setGeneratorName(generator)
+                    .setInputSpec(inputSpec)
+                    .setOutputDir(newTempFolder().toString())
+                    .setModelPackage("org.openapitools.client.model")
+                    .addGlobalProperty(MODELS, "")
+                    .addGlobalProperty(MODEL_TESTS, "false")
+                    .addGlobalProperty(MODEL_DOCS, "false")
+                    .addAdditionalProperty(SUPPORT_URL_QUERY, false)
+                    .addAdditionalProperty(JavaClientCodegen.OPENAPI_NULLABLE, openApiNullable)
+                    .addAdditionalProperty(BeanValidationFeatures.USE_BEANVALIDATION, false);
+            if (library != null) {
+                config.setLibrary(library);
+            }
+            if (MICROPROFILE.equals(library)) {
+                // Use the Jakarta JSON-B version available on the test classpath.
+                config.addAdditionalProperty(MICROPROFILE_REST_CLIENT_VERSION, "3.0");
+            }
+            customize.accept(config);
+            return config.toClientOptInput();
+        }
+
+        Map<String, File> generateModels(ClientOptInput input) {
+            return new DefaultGenerator().opts(input).generate().stream()
+                    // Vert.x also generates an RxJava wrapper with the same API file name.
+                    .filter(file -> !"rxjava".equals(file.getParentFile().getName()))
+                    .collect(Collectors.toMap(JavaClientCodegenTest::getUniqueName, Function.identity()));
+        }
+
+        boolean wrapsOptionalNullableProperties() {
+            return openApiNullable && JAVA_GENERATOR.equals(generator) && serializer == Serializer.JACKSON;
+        }
+
+        private ObjectMapper objectMapper() {
+            ObjectMapper mapper = new ObjectMapper();
+            return openApiNullable ? mapper.registerModule(new JsonNullableModule()) : mapper;
+        }
+
+        Object read(String json, Class<?> type) throws Exception {
+            if (hasGeneratedGsonMethods()) {
+                return type.getMethod("fromJson", String.class).invoke(null, json);
+            }
+            if (serializer == Serializer.GSON) {
+                return new Gson().fromJson(json, type);
+            }
+            if (serializer == Serializer.JSONB) {
+                JsonbConfig config = new JsonbConfig();
+                if (OKHTTP.equals(library)) {
+                    // The OkHttp JSON helper registers these at runtime, outside the model package.
+                    Class<?> adapter = type.getClassLoader().loadClass(type.getName() + "$CustomJsonbDeserializer");
+                    config.withDeserializers((JsonbDeserializer<?>) adapter.getConstructor().newInstance());
+                }
+                try (Jsonb binding = JsonbBuilder.create(config)) {
+                    return binding.fromJson(json, type);
+                }
+            }
+            ObjectMapper mapper = objectMapper();
+            if (!hasReadOnlyConstructor() && "EnumBundle".equals(type.getSimpleName())) {
+                // These clients expose the read-only $type through get$Type() without a
+                // Jackson mutator. The round-trip assertion checks the inherited id.
+                mapper.disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+            }
+            return mapper.readValue(json, type);
+        }
+
+        boolean validatesRequiredFields() {
+            return hasGeneratedGsonMethods() || (OKHTTP.equals(library) && serializer == Serializer.JSONB);
+        }
+
+        Object readResponse(String json, Class<?> type) throws Exception {
+            if (hasGeneratedGsonMethods()) {
+                // The model-only JSON stub has no registered factories. Install the same
+                // generated validator that the HTTP client's JSON helper registers.
+                Class<?> factory = type.getClassLoader().loadClass(type.getName() + "$CustomTypeAdapterFactory");
+                return new com.google.gson.GsonBuilder()
+                        .registerTypeAdapterFactory((com.google.gson.TypeAdapterFactory) factory.getConstructor().newInstance())
+                        .create().fromJson(json, type);
+            }
+            return read(json, type);
+        }
+
+        Object readSubtype(String json, Class<?> parent, Class<?> child) throws Exception {
+            // Some clients bind concrete models without discriminator dispatch.
+            return read(json, usesDiscriminator() ? parent : child);
+        }
+
+        String write(Object model) throws Exception {
+            if (hasGeneratedGsonMethods()) {
+                return (String) model.getClass().getMethod("toJson").invoke(model);
+            }
+            if (serializer == Serializer.GSON) {
+                return new Gson().toJson(model);
+            }
+            if (serializer == Serializer.JSONB) {
+                try (Jsonb binding = JsonbBuilder.create()) {
+                    return binding.toJson(model);
+                }
+            }
+            return objectMapper().writeValueAsString(model);
+        }
+    }
+
+    @Test(dataProvider = "androidClientLibraries")
+    public void testAndroidNprStringDefault(AllOfClient client) throws Exception {
+        Map<String, File> files = client.documentedModels("2_0/java/android-npr-string-default");
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            Class<?> document = loader.loadClass("org.openapitools.client.model.CollectionDocument");
+            Method version = document.getMethod("getVersion");
+            Object value = document.getConstructor().newInstance();
+            assertThat(version.invoke(value)).isEqualTo("1.0");
+            String json = client.write(value);
+            assertThat(JsonParser.parseString(json)).isEqualTo(JsonParser.parseString("{\"version\":\"1.0\"}"));
+            assertThat(version.invoke(client.read(json, document))).isEqualTo("1.0");
+            assertThat(version.invoke(client.read("{\"version\":\"2.0\"}", document))).isEqualTo("2.0");
+        }
+    }
+
+    @Test(dataProvider = "androidClientLibraries")
+    public void testAndroidJsonUtilWithErrorModel(AllOfClient client) throws Exception {
+        Map<String, File> files = client.generateFromSpec("src/test/resources/2_0/java/android-npr-error.yaml",
+                config -> config.addGlobalProperty(SUPPORTING_FILES, "JsonUtil.java"));
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            Class<?> error = loader.loadClass("org.openapitools.client.model.Error");
+            Class<?> jsonUtil = loader.loadClass("org.openapitools.client.JsonUtil");
+            String json = "{\"code\":400,\"text\":\"Bad request\"}";
+            Object value = jsonUtil.getMethod("deserializeToObject", String.class, Class.class).invoke(null, json, error);
+            assertThat(value).isInstanceOf(error);
+
+            String serialized = (String) jsonUtil.getMethod("serialize", Object.class).invoke(null, value);
+            assertThat(JsonParser.parseString(serialized)).isEqualTo(JsonParser.parseString(json));
+            List<?> errors = (List<?>) jsonUtil.getMethod("deserializeToList", String.class, Class.class)
+                    .invoke(null, "[" + serialized + "]", error);
+            assertThat(errors).hasSize(1);
+            assertThat(errors.get(0)).isInstanceOf(error);
+            assertThat(error.getMethod("getCode").invoke(errors.get(0))).isEqualTo(400);
+        }
+    }
+
+    @Test(dataProvider = "androidClientLibraries")
+    public void testAndroidStringDefaults(AllOfClient client) throws Exception {
+        Path output = compileAllOfModels(client.models("android-string-defaults"), client, null);
+        try (URLClassLoader loader = modelLoader(output)) {
+            Class<?> type = loader.loadClass("org.openapitools.client.model.StringDefaults");
+            Object value = type.getConstructor().newInstance();
+            assertThat(type.getMethod("getMissing").invoke(value)).isNull();
+            JsonElement expected = new Gson().toJsonTree(Map.of(
+                    "label", "ordinary", "empty", "", "nullText", "null", "trueText", "true",
+                    "escaped", "\"quoted\" \\path\n\t\u2603", "count", 42, "enabled", true));
+            String json = client.write(value);
+            assertThat(JsonParser.parseString(json)).isEqualTo(expected);
+            assertThat(JsonParser.parseString(client.write(client.read(json, type)))).isEqualTo(expected);
+        }
+    }
+
+    @Test(dataProvider = "androidClientLibraries")
+    public void testAndroidDollarProperties(AllOfClient client) throws Exception {
+        Path output = compileAllOfModels(client.models("android-dollar-properties"), client, null);
+        try (URLClassLoader loader = modelLoader(output)) {
+            Class<?> plain = loader.loadClass("org.openapitools.client.model.PlainItem");
+            String json = "{\"$type\":\"plain\",\"type\":\"task\",\"foo$bar\":\"one\",\"nam$$e\":\"two\"}";
+            Object item = client.read(json, plain);
+            assertThat(plain.getMethod("get$Type").invoke(item)).isEqualTo("plain");
+            assertThat(plain.getMethod("getType").invoke(item)).isEqualTo("task");
+            assertThat(JsonParser.parseString(client.write(item))).isEqualTo(JsonParser.parseString(json));
+
+            Class<?> parent = loader.loadClass("org.openapitools.client.model.BaseWorkItem");
+            Class<?> child = loader.loadClass("org.openapitools.client.model.IssueWorkItem");
+            Class<?> type = loader.loadClass("org.openapitools.client.model.WorkItemType");
+            assertThat(child.getSuperclass()).isEqualTo(parent);
+            Object issue = child.getConstructor().newInstance();
+            parent.getMethod("set$Type", String.class).invoke(issue, "IssueWorkItem");
+            Object workType = type.getConstructor().newInstance();
+            type.getMethod("setName", String.class).invoke(workType, "Development");
+            child.getMethod("setType", type).invoke(issue, workType);
+
+            String serialized = client.write(issue);
+            assertThat(JsonParser.parseString(serialized)).isEqualTo(JsonParser.parseString(
+                    "{\"$type\":\"IssueWorkItem\",\"type\":{\"name\":\"Development\"}}"));
+            Object restored = client.read(serialized, child);
+            assertThat(parent.getMethod("get$Type").invoke(restored)).isEqualTo("IssueWorkItem");
+            assertThat(type.getMethod("getName").invoke(child.getMethod("getType").invoke(restored)))
+                    .isEqualTo("Development");
+        }
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
+    public void testInheritedReadOnlyProperty(AllOfClient client) throws Exception {
+        Map<String, File> files = client.constructorModels("issue_19537");
+        // Protected fields can also be initialized directly. Check the resulting value.
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            Class<?> type = loader.loadClass("org.openapitools.client.model.CustomFieldActivityItem");
+            assertThat(type.getSuperclass().getSimpleName()).isEqualTo("ActivityItem");
+            Object child;
+            if (client.hasReadOnlyConstructor()) {
+                child = type.getConstructor(String.class).newInstance("member");
+            } else if (client.isAndroid()) {
+                child = type.getConstructor().newInstance();
+                type.getMethod("setTargetMember", String.class).invoke(child, "member");
+            } else {
+                child = client.isMicronaut() ? type.getConstructor(String.class).newInstance("CustomFieldActivityItem")
+                        : type.getConstructor().newInstance();
+                new ObjectMapper().readerForUpdating(child).readValue("{\"targetMember\":\"member\"}");
+            }
+            assertThat(type.getMethod("getTargetMember").invoke(child)).isEqualTo("member");
+        }
+        assertOnlyRootDeclares(client, files, "targetMember", "ActivityItem", "CustomFieldActivityItem");
+        if (!client.usesConstructorDelegation()) {
+            return;
+        }
+        JavaFileAssert.assertThat(files.get("ActivityItem.java"))
+                .assertConstructor("String").hasParameter("targetMember");
+        JavaFileAssert child = JavaFileAssert.assertThat(files.get("CustomFieldActivityItem.java"))
+                .extendsClass("ActivityItem");
+        Assertions.assertAll(client.toString(),
+                () -> child.assertConstructor("String")
+                        .bodyContainsLines("super(targetMember);")
+                        .toFileAssert().fileDoesNotContain("this.targetMember ="),
+                () -> child.hasNoMethod("targetMember"));
+    }
+
+    @Test(dataProvider = "nullableClientLibraries")
+    public void testMultilevelReadOnlyConstructor(AllOfClient client) throws Exception {
+        Map<String, File> files = client.constructorModels("issue_19537_multilevel");
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            Class<?> type = loader.loadClass("org.openapitools.client.model.FieldChange");
+            assertThat(type.getSuperclass().getSuperclass().getSimpleName()).isEqualTo("Event");
+            Object child;
+            if (client.hasReadOnlyConstructor()) {
+                var constructor = type.getConstructor(String.class, String.class, Long.class, Integer.class);
+                child = constructor.newInstance("edited", "Change", 123L, 7);
+                assertThat(type.getMethod("getKind").invoke(constructor.newInstance("edited", "custom", 123L, 7))).isEqualTo("custom");
+                assertThat(type.getMethod("getKind").invoke(constructor.newInstance("edited", null, 123L, 7))).isNull();
+            } else if (client.isAndroid()) {
+                child = type.getConstructor().newInstance();
+                type.getMethod("setDetail", String.class).invoke(child, "edited");
+                type.getMethod("setTimestamp", Long.class).invoke(child, 123L);
+                type.getMethod("setSequence", Integer.class).invoke(child, 7);
+            } else {
+                if (client.isMicronaut()) {
+                    var constructor = type.getConstructor(String.class, String.class);
+                    child = constructor.newInstance("Change", "FieldChange");
+                    Object custom = constructor.newInstance("custom", "category");
+                    assertThat(type.getMethod("getKind").invoke(custom)).isEqualTo("custom");
+                    assertThat(type.getMethod("getCategory").invoke(custom)).isEqualTo("category");
+                    Object empty = constructor.newInstance(null, null);
+                    assertThat(type.getMethod("getKind").invoke(empty)).isNull();
+                    assertThat(type.getMethod("getCategory").invoke(empty)).isNull();
+                } else {
+                    child = type.getConstructor().newInstance();
+                }
+                client.objectMapper().readerForUpdating(child).readValue("{\"detail\":\"edited\",\"timestamp\":123,\"sequence\":7}");
+            }
+            if (!client.isMicronaut()) {
+                Object defaults = type.getConstructor().newInstance();
+                assertThat(type.getMethod("getKind").invoke(defaults)).isEqualTo("Change");
+                assertThat(type.getMethod("getCategory").invoke(defaults)).isEqualTo("FieldChange");
+            }
+            assertThat(type.getMethod("getKind").invoke(child)).isEqualTo("Change");
+            assertThat(type.getMethod("getCategory").invoke(child)).isEqualTo("FieldChange");
+            assertThat(type.getMethod("getTimestamp").invoke(child)).isEqualTo(123L);
+            assertThat(type.getMethod("getSequence").invoke(child)).isEqualTo(7);
+            assertThat(type.getMethod("getDetail").invoke(child)).isEqualTo("edited");
+        }
+        assertOnlyRootDeclares(client, files, "timestamp", "Event", "Change", "FieldChange");
+        assertOnlyRootDeclares(client, files, "sequence", "Change", "FieldChange");
+        if (!client.usesConstructorDelegation()) {
+            return;
+        }
+        JavaFileAssert.assertThat(files.get("Change.java"))
+                .assertConstructor("Integer", "String", "String", "Long")
+                .bodyContainsLines("super(kind, target, timestamp);", "this.sequence = sequence;");
+        // FieldChange redeclares target as writable. Its other parameters must still reach
+        // Change in constructor order, including the nullable timestamp declared by Event.
+        JavaFileAssert fieldChange = JavaFileAssert.assertThat(files.get("FieldChange.java"))
+                .hasNoMethod("timestamp")
+                .hasNoMethod("sequence")
+                .fileDoesNotContain("this.timestamp =", "this.sequence =", "this.kind =");
+        var constructor = fieldChange.assertConstructor("String", "String", "Long", "Integer")
+                .bodyContainsLines("super(sequence, kind, null, timestamp);");
+        if (NATIVE.equals(client.library)) {
+            fieldChange.assertMethod("actor", "String");
+        }
+        constructor.bodyContainsLines(NATIVE.equals(client.library) && client.openApiNullable
+                ? "this.detail = detail == null ? JsonNullable.<String>undefined() : JsonNullable.of(detail);"
+                : "this.detail = detail;");
+    }
+
+    private static boolean existingWrapper(AllOfClient client) {
+        return JAVA_GENERATOR.equals(client.generator)
+                && Set.of(NATIVE, JERSEY2, JERSEY3, OKHTTP, OKHTTP_GSON).contains(client.library);
+    }
+
+    private static ClientOptInput anyOfInput(AllOfClient client, String mode, boolean open) {
+        ClientOptInput input = compositionInput(client, "issue_19009");
+        input.getConfig().additionalProperties().put("anyOfRepresentation", mode);
+        if (client.isMicronaut()) {
+            input.getConfig().additionalProperties().put(JavaMicronautAbstractCodegen.OPT_REQUIRED_PROPERTIES_IN_CONSTRUCTOR, false);
+        }
+        if (open) {
+            Map<String, Schema> schemas = input.getOpenAPI().getComponents().getSchemas();
+            schemas.values().forEach(schema -> schema.setAdditionalProperties(null));
+            schemas.get("Test").addRequiredItem("type");
+        }
+        return input;
+    }
+
+    @DataProvider
+    public Iterator<AllOfClient> existingWrapperClients() {
+        List<AllOfClient> clients = new ArrayList<>();
+        nullableClients().forEachRemaining(client -> {
+            if (existingWrapper(client)) {
+                clients.add(client);
+            }
+        });
+        return clients.iterator();
+    }
+
+    @Test
+    public void testRestClientPrimitiveOneOfPreservesInterfaceAndExternalMappings() throws IOException {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, RESTCLIENT, Serializer.JACKSON);
+        Map<String, File> interfaces = client.generate("oneof-primitives",
+                config -> config.addAdditionalProperty("useOneOfInterfaces", true));
+        assertThat(readGenerated(interfaces, "LogsGroupByTotal.java")).contains("public interface LogsGroupByTotal");
+        for (boolean schemaMapping : List.of(true, false)) {
+            Map<String, File> mapped = client.generate("oneof-primitives", config -> {
+                if (schemaMapping) {
+                    config.addSchemaMapping("LogsGroupByTotalString", "example.External");
+                } else {
+                    config.addImportMapping("LogsGroupByTotalString", "example.External");
+                }
+            });
+            assertThat(readGenerated(mapped, "LogsGroupByTotal.java")).doesNotContain("extends AbstractOpenApiSchema");
+            assertThat(readGenerated(mapped, "ExactAmount.java")).contains("extends AbstractOpenApiSchema");
+        }
+    }
+
+    @Test
+    public void testRestClientPrimitiveOneOf() throws Exception {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, RESTCLIENT, Serializer.JACKSON);
+        ClientOptInput input = compositionInput(client, "oneof-primitives");
+        Map<String, File> files = client.generateModels(input);
+        assertThat(files).containsKeys("AbstractOpenApiSchema.java", "LogsGroupByTotal.java");
+        assertThat(readGenerated(files, "AnyNumber.java")).doesNotContain("extends AbstractOpenApiSchema");
+        String usage = "import org.openapitools.client.model.*;\n"
+                + "class ModelUsage { void use(LogsGroupBy group) {\n"
+                + "  group.setTotal(new LogsGroupByTotal(false)); Boolean flag = group.getTotal().getBoolean();\n"
+                + "  String text = new LogsGroupByTotal(\"false\").getString();\n"
+                + "  Double number = new LogsGroupByTotal(1.25).getDouble();\n"
+                + "  AbstractOpenApiSchema total = new LogsGroupByTotal(); total.setActualInstance(true);\n"
+                + "  Long id = new NullableLabel(1L).getLong(); Integer count = new BoundedCount(1).getInteger();\n"
+                + "} }";
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, usage))) {
+            Class<?> group = loader.loadClass("org.openapitools.client.model.LogsGroupBy");
+            Class<?> total = loader.loadClass("org.openapitools.client.model.LogsGroupByTotal");
+            ObjectMapper mapper = client.objectMapper();
+            for (Object expected : List.of(false, true, "false", "bucket", 1.25)) {
+                String json = mapper.writeValueAsString(Map.of("total", expected));
+                Object value = mapper.readValue(json, group);
+                Object wrapper = group.getMethod("getTotal").invoke(value);
+                assertThat(total.getMethod("getActualInstance").invoke(wrapper)).isEqualTo(expected);
+                Object constructed = total.getConstructor(expected.getClass()).newInstance(expected);
+                assertThat(wrapper).isEqualTo(constructed).hasSameHashCodeAs(constructed);
+                assertThat(mapper.writeValueAsString(value)).isEqualTo(json);
+            }
+            Object absent = mapper.readValue("{}", group);
+            assertThat(group.getMethod("getTotal").invoke(absent)).isNull();
+            assertThat(mapper.writeValueAsString(absent)).isEqualTo("{}");
+            for (String invalid : List.of("null", "[]", "{}", "1e309", "1e-500")) {
+                assertThatThrownBy(() -> mapper.readValue("{\"total\":" + invalid + "}", group))
+                        .isInstanceOf(IOException.class);
+            }
+            assertThat(mapper.readValue("null", loader.loadClass("org.openapitools.client.model.NullableLabel"))).isNull();
+        }
+    }
+
+    @Test
+    public void testRestClientPrimitiveOneOfDefault() throws Exception {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, RESTCLIENT, Serializer.JACKSON);
+        ClientOptInput input = compositionInput(client, "oneof-primitives");
+        input.getOpenAPI().getComponents().getSchemas().get("LogsGroupByTotal").setDefault(false);
+        Map<String, File> files = client.generateModels(input);
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            Class<?> group = loader.loadClass("org.openapitools.client.model.LogsGroupBy");
+            ObjectMapper mapper = client.objectMapper();
+            assertThat(mapper.writeValueAsString(group.getConstructor().newInstance())).isEqualTo("{\"total\":false}");
+            assertThat(mapper.writeValueAsString(mapper.readValue("{}", group))).isEqualTo("{\"total\":false}");
+            for (String token : List.of("true", "\"false\"", "1.25")) {
+                String wire = "{\"total\":" + token + "}";
+                assertThat(mapper.writeValueAsString(mapper.readValue(wire, group))).isEqualTo(wire);
+            }
+        }
+    }
+
+    @Test
+    public void testRestClientPrimitiveOneOfNumericDefaults() throws Exception {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, RESTCLIENT, Serializer.JACKSON);
+        ClientOptInput input = compositionInput(client, "oneof-primitives");
+        Map<String, Schema> schemas = input.getOpenAPI().getComponents().getSchemas();
+        schemas.put("RoundedAmount", new ComposedSchema().addOneOfItem(new IntegerSchema())
+                .addOneOfItem(new NumberSchema().format("float")));
+        Schema<?> ratio = schemas.get("Ratio");
+        ratio.getOneOf().get(0).maximum(BigDecimal.ONE).exclusiveMaximum(true);
+        // Ambiguous, below the minimum, equal to an exclusive maximum, and ambiguous after float conversion.
+        schemas.get("OneNumber").setDefault(1.0);
+        schemas.get("BoundedCount").setDefault(0);
+        ratio.setDefault(1.0);
+        schemas.get("RoundedAmount").setDefault(1.00000001);
+        // These integral decimals select exactly one integer branch.
+        schemas.get("SplitCount").setDefault(1.0);
+        schemas.get("NullableLabel").setDefault(7.0);
+        Schema<?> group = schemas.get("LogsGroupBy");
+        for (String name : List.of("OneNumber", "BoundedCount", "Ratio", "RoundedAmount", "SplitCount", "NullableLabel")) {
+            group.addProperty(name, new Schema<>().$ref("#/components/schemas/" + name));
+        }
+        Map<String, File> files = client.generateModels(input);
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            Class<?> type = loader.loadClass("org.openapitools.client.model.LogsGroupBy");
+            ObjectMapper mapper = client.objectMapper();
+            JsonNode defaults = mapper.valueToTree(type.getConstructor().newInstance());
+            for (String key : List.of("OneNumber", "BoundedCount", "Ratio", "RoundedAmount")) {
+                assertThat(defaults.hasNonNull(key)).as(key).isFalse();
+            }
+            assertThat(defaults.get("SplitCount").intValue()).isEqualTo(1);
+            assertThat(defaults.get("NullableLabel").longValue()).isEqualTo(7L);
+            assertThat(mapper.<JsonNode>valueToTree(mapper.readValue("{}", type))).isEqualTo(defaults);
+        }
+    }
+
+    @Test
+    public void testRestClientOneOfAndAnyOfNumericOverlap() throws Exception {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, RESTCLIENT, Serializer.JACKSON);
+        ClientOptInput input = compositionInput(client, "oneof-primitives");
+        input.getConfig().additionalProperties().put("anyOfRepresentation", "wrapper");
+        Map<String, File> files = client.generateModels(input);
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            Class<?> one = loader.loadClass("org.openapitools.client.model.OneNumber");
+            Class<?> any = loader.loadClass("org.openapitools.client.model.AnyNumber");
+            ObjectMapper mapper = client.objectMapper();
+            for (String ambiguous : List.of("1", "1.0", "1e2", "2147483648")) {
+                assertThatThrownBy(() -> mapper.readValue(ambiguous, one)).isInstanceOf(IOException.class);
+            }
+            Object value = mapper.readValue("1.25", one);
+            assertThat(one.getMethod("getSchemaType").invoke(value)).isEqualTo("oneOf");
+            assertThat(one.getMethod("getDouble").invoke(value)).isEqualTo(1.25);
+            assertThatThrownBy(() -> one.getMethod("setActualInstance", Object.class).invoke(value, 1))
+                    .hasCauseInstanceOf(IllegalArgumentException.class);
+            assertThat(one.getMethod("getDouble").invoke(value)).isEqualTo(1.25);
+            Object first = mapper.readValue("1", any);
+            assertThat(any.getMethod("getSchemaType").invoke(first)).isEqualTo("anyOf");
+            assertThat(any.getMethod("getActualInstance").invoke(first)).isEqualTo(1);
+        }
+    }
+
+    @Test(dataProvider = "existingWrapperClients")
+    public void testExplicitAnyOfWrapper(AllOfClient client) throws Exception {
+        checkAnyOfWrapper(client);
+    }
+
+    private void checkAnyOfWrapper(AllOfClient client) throws Exception {
+        boolean jersey = JERSEY2.equals(client.library) || JERSEY3.equals(client.library);
+        String registry = jersey ? (JERSEY2.equals(client.library) ? "javax" : "jakarta") + ".ws.rs.core.GenericType" : "Class";
+        String usage = "import org.openapitools.client.model.*;\n"
+                + "class ModelUsage { void use(TestA a, TestB b) {\n"
+                + "  TestBase base = a; Test t = new Test(a); Test u = new Test(b);\n"
+                + "  AbstractOpenApiSchema union = t; TestA first = t.getTestA();\n"
+                + "  java.util.Map<String, " + registry + "<?>> types = union.getSchemas();\n"
+                + "  t.setActualInstance(b); TestB second = t.getTestB();\n"
+                + (OKHTTP_GSON.equals(client.library) ? "  Test raw = new Test((Object) a);\n" : "")
+                + "} }";
+        for (boolean open : List.of(false, true)) {
+            ClientOptInput input = anyOfInput(client, "wrapper", open);
+            Map<String, File> files = client.generateModels(input);
+            assertThat(files).containsKeys("Test.java", "TestBase.java", "TestA.java", "TestB.java");
+            assertThat(input.getOpenAPI().getComponents().getSchemas()).doesNotContainKey("TestBase");
+            assertThat(input.getOpenAPI().getComponents().getSchemas().get("TestA").getAllOf().get(0))
+                    .extracting(item -> ((Schema<?>) item).get$ref()).isEqualTo("#/components/schemas/Test");
+            Path classes = compileAllOfModels(files, client, usage);
+            if (!open) {
+                continue;
+            }
+            try (URLClassLoader loader = modelLoader(classes)) {
+                Class<?> union = loader.loadClass("org.openapitools.client.model.Test");
+                Class<?> base = loader.loadClass("org.openapitools.client.model.TestBase");
+                assertThat(base.getDeclaredField("type")).isNotNull();
+                assertThat(base.getDeclaredFields()).noneMatch(field -> field.getName().startsWith("key"));
+                Object value = union.getConstructor().newInstance();
+                assertThat(union.getMethod("getSchemaType").invoke(value)).isEqualTo("anyOf");
+                for (String tag : List.of("A", "B")) {
+                    Class<?> leaf = loader.loadClass("org.openapitools.client.model.Test" + tag);
+                    assertThat(leaf.getSuperclass().getName()).isEqualTo(base.getName());
+                    assertThat(leaf.getDeclaredFields()).noneMatch(field -> field.getName().equals("type"));
+                    Object child = leaf.getConstructor().newInstance();
+                    String expected = tag.equals("A") ? "X" : "hello";
+                    Class<?> type = leaf.getDeclaredField("key" + tag).getType();
+                    leaf.getMethod("setKey" + tag, type).invoke(child, tag.equals("A") ? type.getEnumConstants()[0] : expected);
+                    union.getMethod("setActualInstance", Object.class).invoke(value, child);
+                    assertThat(union.getMethod("getActualInstanceRecursively").invoke(value)).isSameAs(child);
+                    Assert.expectThrows(InvocationTargetException.class,
+                            () -> union.getMethod("setActualInstance", Object.class).invoke(value, "invalid"));
+                    assertThat(union.getMethod("getActualInstance").invoke(value)).isSameAs(child);
+                    String wire = writeUnion(client, loader, union, value);
+                    assertThat(wire).containsOnlyOnce("\"type\"").containsOnlyOnce("\"key" + tag + "\"");
+                    assertThat(new ObjectMapper().readTree(wire)).isEqualTo(new ObjectMapper().createObjectNode()
+                            .put("type", tag).put("key" + tag, expected));
+                    Object restored = readUnion(client, loader, union, wire);
+                    Object actual = union.getMethod("getTest" + tag).invoke(restored);
+                    assertThat(actual).isExactlyInstanceOf(leaf);
+                    assertThat(leaf.getMethod("getKey" + tag).invoke(actual).toString()).isEqualTo(expected);
+                }
+            }
+        }
+    }
+
+    private static String writeUnion(AllOfClient client, ClassLoader loader, Class<?> type, Object value) throws Exception {
+        if (OKHTTP.equals(client.library) && client.serializer == Serializer.JSONB) {
+            return ((Jsonb) loader.loadClass("org.openapitools.client.JSON").getMethod("getJsonb").invoke(null)).toJson(value, type);
+        }
+        return client.write(value);
+    }
+
+    private static Object readUnion(AllOfClient client, ClassLoader loader, Class<?> type, String wire) throws Exception {
+        if (OKHTTP.equals(client.library) && client.serializer == Serializer.JSONB) {
+            return ((Jsonb) loader.loadClass("org.openapitools.client.JSON").getMethod("getJsonb").invoke(null)).fromJson(wire, type);
+        }
+        return client.read(wire, type);
+    }
+
+    private Iterator<AllOfClient> newWrapperClients(Serializer serializer) {
+        List<AllOfClient> clients = new ArrayList<>();
+        nprDocumentClients().forEachRemaining(client -> {
+            if (!existingWrapper(client) && client.serializer == serializer) {
+                clients.add(client);
+            }
+        });
+        return clients.iterator();
+    }
+
+    @DataProvider
+    public Iterator<AllOfClient> jacksonWrapperClients() {
+        return newWrapperClients(Serializer.JACKSON);
+    }
+
+    @Test(dataProvider = "jacksonWrapperClients")
+    public void testJacksonAnyOfWrapper(AllOfClient client) throws Exception {
+        checkAnyOfWrapper(client);
+    }
+
+    @DataProvider
+    public Iterator<AllOfClient> gsonWrapperClients() {
+        return newWrapperClients(Serializer.GSON);
+    }
+
+    @Test(dataProvider = "gsonWrapperClients")
+    public void testGsonAnyOfWrapper(AllOfClient client) throws Exception {
+        checkAnyOfWrapper(client);
+    }
+
+    @DataProvider
+    public Iterator<AllOfClient> jsonbWrapperClients() {
+        return newWrapperClients(Serializer.JSONB);
+    }
+
+    @Test(dataProvider = "jsonbWrapperClients")
+    public void testJsonbAnyOfWrapper(AllOfClient client) throws Exception {
+        checkAnyOfWrapper(client);
+    }
+
+    @Test(dataProvider = "nprDocumentClients")
+    public void testExplicitAnyOfInheritance(AllOfClient client) throws Exception {
+        checkAnyOfPolymorphism(client, "inheritance");
+    }
+
+    private void checkAnyOfPolymorphism(AllOfClient client, String mode) throws Exception {
+        Map<String, File> files = client.generateModels(anyOfInput(client, mode, true));
+        Path classes = compileAllOfModels(files, client, "import org.openapitools.client.model.*; "
+                + "class ModelUsage { Test value = new TestB(); Object type = value.getType(); }");
+        try (URLClassLoader loader = modelLoader(classes)) {
+            String prefix = "org.openapitools.client.model.";
+            Class<?> union = loader.loadClass(prefix + "Test");
+            Class<?> leaf = loader.loadClass(prefix + "TestB");
+            assertThat(union.isInterface()).isEqualTo("interface".equals(mode));
+            if (!union.isInterface()) {
+                assertThat(leaf.getSuperclass()).isEqualTo(union);
+            }
+            Object value = leaf.getConstructor().newInstance();
+            leaf.getMethod("setKeyB", String.class).invoke(value, "hello");
+            String wire = writeUnion(client, loader, union, value);
+            assertThat(wire).containsOnlyOnce("\"type\"").containsOnlyOnce("\"keyB\"");
+            Object copy = readUnion(client, loader, union, wire);
+            assertThat(copy).isExactlyInstanceOf(leaf);
+            assertThat(union.getMethod("getType").invoke(copy).toString()).isEqualTo("B");
+            assertThat(leaf.getMethod("getKeyB").invoke(copy)).isEqualTo("hello");
+        }
+    }
+
+    private static ClientOptInput membershipInput(AllOfClient client, String mode) {
+        ClientOptInput input = compositionInput(client, "anyof-memberships");
+        input.getConfig().additionalProperties().put("anyOfRepresentation", mode);
+        return input;
+    }
+
+    @Test(dataProvider = "nprDocumentClients")
+    public void testAnyOfInterfaceHierarchy(AllOfClient client) throws Exception {
+        Map<String, File> files = client.generateModels(anyOfInput(client, "interface", false));
+        String type = "jaxrs-cxf-client".equals(client.generator) ? "String" : "TestBase.TypeEnum";
+        Path classes = compileAllOfModels(files, client, "import org.openapitools.client.model.*; "
+                + "class ModelUsage { TestBase a = new TestA(); Test t = a; Test u = new TestB(); "
+                + type + " type = t.getType(); }");
+        try (URLClassLoader loader = modelLoader(classes)) {
+            Class<?> union = loader.loadClass("org.openapitools.client.model.Test");
+            assertThat(union.isInterface()).isTrue();
+            assertThat(loader.loadClass("org.openapitools.client.model.TestBase").getDeclaredField("type")).isNotNull();
+            assertThat(union.getDeclaredFields()).noneMatch(field -> field.getName().startsWith("key"));
+        }
+    }
+
+    @Test(dataProvider = "nprDocumentClients")
+    public void testAnyOfInterfaceMemberships(AllOfClient client) throws Exception {
+        Map<String, File> files = client.generateModels(membershipInput(client, "interface"));
+        String usage = "import org.openapitools.client.model.*; "
+                + "class ModelUsage { void use(User user, Article article, Project project, Envelope envelope) {"
+                + "Result r = user; Auditable a = user; r = article; a = project; envelope.setResult(r); } }";
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, usage))) {
+            for (String name : List.of("Result", "Auditable")) {
+                assertThat(loader.loadClass("org.openapitools.client.model." + name).isInterface()).isTrue();
+            }
+            Class<?> user = loader.loadClass("org.openapitools.client.model.User");
+            assertThat(user.getSuperclass()).isEqualTo(Object.class);
+            assertThat(user.getDeclaredFields()).noneMatch(field -> Set.of("headline", "projectId").contains(field.getName()));
+        }
+    }
+
+    @Test(dataProvider = "nprDocumentClients")
+    public void testAnyOfInterfacePolymorphism(AllOfClient client) throws Exception {
+        checkAnyOfPolymorphism(client, "interface");
+    }
+
+    @Test(dataProvider = "nprDocumentClients")
+    public void testAnyOfInterfaceBinding(AllOfClient client) throws Exception {
+        ClientOptInput input = membershipInput(client, "interface");
+        if (client.isMicronaut()) {
+            input.getConfig().additionalProperties().put(JavaMicronautAbstractCodegen.OPT_REQUIRED_PROPERTIES_IN_CONSTRUCTOR, false);
+        }
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(client.generateModels(input), client, null))) {
+            String prefix = "org.openapitools.client.model.";
+            Class<?> envelope = loader.loadClass(prefix + "Envelope");
+            Class<?> user = loader.loadClass(prefix + "User");
+            Class<?> result = loader.loadClass(prefix + "Result");
+            Class<?> auditable = loader.loadClass(prefix + "Auditable");
+            String wire = "{\"result\":{\"username\":\"alice\"}}";
+            Object container = readUnion(client, loader, envelope, wire);
+            assertThat(envelope.getMethod("getResult").invoke(container)).isExactlyInstanceOf(user);
+            assertThat(new ObjectMapper().readTree(writeUnion(client, loader, envelope, container)))
+                    .isEqualTo(new ObjectMapper().readTree(wire));
+            assertThat(readUnion(client, loader, result, "{\"headline\":\"news\"}"))
+                    .isExactlyInstanceOf(loader.loadClass(prefix + "Article"));
+            assertThat(readUnion(client, loader, auditable, "{\"username\":\"alice\"}")).isExactlyInstanceOf(user);
+            assertThat(readUnion(client, loader, auditable, "{\"projectId\":123}"))
+                    .isExactlyInstanceOf(loader.loadClass(prefix + "Project"));
+            assertThatThrownBy(() -> readUnion(client, loader, result, "{}")).isInstanceOf(Exception.class);
+        }
+    }
+
+    @Test(dataProvider = "nprDocumentClients")
+    public void testAnyOfFallbacks(AllOfClient client) throws Exception {
+        ClientOptInput input = membershipInput(client, "inheritance");
+        Map<String, Schema> schemas = input.getOpenAPI().getComponents().getSchemas();
+        schemas.put("Identifier", new io.swagger.v3.oas.models.media.ComposedSchema()
+                .addAnyOfItem(new io.swagger.v3.oas.models.media.StringSchema()).addAnyOfItem(new io.swagger.v3.oas.models.media.IntegerSchema()));
+        if (client.isMicronaut()) {
+            input.getConfig().additionalProperties().put(JavaMicronautAbstractCodegen.OPT_REQUIRED_PROPERTIES_IN_CONSTRUCTOR, false);
+        }
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(client.generateModels(input), client, null))) {
+            String prefix = "org.openapitools.client.model.";
+            Class<?> wrapper = loader.loadClass(prefix + "AbstractOpenApiSchema");
+            Class<?> result = loader.loadClass(prefix + "Result");
+            Class<?> identifier = loader.loadClass(prefix + "Identifier");
+            assertThat(wrapper.isAssignableFrom(result)).isTrue();
+            assertThat(wrapper.isAssignableFrom(identifier)).isTrue();
+            Method actual = wrapper.getMethod("getActualInstance");
+            Object article = readUnion(client, loader, result, "{\"headline\":\"news\"}");
+            assertThat(actual.invoke(article)).isExactlyInstanceOf(loader.loadClass(prefix + "Article"));
+            for (String wire : List.of("123", "\"id\"")) {
+                Object value = readUnion(client, loader, identifier, wire);
+                assertThat(writeUnion(client, loader, identifier, value)).isEqualTo(wire);
+            }
+        }
+    }
+
+    @Test(dataProvider = "nprDocumentClients")
+    public void testAnyOfMixedRepresentations(AllOfClient client) throws Exception {
+        ClientOptInput input = compositionInput(client, "anyof-mixed");
+        input.getConfig().additionalProperties().put("anyOfRepresentation", "interface");
+        if (client.isMicronaut()) {
+            input.getConfig().additionalProperties().put(JavaMicronautAbstractCodegen.OPT_REQUIRED_PROPERTIES_IN_CONSTRUCTOR, false);
+        }
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(client.generateModels(input), client, null))) {
+            String prefix = "org.openapitools.client.model.";
+            assertThat(loader.loadClass(prefix + "Result").isInterface()).isTrue();
+            Class<?> wrapper = loader.loadClass(prefix + "AbstractOpenApiSchema");
+            Method actual = wrapper.getMethod("getActualInstance");
+            Class<?> items = loader.loadClass(prefix + "Items");
+            Class<?> labels = loader.loadClass(prefix + "Labels");
+            assertThat(wrapper.isAssignableFrom(items)).isTrue();
+            assertThat(wrapper.isAssignableFrom(labels)).isTrue();
+            String wire = "[{\"username\":\"alice\"}]";
+            Object list = readUnion(client, loader, items, wire);
+            assertThat(((List<?>) actual.invoke(list)).get(0)).isExactlyInstanceOf(loader.loadClass(prefix + "User"));
+            assertThat(writeUnion(client, loader, items, list)).isEqualTo(wire);
+            String mapping = "{\"key\":\"hello\"}";
+            Object map = readUnion(client, loader, labels, mapping);
+            assertThat(actual.invoke(map)).isEqualTo(Map.of("key", "hello"));
+            assertThat(writeUnion(client, loader, labels, map)).isEqualTo(mapping);
+        }
+    }
+
+    @Test
+    public void testAnyOfInterfaceGetterWithXml() throws IOException {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, MICROPROFILE, Serializer.JACKSON);
+        ClientOptInput input = anyOfInput(client, "interface", true);
+        input.getConfig().additionalProperties().put(CodegenConstants.WITH_XML, true);
+        Map<String, File> files = client.generateModels(input);
+        assertThat(readGenerated(files, "TestBase.java")).contains("public String getType()");
+        assertThat(readGenerated(files, "Test.java")).contains("String getType();");
+    }
+
+    @Test(dataProvider = "discriminatorClients")
+    public void testAnyOfSyntheticBaseForwardsNarrowedCollection(AllOfClient client) throws IOException {
+        for (String mode : List.of("wrapper", "interface")) {
+            ClientOptInput input = compositionInput(client, "allof-narrowed-collection");
+            input.getConfig().additionalProperties().put("anyOfRepresentation", mode);
+            Map<String, Schema> schemas = input.getOpenAPI().getComponents().getSchemas();
+            schemas.put("OtherBundle", new ComposedSchema().addAllOfItem(new Schema<>().$ref("#/components/schemas/BaseBundle")));
+            schemas.get("BaseBundle").setAnyOf(new ArrayList<>(List.of(new Schema<>().$ref("#/components/schemas/OtherBundle"),
+                    new Schema<>().$ref("#/components/schemas/EnumBundle"))));
+            schemas.put("BaseBundleBase", new ObjectSchema().addProperty("flag", new StringSchema()));
+            schemas.put("Envelope", new ObjectSchema().addProperty("bundle", new Schema<>().$ref("#/components/schemas/BaseBundle")));
+            schemas.put("BaseBundle", schemas.remove("BaseBundle"));
+            String value = mode.equals("wrapper") ? "new BaseBundle(child)" : "child";
+            compileAllOfModels(client.generateModels(input), client, "import org.openapitools.client.model.*;\n"
+                    + "class ModelUsage {\n"
+                    + "  EnumBundleElement first(EnumBundle child, java.util.List<EnumBundleElement> values, Envelope envelope) {\n"
+                    + "    BaseBundleBase2<EnumBundleElement> parent = child;\n"
+                    + "    parent.setValues(values);\n"
+                    + "    envelope.setBundle(" + value + ");\n"
+                    + "    return child.getValues().get(0);\n"
+                    + "  }\n"
+                    + "}\n");
+        }
+    }
+
+    @Test(dataProvider = "androidClientLibraries")
+    public void testAndroidAnyOfAutoPreservesClassDeclaration(AllOfClient client) throws IOException {
+        ClientOptInput input = membershipInput(client, "auto");
+        // Android has never consumed x-implements. Only generated anyOf memberships should be added.
+        input.getOpenAPI().getComponents().getSchemas().get("User").addExtension("x-implements", List.of("Existing"));
+        Map<String, File> files = client.generateModels(input);
+        assertThat(readGenerated(files, "User.java"))
+                .doesNotContain("implements Existing")
+                .containsPattern("public class User \\{\\R\\h*@SerializedName");
+    }
+
+    private static ClientOptInput compositionInput(AllOfClient client, String fixture) {
+        return client.modelInput("src/test/resources/3_0/java/" + fixture + ".yaml", config -> {
+            config.addGlobalProperty(SUPPORTING_FILES, "AbstractOpenApiSchema.java");
+            if (JAVA_GENERATOR.equals(client.generator) || "java-helidon-client".equals(client.generator)) {
+                config.addAdditionalProperty(SERIALIZATION_LIBRARY, client.serializer.toString());
+                if (Set.of(NATIVE, JERSEY2, JERSEY3, OKHTTP, OKHTTP_GSON).contains(client.library)) {
+                    // Compile with the actual serializers, including JSON.GenericType for narrowed collections.
+                    config.addGlobalProperty(SUPPORTING_FILES, "JSON.java,AbstractOpenApiSchema.java,ApiException.java,"
+                            + "RFC3339DateFormat.java,RFC3339InstantDeserializer.java,RFC3339JavaTimeModule.java");
+                }
+            }
+        });
+    }
+
+    @DataProvider
+    public Iterator<Object[]> oneOfClientVariants() {
+        List<Object[]> cases = new ArrayList<>();
+        nprDocumentClients().forEachRemaining(client -> {
+            cases.add(new Object[]{client, false});
+            cases.add(new Object[]{client, true});
+        });
+        return cases.iterator();
+    }
+
+    private static ClientOptInput orderedOneOfInput(AllOfClient client, String fixture, String union, boolean reversed) {
+        ClientOptInput input = compositionInput(client, fixture);
+        if (reversed) {
+            Collections.reverse(input.getOpenAPI().getComponents().getSchemas().get(union).getOneOf());
+        }
+        return input;
+    }
+
+    @Test(dataProvider = "oneOfClientVariants")
+    public void testOneOfAlternativeDiscriminatorPropertyOwnership(AllOfClient client, boolean reversed) throws IOException {
+        ClientOptInput input = orderedOneOfInput(client, "oneof-alternative-discriminator", "Event", reversed);
+        Map<String, File> files = client.generateModels(input);
+        Map<String, Schema> schemas = input.getOpenAPI().getComponents().getSchemas();
+        assertThat(schemas.get("Event").getOneOf()).hasSize(2);
+        JavaFileAssert.assertThat(files.get("CpuMetricEvent.java")).extendsClass("MetricEvent");
+
+        // A discriminator on MetricEvent does not make it the superclass of the union.
+        // Flattened models need both alternatives' fields. Wrappers expose the alternatives directly.
+        List<String> fields = List.of("category", "id", "metricName", "reading");
+        Map<String, List<String>> properties = Map.of(
+                "Event", fields,
+                "PlainEvent", List.of("category", "id"),
+                "MetricEvent", List.of("category", "metricName", "reading"));
+        SoftAssertions softly = new SoftAssertions();
+        for (String name : properties.keySet()) {
+            TypeDeclaration<?> model = StaticJavaParser.parse(files.get(name + ".java")).getType(0);
+            String label = client + " reversed=" + reversed + " " + name;
+            CodegenModel metadata = input.getConfig().fromModel(name, schemas.get(name));
+            List<String> expected = properties.get(name);
+            softly.assertThat(metadata.parent).as("%s parent", label).isNull();
+            softly.assertThat(metadata.allVars).as("%s effective properties", label)
+                    .extracting(p -> p.baseName).containsExactlyInAnyOrderElementsOf(expected);
+            List<String> declared = expected;
+            if (name.equals("Event") && existingWrapper(client)) {
+                declared = List.of();
+                for (String alternative : List.of("PlainEvent", "MetricEvent")) {
+                    softly.assertThat(model.getMethodsByName("get" + alternative)).as("%s get%s", label, alternative)
+                            .extracting(MethodDeclaration::getTypeAsString).containsExactly(alternative);
+                }
+            } else {
+                softly.assertThat(metadata.vars).as("%s local properties", label)
+                        .extracting(p -> p.baseName).containsExactlyInAnyOrderElementsOf(expected);
+                if (name.equals("Event")) {
+                    softly.assertThat(metadata.vars).as("%s required read-only properties", label)
+                            .filteredOn(p -> p.required && p.isReadOnly && Boolean.FALSE.equals(p.isOverridden))
+                            .extracting(p -> p.baseName).containsExactly("metricName");
+                    softly.assertThat(metadata.vars).as("%s optional nullable properties", label)
+                            .filteredOn(p -> !p.required && p.isNullable && !p.isReadOnly)
+                            .extracting(p -> p.baseName).containsExactly("reading");
+                }
+            }
+            for (String field : fields) {
+                boolean owner = declared.contains(field);
+                softly.assertThat(model.getFieldByName(field).isPresent()).as("%s declares %s", label, field).isEqualTo(owner);
+                String getter = "get" + Character.toUpperCase(field.charAt(0)) + field.substring(1);
+                softly.assertThat(!model.getMethodsByName(getter).isEmpty())
+                        .as("%s declares %s", label, getter).isEqualTo(owner);
+            }
+            softly.assertThat(!model.getMethodsByName("setReading").isEmpty()).as("%s declares setReading", label)
+                    .isEqualTo(declared.contains("reading"));
+        }
+        softly.assertAll();
+    }
+
+    @Test(dataProvider = "oneOfClientVariants")
+    public void testOneOfAlternativeDiscriminatorModelsCompile(AllOfClient client, boolean reversed) throws IOException {
+        ClientOptInput input = orderedOneOfInput(client, "oneof-alternative-discriminator", "Event", reversed);
+        Path classes = compileAllOfModels(client.generateModels(input), client, null);
+        for (String name : List.of("Event", "PlainEvent", "MetricEvent", "CpuMetricEvent")) {
+            assertThat(classes.resolve("org/openapitools/client/model/" + name + ".class"))
+                    .as("%s reversed=%s compiled %s", client, reversed, name).isRegularFile();
+        }
+    }
+
+    @Test
+    public void testOneOfAlternativeDiscriminatorPreservesSharedType() throws Exception {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, RESTCLIENT, Serializer.JACKSON);
+        for (boolean reversed : List.of(false, true)) {
+            ClientOptInput input = orderedOneOfInput(client, "oneof-alternative-discriminator", "Event", reversed);
+            Map<String, Schema> schemas = input.getOpenAPI().getComponents().getSchemas();
+            // Like Atlas AlertViewForNdsGroup, the alternatives already expose different currentValue types.
+            schemas.put("HostMetricValue", new ObjectSchema().addProperty("units", new StringSchema()));
+            schemas.put("NumberMetricValue", new ObjectSchema().addProperty("number", new NumberSchema()));
+            schemas.get("PlainEvent").addProperty("currentValue",
+                    new Schema<>().$ref("#/components/schemas/HostMetricValue"));
+            schemas.get("MetricEvent").addProperty("currentValue",
+                    new Schema<>().$ref("#/components/schemas/NumberMetricValue"));
+            try (URLClassLoader loader = modelLoader(compileAllOfModels(client.generateModels(input), client, null))) {
+                String pkg = "org.openapitools.client.model.";
+                Class<?> event = loader.loadClass(pkg + "Event");
+                assertThat(event.getMethod("getCurrentValue").getReturnType())
+                        .isEqualTo(loader.loadClass(pkg + "HostMetricValue"));
+                assertThat(loader.loadClass(pkg + "MetricEvent").getMethod("getCurrentValue").getReturnType())
+                        .isEqualTo(loader.loadClass(pkg + "NumberMetricValue"));
+                Object value = client.read("{\"category\":\"metric\",\"metricName\":\"cpu\",\"reading\":\"42\"}", event);
+                assertThat(event.getMethod("getMetricName").invoke(value)).isEqualTo("cpu");
+                assertThat(event.getMethod("getReading").invoke(value)).isEqualTo("42");
+            }
+        }
+    }
+
+    @Test
+    public void testOneOfAlternativeDiscriminatorPreservesInterface() throws IOException {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, RESTCLIENT, Serializer.JACKSON);
+        ClientOptInput input = compositionInput(client, "oneof-alternative-discriminator");
+        input.getConfig().additionalProperties().put(USE_ONE_OF_INTERFACES, true);
+        Map<String, File> files = client.generateModels(input);
+        compileAllOfModels(files, client, null);
+        JavaFileAssert.assertThat(files.get("Event.java")).isInterface().hasNoMethod("getMetricName");
+        JavaFileAssert.assertThat(files.get("PlainEvent.java")).implementsInterfaces("Event")
+                .hasNoMethod("getMetricName").hasNoMethod("getReading");
+        JavaFileAssert.assertThat(files.get("MetricEvent.java")).implementsInterfaces("Event").hasNoMethod("getId");
+        JavaFileAssert.assertThat(files.get("CpuMetricEvent.java")).extendsClass("MetricEvent");
+    }
+
+    @Test(dataProvider = "oneOfClientVariants")
+    public void testCircularOneOfPropertyOwnership(AllOfClient client, boolean reversed) throws IOException {
+        ClientOptInput input = orderedOneOfInput(client, "oneof-circular-inheritance", "ProviderSettings", reversed);
+        Map<String, File> files = client.generateModels(input);
+        Map<String, Schema> schemas = input.getOpenAPI().getComponents().getSchemas();
+        assertThat(schemas.get("ProviderSettings").getOneOf()).hasSize(2);
+        JavaParser parser = new JavaParser();
+        SoftAssertions softly = new SoftAssertions();
+        for (String name : List.of("ProviderSettings", "AwsSettings", "AzureSettings")) {
+            // Inspect ownership independently of javac, including clients with string-valued enum getters.
+            TypeDeclaration<?> model = parser.parse(files.get(name + ".java")).getResult().orElseThrow().getType(0);
+            String label = client + " reversed=" + reversed + " " + name;
+            boolean parent = name.equals("ProviderSettings");
+            boolean aws = name.equals("AwsSettings");
+            String local = aws ? "bucketName" : "accountName";
+            List<String> expected = parent ? List.of("provider") : List.of("provider", "region", local);
+            CodegenModel metadata = input.getConfig().fromModel(name, schemas.get(name));
+            softly.assertThat(metadata.allVars).as("%s effective properties", label)
+                    .extracting(p -> p.baseName).containsExactlyInAnyOrderElementsOf(expected);
+            softly.assertThat(model.getFieldByName("provider").isPresent()).as("%s declares provider", label).isEqualTo(parent);
+            for (String field : List.of("region", "bucketName", "accountName")) {
+                boolean owner = !parent && expected.contains(field);
+                softly.assertThat(model.getFieldByName(field).isPresent()).as("%s declares %s", label, field).isEqualTo(owner);
+                for (String prefix : List.of("get", "set")) {
+                    String method = prefix + Character.toUpperCase(field.charAt(0)) + field.substring(1);
+                    softly.assertThat(!model.getMethodsByName(method).isEmpty()).as("%s declares %s", label, method).isEqualTo(owner);
+                }
+            }
+            Optional<EnumDeclaration> region = model.getMembers().stream()
+                    .flatMap(member -> member.toEnumDeclaration().stream())
+                    .filter(type -> type.getNameAsString().equals("RegionEnum")).findFirst();
+            softly.assertThat(region.isPresent()).as("%s declares RegionEnum", label).isEqualTo(!parent);
+            if (!parent && region.isPresent()) {
+                softly.assertThat(region.get().getEntries()).as("%s.RegionEnum", label)
+                        .extracting(entry -> entry.getNameAsString()).containsExactlyInAnyOrderElementsOf(
+                                aws ? List.of("EAST", "WEST") : List.of("NORTH", "SOUTH"));
+            }
+        }
+        softly.assertAll();
+    }
+
+    @Test(dataProvider = "oneOfClientVariants")
+    public void testCircularOneOfModelsCompile(AllOfClient client, boolean reversed) throws IOException {
+        ClientOptInput input = orderedOneOfInput(client, "oneof-circular-inheritance", "ProviderSettings", reversed);
+        Map<String, File> files = client.generateModels(input);
+        compileAllOfModels(files, client, null);
+        JavaFileAssert.assertThat(files.get("AwsSettings.java")).extendsClass("ProviderSettings");
+        JavaFileAssert.assertThat(files.get("AzureSettings.java")).extendsClass("ProviderSettings");
+    }
+
+    @Test(dataProvider = "oneOfClientVariants")
+    public void testCircularOneOfNarrowedDiscriminator(AllOfClient client, boolean reversed) throws Exception {
+        ClientOptInput input = orderedOneOfInput(client, "oneof-circular-discriminator", "LogIntegrationRequest", reversed);
+        Map<String, File> files = client.generateModels(input);
+        assertThat(input.getOpenAPI().getComponents().getSchemas().get("LogIntegrationRequest").getOneOf()).hasSize(2);
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            assertOnlyRootDeclares(client, files, "type", "LogIntegrationRequest", "AzureLogIntegrationRequest", "S3LogIntegrationRequest");
+            Assertions.assertAll(client.toString(),
+                    () -> assertNarrowedDiscriminator(loader, client, "LogIntegrationRequest",
+                            "AzureLogIntegrationRequest", "AZURE_LOG_EXPORT", "S3_LOG_EXPORT"),
+                    () -> assertNarrowedDiscriminator(loader, client, "LogIntegrationRequest",
+                            "S3LogIntegrationRequest", "S3_LOG_EXPORT", "AZURE_LOG_EXPORT"));
+        }
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
+    public void testCircularOneOfModelTests(AllOfClient client) throws IOException {
+        for (boolean useInterface : List.of(false, true)) {
+            Map<String, File> files = client.generate("oneof-circular-inheritance", config -> {
+                config.addGlobalProperty(MODEL_TESTS, "true");
+                config.addAdditionalProperty(USE_ONE_OF_INTERFACES, useInterface);
+            });
+            // Some libraries do not generate model test stubs.
+            if (files.containsKey("AwsSettingsTest.java")) {
+                String owner = useInterface ? "ProviderSettingsBase" : "ProviderSettings";
+                assertThat(readGenerated(files, owner + "Test.java")).doesNotContain("new " + owner + "(");
+            }
+        }
+    }
+
+    @Test
+    public void testCircularOneOfMicroProfileJavaxJsonb() throws IOException {
+        // The runtime matrix uses Jakarta JSON-B. Yasson 1 requires a provider-created
+        // parser when reading a buffered value through the older javax API.
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, MICROPROFILE, Serializer.JSONB);
+        for (boolean useInterface : List.of(false, true)) {
+            Map<String, File> files = client.generate("oneof-circular-discriminator", config -> {
+                config.addAdditionalProperty(MICROPROFILE_REST_CLIENT_VERSION, "2.0");
+                config.addAdditionalProperty(SERIALIZATION_LIBRARY, "jsonb");
+                config.addAdditionalProperty(USE_ONE_OF_INTERFACES, useInterface);
+            });
+            assertThat(readGenerated(files, "LogIntegrationRequest.java"))
+                    .contains("javax.json.bind.JsonbBuilder.create()", "jsonb.fromJson(json,")
+                    .doesNotContain("context.deserialize(");
+        }
+    }
+
+    @Test
+    public void testCircularOneOfSealedInterfaces() throws Exception {
+        if (Runtime.version().feature() < 17) {
+            throw new org.testng.SkipException("Sealed interfaces require Java 17");
+        }
+        for (String library : List.of(RESTCLIENT, WEBCLIENT, MICROPROFILE)) {
+            AllOfClient client = new AllOfClient(JAVA_GENERATOR, library, Serializer.JACKSON);
+            ClientOptInput input = compositionInput(client, "oneof-circular-inheritance");
+            input.getConfig().additionalProperties().put(USE_ONE_OF_INTERFACES, true);
+            input.getConfig().additionalProperties().put(USE_SEALED_ONE_OF_INTERFACES, true);
+            input.getConfig().additionalProperties().put("anyOfRepresentation", "wrapper");
+            Map<String, Schema> schemas = input.getOpenAPI().getComponents().getSchemas();
+            schemas.put("ProviderSettingsBase", new ObjectSchema().addProperty("label", new StringSchema()));
+            schemas.get("ProviderSettings").getDiscriminator().setMapping(null);
+            Map<String, File> files = client.generateModels(input);
+            try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+                String pkg = "org.openapitools.client.model.";
+                Class<?> parent = loader.loadClass(pkg + "ProviderSettings");
+                Class<?> child = loader.loadClass(pkg + "AwsSettings");
+                assertThat(child.getSuperclass().getSimpleName()).isEqualTo("ProviderSettingsBase2");
+                assertThat(readUnion(client, loader, parent, "{\"provider\":\"AwsSettings\"}")).isExactlyInstanceOf(child);
+                assertThat(Files.readString(files.get("ProviderSettings.java").toPath()))
+                        .contains("sealed interface ProviderSettings permits ProviderSettingsBase2");
+            }
+        }
+    }
+
+    @Test(dataProvider = "oneOfClientVariants")
+    public void testCircularOneOfJson(AllOfClient client, boolean useInterface) throws Exception {
+        ClientOptInput input = compositionInput(client, "oneof-circular-inheritance");
+        input.getConfig().additionalProperties().put(USE_ONE_OF_INTERFACES, useInterface);
+        Map<String, Schema> schemas = input.getOpenAPI().getComponents().getSchemas();
+        schemas.putAll(TestUtils.parseSpec("src/test/resources/3_0/java/oneof-circular-discriminator.yaml")
+                .getComponents().getSchemas());
+        Schema<?> settings = schemas.get("ProviderSettings");
+        // Atlas omits some discriminator properties from required. Dispatch still needs a tag.
+        settings.setRequired(null);
+        settings.getDiscriminator().mapping("THIRD", "#/components/schemas/ThirdSettings");
+        settings.getDiscriminator().mapping("ALIAS", "#/components/schemas/ThirdSettings");
+        // Two additional alternatives claim the same implicit tag. Neither can be selected by it.
+        for (String name : List.of("FirstSettings", "SecondSettings", "ThirdSettings")) {
+            Schema<?> extra = new ComposedSchema().addAllOfItem(new Schema<>().$ref("#/components/schemas/ProviderSettings"))
+                    .addAllOfItem(new ObjectSchema().addProperty("label", new StringSchema()));
+            if (!"ThirdSettings".equals(name)) {
+                extra.addExtension("x-discriminator-value", "CONFLICT");
+            }
+            settings.addOneOfItem(new Schema<>().$ref("#/components/schemas/" + name));
+            schemas.put(name, extra);
+        }
+        schemas.put("Envelope", new ObjectSchema().addProperty("settings", new Schema<>().$ref("#/components/schemas/ProviderSettings")));
+        Map<String, File> files = client.generateModels(input);
+        String pkg = "org.openapitools.client.model.";
+        ObjectMapper mapper = new ObjectMapper();
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            Class<?> parent = loader.loadClass(pkg + "ProviderSettings");
+            Class<?> log = loader.loadClass(pkg + "LogIntegrationRequest");
+            Class<?> envelope = loader.loadClass(pkg + "Envelope");
+            assertThat(parent.isInterface()).isEqualTo(useInterface);
+            assertThat(log.isInterface()).isEqualTo(useInterface);
+            if (useInterface) {
+                assertOnlyRootDeclares(client, files, "provider", "ProviderSettingsBase", "ProviderSettings", "AwsSettings", "AzureSettings");
+                assertOnlyRootDeclares(client, files, "type", "LogIntegrationRequestBase", "LogIntegrationRequest",
+                        "AzureLogIntegrationRequest", "S3LogIntegrationRequest");
+                assertThat(log.getMethods()).extracting(Method::getName).doesNotContain("setType");
+                assertNarrowedDiscriminator(loader, client, "LogIntegrationRequestBase",
+                        "AzureLogIntegrationRequest", "AZURE_LOG_EXPORT", "S3_LOG_EXPORT");
+            }
+            for (boolean aws : List.of(true, false)) {
+                Class<?> child = loader.loadClass(pkg + (aws ? "AwsSettings" : "AzureSettings"));
+                assertThat(child.getSuperclass().getSimpleName()).isEqualTo(useInterface ? "ProviderSettingsBase" : "ProviderSettings");
+                String tag = aws ? "AWS" : "AZURE";
+                String wire = aws ? "{\"provider\":\"AWS\",\"region\":\"EAST\",\"bucketName\":\"logs\"}"
+                        : "{\"provider\":\"AZURE\",\"region\":\"SOUTH\",\"accountName\":\"my-account\"}";
+                Object value = readUnion(client, loader, parent, wire);
+                assertThat(value).isExactlyInstanceOf(child);
+                assertThat(parent.getMethod("getProvider").invoke(value)).hasToString(tag);
+                String encoded = writeUnion(client, loader, parent, value);
+                if (client.serializer == Serializer.GSON) {
+                    Gson gson = client.hasGeneratedGsonMethods()
+                            ? (Gson) loader.loadClass("org.openapitools.client.JSON").getMethod("getGson").invoke(null)
+                            : new Gson();
+                    assertThat(mapper.readTree(gson.toJson(value, parent))).isEqualTo(mapper.readTree(wire));
+                }
+                assertThat(encoded).containsOnlyOnce("\"provider\"").containsOnlyOnce("\"region\"");
+                assertThat(mapper.readTree(encoded)).isEqualTo(mapper.readTree(wire));
+                assertThat(readUnion(client, loader, child, encoded)).isExactlyInstanceOf(child);
+                String nested = "{\"settings\":" + wire + "}";
+                Object container = readUnion(client, loader, envelope, nested);
+                assertThat(envelope.getMethod("getSettings").invoke(container)).isExactlyInstanceOf(child);
+                assertThat(mapper.readTree(writeUnion(client, loader, envelope, container)))
+                        .isEqualTo(mapper.readTree(nested));
+
+                Class<?> request = loader.loadClass(pkg + (aws ? "S3LogIntegrationRequest" : "AzureLogIntegrationRequest"));
+                String discriminator = aws ? "S3_LOG_EXPORT" : "AZURE_LOG_EXPORT";
+                String json = writeUnion(client, loader, log, request.getConstructor().newInstance());
+                assertThat(json).containsOnlyOnce("\"type\"");
+                Object restored = readUnion(client, loader, log, json);
+                assertThat(restored).isExactlyInstanceOf(request);
+                assertThat(log.getMethod("getType").invoke(restored)).hasToString(discriminator);
+                assertThat(readUnion(client, loader, request, json)).isExactlyInstanceOf(request);
+            }
+            for (String invalid : List.of("{}", "{\"type\":\"UNKNOWN\"}", "{\"type\":null}")) {
+                assertThatThrownBy(() -> readUnion(client, loader, log, invalid), "%s %s", client, invalid)
+                        .isInstanceOf(Exception.class);
+            }
+            assertThat(readUnion(client, loader, parent, "{\"provider\":\"ALIAS\"}"))
+                    .isExactlyInstanceOf(loader.loadClass(pkg + "ThirdSettings"));
+            for (String invalid : List.of("{}", "{\"provider\":\"UNKNOWN\"}", "{\"provider\":null}",
+                    "{\"provider\":\"CONFLICT\"}", "{\"provider\":\"ProviderSettings\"}")) {
+                assertThatThrownBy(() -> readUnion(client, loader, parent, invalid), "%s %s", client, invalid)
+                        .isInstanceOf(Exception.class);
+            }
+        }
+    }
+
+    @Test(dataProvider = "nullableClients")
+    public void testAnyOfChildPropertyOwnership_issue19009(AllOfClient client) throws IOException {
+        ClientOptInput input = compositionInput(client, "issue_19009");
+        Map<String, File> files = client.generateModels(input);
+        Map<String, Schema> schemas = input.getOpenAPI().getComponents().getSchemas();
+        assertThat(schemas.get("Test").getAnyOf()).hasSize(2);
+        JavaParser parser = new JavaParser();
+        SoftAssertions softly = new SoftAssertions();
+        for (String name : List.of("Test", "TestA", "TestB")) {
+            // Recover declarations even when a malformed method body fails the separate compilation test.
+            TypeDeclaration<?> model = parser.parse(files.get(name + ".java")).getResult().orElseThrow().getType(0);
+            boolean parent = name.equals("Test");
+            softly.assertThat(model.getFieldByName("type").isPresent()).as("%s declares type", name).isEqualTo(parent);
+            softly.assertThat(model.getMembers().stream().anyMatch(member -> member.isEnumDeclaration()
+                    && member.asEnumDeclaration().getNameAsString().equals("TypeEnum")))
+                    .as("%s declares TypeEnum", name).isEqualTo(parent);
+            CodegenModel metadata = input.getConfig().fromModel(name, schemas.get(name));
+            List<String> expected = parent ? List.of("type") : List.of("type", "key" + name.substring("Test".length()));
+            softly.assertThat(metadata.allVars).as("%s %s effective properties", client, name)
+                    .extracting(p -> p.baseName).containsExactlyInAnyOrderElementsOf(expected);
+            for (String suffix : List.of("A", "B")) {
+                boolean owner = name.equals("Test" + suffix);
+                softly.assertThat(model.getFieldByName("key" + suffix).isPresent())
+                        .as("%s %s declares key%s", client, name, suffix).isEqualTo(owner);
+                for (String method : List.of("getKey" + suffix, "setKey" + suffix)) {
+                    softly.assertThat(!model.getMethodsByName(method).isEmpty())
+                            .as("%s %s declares %s", client, name, method).isEqualTo(owner);
+                }
+            }
+            Optional<EnumDeclaration> keyAEnum = model.getMembers().stream()
+                    .flatMap(member -> member.toEnumDeclaration().stream())
+                    .filter(type -> type.getNameAsString().equals("KeyAEnum")).findFirst();
+            softly.assertThat(keyAEnum.isPresent()).as("%s %s declares KeyAEnum", client, name)
+                    .isEqualTo(name.equals("TestA"));
+            keyAEnum.ifPresent(type -> softly.assertThat(type.getEntries()).as("%s %s.KeyAEnum", client, name)
+                    .extracting(entry -> entry.getNameAsString()).containsExactlyInAnyOrder("X", "Y"));
+        }
+        softly.assertAll();
+    }
+
+    @Test(dataProvider = "nullableClients")
+    public void testAnyOfChildModelsCompile_issue19009(AllOfClient client) throws IOException {
+        Map<String, File> files = client.generateModels(compositionInput(client, "issue_19009"));
+        Path classes = compileAllOfModels(files, client, null);
+        for (String name : List.of("Test", "TestA", "TestB")) {
+            assertThat(classes.resolve("org/openapitools/client/model/" + name + ".class"))
+                    .as("%s compiled %s", client, name).isRegularFile();
+        }
+        JavaFileAssert.assertThat(files.get("TestA.java")).extendsClass("Test");
+        JavaFileAssert.assertThat(files.get("TestB.java")).extendsClass("Test");
+    }
+
+    @Test(dataProvider = "discriminatorClients")
+    public void testAnyOfParentForwardsNarrowedCollection_issue19009(AllOfClient client) throws IOException {
+        ClientOptInput input = compositionInput(client, "allof-narrowed-collection");
+        Map<String, Schema> schemas = input.getOpenAPI().getComponents().getSchemas();
+        schemas.put("OtherBundle", new ComposedSchema().addAllOfItem(new Schema<>().$ref("#/components/schemas/BaseBundle")));
+        schemas.get("BaseBundle").setAnyOf(List.of(new Schema<>().$ref("#/components/schemas/OtherBundle"),
+                new Schema<>().$ref("#/components/schemas/EnumBundle")));
+        // Generate the children first to exercise parent reconstruction during model processing.
+        schemas.put("BaseBundle", schemas.remove("BaseBundle"));
+        compileAllOfModels(client.generateModels(input), client, "import org.openapitools.client.model.*;\n"
+                + "class ModelUsage {\n"
+                + "  EnumBundleElement first(EnumBundle child, java.util.List<EnumBundleElement> values) {\n"
+                + "    BaseBundle<EnumBundleElement> parent = child;\n"
+                + "    parent.setValues(values);\n"
+                + "    return child.getValues().get(0);\n"
+                + "  }\n"
+                + "}\n");
+    }
+
+    @DataProvider
+    public Iterator<Object[]> okhttpAnyOfClients() {
+        List<Object[]> clients = new ArrayList<>();
+        nullableClients().forEachRemaining(client -> {
+            if (OKHTTP_GSON.equals(client.library) || OKHTTP.equals(client.library)) {
+                clients.add(new Object[]{client, "3.0.3"});
+                clients.add(new Object[]{client, "3.1.0"});
+            }
+        });
+        return clients.iterator();
+    }
+
+    @Test(dataProvider = "okhttpAnyOfClients")
+    public void testOkhttpAnyOfDiscriminatorRoundTrip_issue19009(AllOfClient client, String version) throws Exception {
+        ClientOptInput input = compositionInput(client, "issue_19009");
+        if ("3.1.0".equals(version)) {
+            String spec = Files.readString(Paths.get("src/test/resources/3_0/java/issue_19009.yaml"));
+            input.openAPI(new OpenAPIParser().readContents(spec.replace("3.0.3", version), null, null).getOpenAPI());
+            Map<String, Schema> reversed = input.getOpenAPI().getComponents().getSchemas();
+            Collections.reverse(reversed.get("Test").getAnyOf());
+            reversed.put("Test", reversed.remove("Test"));
+        }
+        // The original schemas independently forbid each other's properties. Open them
+        // for binding and require the discriminator, keeping both composition edges.
+        Map<String, Schema> schemas = input.getOpenAPI().getComponents().getSchemas();
+        schemas.values().forEach(schema -> schema.setAdditionalProperties(null));
+        schemas.get("Test").addRequiredItem("type");
+        Map<String, File> files = client.generateModels(input);
+        Path classes = compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
+                + "public class ModelUsage {\n"
+                + "  public static Test createA() { TestA a = new TestA(); a.setKeyA(TestA.KeyAEnum.X); return a; }\n"
+                + "  public static Test createB() { TestB b = new TestB(); b.setKeyB(\"hello\"); return b; }\n"
+                + "}");
+        try (URLClassLoader loader = modelLoader(classes)) {
+            Class<?> parent = loader.loadClass("org.openapitools.client.model.Test");
+            Class<?> json = loader.loadClass("org.openapitools.client.JSON");
+            Class<?> usage = loader.loadClass("ModelUsage");
+            Method getter = parent.getMethod("getType");
+            ObjectMapper mapper = new ObjectMapper();
+            boolean jsonb = client.serializer == Serializer.JSONB;
+            try (Jsonb plain = jsonb ? (Jsonb) json.getMethod("getPlainJsonb").invoke(null) : null;
+                 Jsonb binding = jsonb ? (Jsonb) json.getMethod("getJsonb").invoke(null) : null) {
+                for (String tag : List.of("A", "B")) {
+                    Object value = usage.getMethod("create" + tag).invoke(null);
+                    assertThat(getter.invoke(value).toString()).isEqualTo(tag);
+                    String key = "key" + tag;
+                    String expected = tag.equals("A") ? "X" : "hello";
+                    for (Class<?> target : List.of(parent, value.getClass())) {
+                        String wire;
+                        Object copy;
+                        if (jsonb) {
+                            wire = binding.toJson(value, target);
+                            copy = binding.fromJson(wire, target);
+                        } else if (client.serializer == Serializer.GSON) {
+                            Gson gson = (Gson) json.getMethod("getGson").invoke(null);
+                            wire = gson.toJson(value, target);
+                            copy = gson.fromJson(wire, target);
+                        } else {
+                            ObjectMapper jackson = (ObjectMapper) json.getMethod("getMapper").invoke(null);
+                            wire = jackson.writerFor(target).writeValueAsString(value);
+                            copy = jackson.readValue(wire, target);
+                        }
+                        assertThat(wire).containsOnlyOnce("\"type\"").containsOnlyOnce("\"" + key + "\"");
+                        assertThat(mapper.readTree(wire)).isEqualTo(mapper.createObjectNode().put("type", tag).put(key, expected));
+                        assertThat(copy).isExactlyInstanceOf(value.getClass());
+                        assertThat(getter.invoke(copy)).isEqualTo(getter.invoke(value));
+                        assertThat(copy.getClass().getMethod("getKey" + tag).invoke(copy).toString()).isEqualTo(expected);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
+    public void testInheritedIdDeclaredOnce(AllOfClient client) throws IOException {
+        Map<String, File> files = client.models("allof-inherited-id");
+        JavaFileAssert.assertThat(files.get("BaseBundle.java")).extendsClass("Bundle");
+        JavaFileAssert.assertThat(files.get("EnumBundle.java")).extendsClass("BaseBundle");
+
+        assertOnlyRootDeclares(client, files, "id", "Bundle", "BaseBundle", "EnumBundle");
+    }
+
+    // Jackson can round-trip a property even when each class has a separate backing field.
+    private static void assertOnlyRootDeclares(AllOfClient client, Map<String, File> files, String field,
+                                               String... hierarchy) throws IOException {
+        List<String> owners = new ArrayList<>();
+        for (String name : hierarchy) {
+            if (StaticJavaParser.parse(files.get(name + ".java")).getType(0).getFieldByName(field).isPresent()) {
+                owners.add(name);
+            }
+        }
+        assertThat(owners).as("%s classes declaring %s", client, field).containsExactly(hierarchy[0]);
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
+    public void testInheritedIdJsonRoundTrip(AllOfClient client) throws Exception {
+        Path output = compileAllOfModels(client.models("allof-inherited-id"), client, null);
+        try (URLClassLoader loader = modelLoader(output)) {
+            Class<?> type = loader.loadClass("org.openapitools.client.model.EnumBundle");
+            Object original = client.hasReadOnlyConstructor()
+                    ? type.getConstructor(String.class, Boolean.class, String.class).newInstance("B-1", true, "EnumBundle")
+                    : client.read("{\"id\":\"B-1\",\"isUpdateable\":true,\"$type\":\"EnumBundle\"}", type);
+            type.getMethod("setLabel", String.class).invoke(original, "Priority");
+            type.getMethod("setTag", String.class).invoke(original, "urgent");
+
+            Object restored = assertAllOfRoundTrip(client, original, "B-1");
+            assertThat(type.getMethod("getLabel").invoke(restored)).isEqualTo("Priority");
+            assertThat(type.getMethod("getTag").invoke(restored)).isEqualTo("urgent");
+        }
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
+    public void testPropertiesIntroducedByIntermediateParent(AllOfClient client) throws Exception {
+        Map<String, File> files = client.models("allof-inherited-properties");
+
+        // Android renders RankedFolder's unrelated string default as an unquoted identifier.
+        if (client.isAndroid()) {
+            files.remove("RankedFolder.java");
+        }
+        // SharedFolder repeats Entity.id across a gap, plus Folder's read-only and writable properties.
+        // Each fluent method must still return SharedFolder, even when Folder owns the field.
+        String update = client.hasFluentMethods()
+                ? "    return folder.label(\"Priority\").tags(new ArrayList<>()).addTagsItem(\"urgent\")\n"
+                + "        .attributes(new HashMap<>()).putAttributesItem(\"color\", \"red\");\n"
+                : "    folder.setLabel(\"Priority\"); folder.setTags(List.of(\"urgent\"));\n"
+                + "    folder.setAttributes(Map.of(\"color\", \"red\")); return folder;\n";
+        Path output = compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
+                + "import java.util.*;\n"
+                + "public class ModelUsage {\n"
+                + "  public static SharedFolder update(SharedFolder folder) {\n" + update
+                + "  }\n"
+                + "}\n");
+        try (URLClassLoader loader = modelLoader(output)) {
+            Class<?> folder = loader.loadClass("org.openapitools.client.model.SharedFolder");
+            Class<?> alias = loader.loadClass("org.openapitools.client.model.FolderAlias");
+            Object initial = client.hasReadOnlyConstructor()
+                    ? alias.getConstructor(String.class, String.class, Integer.class).newInstance("F-1", "FolderAlias", 7)
+                    : client.read("{\"id\":\"F-1\",\"kind\":\"FolderAlias\",\"rank\":7}", alias);
+            Object original = loader.loadClass("ModelUsage").getMethod("update", folder).invoke(null, initial);
+            Class<?> type = original.getClass();
+            for (Class<?> child : List.of(type, type.getSuperclass())) {
+                assertThat(child.getDeclaredFields()).as("%s fields declared by %s", client, child.getSimpleName())
+                        .extracting(field -> field.getName())
+                        .doesNotContain("id", "rank", "label", "tags", "attributes");
+            }
+            assertThat(type.getMethod("getRank").getDeclaringClass().getSimpleName()).isEqualTo("Folder");
+            assertThat(original.toString()).containsOnlyOnce("id: ").containsOnlyOnce("rank: ");
+            if (OKHTTP_GSON.equals(client.library)) {
+                // FolderAlias has no local properties, but its validator must accept every inherited key.
+                assertThat(type.getField("openapiFields").get(null))
+                        .isEqualTo(Set.of("id", "kind", "rank", "label", "tags", "attributes"));
+            }
+            Object restored = assertAllOfRoundTrip(client, original, "F-1");
+            assertThat(type.getMethod("getRank").invoke(restored)).isEqualTo(7);
+            assertThat(type.getMethod("getLabel").invoke(restored)).isEqualTo("Priority");
+            assertThat(type.getMethod("getTags").invoke(restored)).isEqualTo(List.of("urgent"));
+            assertThat(type.getMethod("getAttributes").invoke(restored)).isEqualTo(Map.of("color", "red"));
+        }
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
+    public void testRedeclaredPropertiesWithDifferentContracts(AllOfClient client) throws IOException {
+        Map<String, File> files = client.models("allof-inherited-properties");
+        JavaFileAssert ranked = JavaFileAssert.assertThat(files.get("RankedFolder.java"));
+        // Android does not quote string defaults. A different contract must still be retained.
+        if (!client.isAndroid()) {
+            ranked.fileContains("String label = \"Inbox\";");
+        } else {
+            ranked.assertMethod("getLabel");
+        }
+        assertOnlyRootDeclares(client, files, "rank", "Folder", "RankedFolder");
+        if (JAVA_GENERATOR.equals(client.generator) && client.serializer != Serializer.JSONB) {
+            String annotations = JERSEY3.equals(client.library) || RESTCLIENT.equals(client.library) ? "jakarta" : "javax";
+            ranked.assertMethod("getRank").hasAnnotation(annotations + ".annotation.Nonnull");
+        }
+    }
+
+    private static Object assertAllOfRoundTrip(AllOfClient client, Object original, String expectedId) throws Exception {
+        Class<?> type = original.getClass();
+        String json = client.write(original);
+        Object restored = client.read(json, type);
+        assertThat(json).containsOnlyOnce("\"id\"");
+        assertThat(type.getMethod("getId").invoke(restored)).isEqualTo(expectedId);
+        if (client.hasValueEquality()) {
+            assertThat(restored).isEqualTo(original).hasSameHashCodeAs(original);
+        }
+        return restored;
+    }
+
+    @DataProvider
+    public Iterator<AllOfClient> discriminatorClients() {
+        List<AllOfClient> clients = new ArrayList<>();
+        allOfClientLibraries().forEachRemaining(clients::add);
+        clients.add(new AllOfClient(JAVA_GENERATOR, FEIGN, Serializer.GSON));
+        clients.add(new AllOfClient(JAVA_GENERATOR, FEIGN_HC5, Serializer.GSON));
+        clients.add(new AllOfClient(JAVA_GENERATOR, OKHTTP, Serializer.JACKSON));
+        clients.add(new AllOfClient(JAVA_GENERATOR, OKHTTP, Serializer.JSONB));
+        clients.add(new AllOfClient(JAVA_GENERATOR, MICROPROFILE, Serializer.JACKSON));
+        clients.add(new AllOfClient(JAVA_GENERATOR, REST_ASSURED, Serializer.JACKSON));
+        clients.add(new AllOfClient(JAVA_GENERATOR, RETROFIT_2, Serializer.JACKSON));
+        return clients.iterator();
+    }
+
+    @DataProvider
+    public Iterator<Object[]> petComponentOrders() {
+        List<Object[]> cases = new ArrayList<>();
+        discriminatorClients().forEachRemaining(client -> {
+            cases.add(new Object[]{client, false});
+            cases.add(new Object[]{client, true});
+        });
+        return cases.iterator();
+    }
+
+    private static ClientOptInput petInput(AllOfClient client, boolean oneOfFirst) {
+        ClientOptInput input = client.inputWithSerializer("3_0/java/issue_24778");
+        Map<String, Schema> schemas = input.getOpenAPI().getComponents().getSchemas();
+        if (!oneOfFirst) {
+            // The control differs only in the position of the oneOf referencing both children.
+            schemas.put("MyPets", schemas.remove("MyPets"));
+        }
+        assertThat(schemas.keySet()).first().isEqualTo(oneOfFirst ? "MyPets" : "Pet");
+        return input;
+    }
+
+    @Test(dataProvider = "petComponentOrders")
+    public void testInheritedPropertyFlags_issue24778(AllOfClient client, boolean oneOfFirst) {
+        try {
+            ClientOptInput input = petInput(client, oneOfFirst);
+            CodegenConfig codegen = input.getConfig();
+            codegen.processOpts();
+            codegen.setOpenAPI(input.getOpenAPI());
+            Map<String, CodegenModel> models = new HashMap<>();
+            // Visit every component in declaration order. Generating Cat in isolation misses the bug.
+            input.getOpenAPI().getComponents().getSchemas().forEach((name, schema) ->
+                    models.put(name, codegen.fromModel(name, schema)));
+            SoftAssertions softly = new SoftAssertions();
+            for (String child : List.of("Cat", "Dog")) {
+                softly.assertThat(models.get(child).allVars)
+                        .as("%s (%s) inherited properties of %s, MyPets first = %s", client, client.serializer, child, oneOfFirst)
+                        .filteredOn(p -> Boolean.TRUE.equals(p.isOverridden))
+                        .extracting(p -> p.baseName).containsExactly("petType");
+            }
+            softly.assertAll();
+        } finally {
+            GlobalSettings.reset();
+        }
+    }
+
+    @Test(dataProvider = "petComponentOrders")
+    public void testInheritedFluentSetterComponentOrder_issue24778(AllOfClient client, boolean oneOfFirst) throws IOException {
+        Map<String, File> files = client.generateModels(petInput(client, oneOfFirst));
+        // Generate MyPets to trigger the traversal, but its wrapper needs the full client runtime.
+        files.remove("MyPets.java");
+        String setters;
+        if (!client.hasFluentMethods()) {
+            setters = "    cat.setPetType(\"Cat\"); cat.setName(\"Milo\");\n"
+                    + "    dog.setPetType(\"Dog\"); dog.setBark(\"Woof\");\n";
+        } else {
+            setters = "    cat = cat.petType(\"Cat\").name(\"Milo\");\n"
+                    + "    dog = dog.petType(\"Dog\").bark(\"Woof\");\n";
+        }
+        compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
+                + "public class ModelUsage {\n"
+                + "  public static void update(Cat cat, Dog dog) {\n"
+                + setters
+                + "  }\n"
+                + "}");
+    }
+
+    @Test(dataProvider = "nullableClients")
+    public void testInheritedFluentMethods_issue1904(AllOfClient client) throws Exception {
+        Map<String, File> files = client.documentedModels("3_0/java/issue_1904");
+        String update = client.hasFluentMethods()
+                ? "    Bar bar = new Bar().a(\"a\").b(\"b\");\n"
+                + "    return value.a(bar.getA()).state(Foo.StateEnum.OPEN).note(null).b(bar.getB())\n"
+                + "        .tags(new ArrayList<>()).addTagsItem(\"red\")\n"
+                + "        .labels(new HashSet<>()).addLabelsItem(\"blue\")\n"
+                + "        .attributes(new HashMap<>()).putAttributesItem(\"key\", \"value\").c(\"c\");\n"
+                : "    value.setA(\"a\"); value.setState(Foo.StateEnum.OPEN); value.setNote(null);\n"
+                + "    value.setB(\"b\"); value.setTags(List.of(\"red\")); value.setLabels(Set.of(\"blue\"));\n"
+                + "    value.setAttributes(Map.of(\"key\", \"value\")); value.setC(\"c\"); return value;\n";
+        Path output = compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
+                + "import java.util.*;\n"
+                + "public class ModelUsage {\n"
+                + "  public static Baz update(Baz value) {\n" + update + "  }\n"
+                + "}");
+        try (URLClassLoader loader = modelLoader(output)) {
+            Class<?> foo = loader.loadClass("org.openapitools.client.model.Foo");
+            Class<?> bar = loader.loadClass("org.openapitools.client.model.Bar");
+            Class<?> baz = loader.loadClass("org.openapitools.client.model.Baz");
+            assertThat(baz.getSuperclass()).isEqualTo(bar);
+            assertThat(bar.getSuperclass()).isEqualTo(foo);
+            Object value = baz.getConstructor().newInstance();
+            assertThat(foo.getDeclaredField("note").getType())
+                    .isEqualTo(client.wrapsOptionalNullableProperties() ? JsonNullable.class : String.class);
+            if (client.wrapsOptionalNullableProperties()) {
+                assertThat(client.write(value)).doesNotContain("\"note\"");
+            }
+            assertThat(loader.loadClass("ModelUsage").getMethod("update", baz).invoke(null, value)).isSameAs(value);
+            // Android already declares setId on Foo. Neither child should introduce a writer.
+            for (Class<?> child : List.of(bar, baz)) {
+                assertThat(child.getDeclaredMethods()).extracting(Method::getName).doesNotContain("id", "setId");
+            }
+            if (client.hasFluentMethods() && foo.getMethod("note", String.class).isAnnotationPresent(Deprecated.class)) {
+                assertThat(baz.getMethod("note", String.class).isAnnotationPresent(Deprecated.class)).isTrue();
+            }
+            String json = client.write(value);
+            Object restored = client.read(json, baz);
+            if (client.wrapsOptionalNullableProperties()) {
+                // The inherited fluent call note(null) must change undefined to explicit null.
+                assertThat(json).containsOnlyOnce("\"note\":null");
+                assertThat(client.write(restored)).containsOnlyOnce("\"note\":null");
+            }
+            for (Object instance : List.of(value, restored)) {
+                assertThat(foo.getMethod("getNote").invoke(instance)).isNull();
+                assertThat(foo.getMethod("getA").invoke(instance)).isEqualTo("a");
+                assertThat(foo.getMethod("getState").invoke(instance).toString()).isEqualTo("OPEN");
+                assertThat(bar.getMethod("getB").invoke(instance)).isEqualTo("b");
+                assertThat(bar.getMethod("getTags").invoke(instance)).isEqualTo(List.of("red"));
+                assertThat(bar.getMethod("getLabels").invoke(instance)).isEqualTo(Set.of("blue"));
+                assertThat(bar.getMethod("getAttributes").invoke(instance)).isEqualTo(Map.of("key", "value"));
+                assertThat(baz.getMethod("getC").invoke(instance)).isEqualTo("c");
+            }
+        }
+    }
+
+    @Test(dataProvider = "discriminatorClients")
+    public void testExampleOnlyPropertiesInAllOf_issue7980(AllOfClient client) throws Exception {
+        Map<String, File> files = client.documentedModels("2_0/java/issue_7980");
+        for (String field : List.of("id", "type", "sequence", "note", "active")) {
+            assertOnlyRootDeclares(client, files, field, "CaseEvent", "CaseStatusEvent");
+        }
+        Path output = compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
+                + "public class ModelUsage {\n"
+                + "  public static Integer update(CaseStatusEvent event, CaseEvent.TypeEnum type) {\n"
+                + "    CaseEvent parent = event;\n"
+                + "    parent.setId(51);\n"
+                + "    parent.setType(type);\n"
+                + "    event.setNewStatus(\"closed\");\n"
+                + "    return event.getId();\n"
+                + "  }\n"
+                + "}");
+        try (URLClassLoader loader = modelLoader(output)) {
+            Class<?> parent = loader.loadClass("org.openapitools.client.model.CaseEvent");
+            Class<?> child = loader.loadClass("org.openapitools.client.model.CaseStatusEvent");
+            Class<?> type = loader.loadClass(parent.getName() + "$TypeEnum");
+            Object status = Arrays.stream(type.getEnumConstants()).filter(v -> "CaseStatusEvent".equals(v.toString()))
+                    .findFirst().orElseThrow();
+            Object event = client.isMicronaut() ? child.getConstructor(type).newInstance(status)
+                    : child.getConstructor().newInstance();
+            assertThat(child.getDeclaredClasses()).extracting(Class::getSimpleName).doesNotContain("TypeEnum");
+            // An example neither initializes the id nor restricts the enum to that one value.
+            assertThat(child.getMethod("getId").invoke(event)).isNull();
+            Object note = Arrays.stream(type.getEnumConstants()).filter(v -> "CaseNoteEvent".equals(v.toString()))
+                    .findFirst().orElseThrow();
+            parent.getMethod("setType", type).invoke(event, note);
+            assertThat(child.getMethod("getType").invoke(event)).hasToString("CaseNoteEvent");
+            assertThat(loader.loadClass("ModelUsage").getMethod("update", child, type).invoke(null, event, status))
+                    .isEqualTo(51);
+            String json = client.write(event);
+            assertThat(json).containsOnlyOnce("\"id\"").containsOnlyOnce("\"type\"");
+            assertThat(new ObjectMapper().readTree(json).path("type").asText()).isEqualTo("CaseStatusEvent");
+            // Plain Jackson cannot invoke Micronaut's introspected required-argument constructor.
+            Object restored = client.isMicronaut()
+                    ? new ObjectMapper().readerForUpdating(child.getConstructor(type).newInstance(status)).readValue(json)
+                    : client.readSubtype(json, parent, child);
+            assertThat(restored).isExactlyInstanceOf(child);
+            assertThat(parent.getMethod("getId").invoke(restored)).isEqualTo(51);
+            assertThat(child.getMethod("getType").invoke(restored)).hasToString("CaseStatusEvent");
+            assertThat(child.getMethod("getNewStatus").invoke(restored)).isEqualTo("closed");
+        }
+    }
+
+    @Test(dataProvider = "nullableClients")
+    public void testFlattenedDocumentationInAllOf_issue7980(AllOfClient client) throws Exception {
+        Map<String, File> files = client.documentedModels("3_0/java/allof-documentation");
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            for (String name : List.of("FlatRecord", "ReverseRecord")) {
+                Class<?> record = loader.loadClass("org.openapitools.client.model." + name);
+                assertThat(record.getSuperclass()).isEqualTo(Object.class);
+                assertThat(record.getDeclaredField("number").getType()).isEqualTo(Long.class);
+                assertThat(record.getDeclaredField("name").getType())
+                        .isEqualTo(client.wrapsOptionalNullableProperties() ? JsonNullable.class : String.class);
+                assertThat(record.getMethod("getName").getReturnType()).isEqualTo(String.class);
+                assertThat(record.getMethod("getDetails").getReturnType().getSimpleName()).isEqualTo("Details");
+                assertThat(record.getMethod("getTags").getGenericReturnType().getTypeName())
+                        .isEqualTo("java.util.List<java.lang.String>");
+            }
+        }
+    }
+
+    @Test
+    public void testDocumentedPropertyConstructorsAndBuilders_issue7980() throws Exception {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, WEBCLIENT, Serializer.JACKSON);
+        Map<String, File> files = client.generateFromSpec("src/test/resources/2_0/java/issue_7980.yaml", config ->
+                config.addAdditionalProperty(AbstractJavaCodegen.GENERATE_BUILDERS, true)
+                        .addAdditionalProperty(AbstractJavaCodegen.GENERATE_CONSTRUCTOR_WITH_ALL_ARGS, true));
+        Path output = compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
+                + "public class ModelUsage {\n"
+                + "  public static CaseStatusEvent build() {\n"
+                + "    return CaseStatusEvent.builder().id(51).newStatus(\"closed\").build();\n"
+                + "  }\n"
+                + "  public static CaseStatusEvent construct() {\n"
+                + "    return new CaseStatusEvent(51, CaseEvent.TypeEnum.CASE_STATUS_EVENT, 7L, \"note\", true, \"closed\");\n"
+                + "  }\n"
+                + "}");
+        try (URLClassLoader loader = modelLoader(output)) {
+            for (String method : List.of("build", "construct")) {
+                Object event = loader.loadClass("ModelUsage").getMethod(method).invoke(null);
+                assertThat(event.getClass().getMethod("getId").invoke(event)).isEqualTo(51);
+                assertThat(event.getClass().getMethod("getNewStatus").invoke(event)).isEqualTo("closed");
+            }
+        }
+    }
+
+    @Test(dataProvider = "nullableClients")
+    public void testInheritedDocumentationInAllOf_issue7980(AllOfClient client) throws Exception {
+        Map<String, File> files = client.documentedModels("3_1/java/allof-documentation");
+        assertOnlyRootDeclares(client, files, "id", "Entity", "Record", "DetailedRecord");
+        assertOnlyRootDeclares(client, files, "label", "Record", "DetailedRecord");
+        assertOnlyRootDeclares(client, files, "tags", "Record", "DetailedRecord");
+        compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
+                + "class ModelUsage {\n"
+                + "  Integer update(DetailedRecord record) {\n"
+                + (client.hasFluentMethods() ? "    DetailedRecord updated = record.label(\"new\").addTagsItem(\"one\");\n"
+                                             : "    record.setLabel(\"new\");\n")
+                + "    return record.getId();\n"
+                + "  }\n"
+                + "}");
+    }
+
+    @DataProvider
+    public Iterator<AllOfClient> jsonPropertyOrderClients() {
+        List<AllOfClient> clients = new ArrayList<>();
+        discriminatorClients().forEachRemaining(client -> {
+            if (client.serializer == Serializer.JACKSON && (JAVA_GENERATOR.equals(client.generator) || client.isMicronaut())) {
+                clients.add(client);
+            }
+        });
+        return clients.iterator();
+    }
+
+    @Test(dataProvider = "jsonPropertyOrderClients")
+    public void testInheritedJsonPropertyOrder(AllOfClient client) throws Exception {
+        Map<String, File> files = client.documentedModels("3_0/java/allof-inherited-property-order");
+        assertOnlyRootDeclares(client, files, "id", "Entity", "Bar");
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            Class<?> parent = loader.loadClass("org.openapitools.client.model.Entity");
+            Class<?> child = loader.loadClass("org.openapitools.client.model.Bar");
+            assertThat(child.getSuperclass()).isEqualTo(parent);
+            Object bar = client.isMicronaut() ? child.getConstructor(String.class).newInstance("initial")
+                    : child.getConstructor().newInstance();
+            parent.getMethod("setId", String.class).invoke(bar, "42");
+            parent.getMethod("setHref", String.class).invoke(bar, "link");
+            child.getMethod("setBarPropA", String.class).invoke(bar, "A");
+            child.getMethod("setFooPropB", String.class).invoke(bar, "B");
+
+            // Bar redeclares id, so it keeps its position even though Entity owns the field.
+            // Only href follows the properties explicitly ordered by Bar.
+            Assertions.assertAll(client.toString(),
+                    () -> assertJsonPropertyOrder(parent, "href", "id"),
+                    () -> assertJsonPropertyOrder(child, "id", "barPropA", "fooPropB"),
+                    () -> assertThat(client.write(bar)).isEqualTo(
+                            "{\"id\":\"42\",\"barPropA\":\"A\",\"fooPropB\":\"B\",\"href\":\"link\"}"));
+        }
+    }
+
+    private static void assertJsonPropertyOrder(Class<?> model, String... properties) {
+        JsonPropertyOrder order = model.getDeclaredAnnotation(JsonPropertyOrder.class);
+        assertThat(order).as("@JsonPropertyOrder on %s", model).isNotNull();
+        assertThat(order.value()).as("property order of %s", model).containsExactly(properties);
+    }
+
+    @Test(dataProvider = "nullableClients")
+    public void testRequiredInheritedProperties_issue13158(AllOfClient client) throws Exception {
+        Map<String, File> files = client.documentedModels("3_0/java/issue_13158");
+        assertOnlyRootDeclares(client, files, "param", "BaseValue", "RequiredValue", "RepeatedValue",
+                "DocumentedValue", "IntermediateValue", "RankedValue", "OptionalValue");
+        assertOnlyRootDeclares(client, files, "rank", "IntermediateValue", "RankedValue");
+        Path output = compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
+                + "public class ModelUsage {\n"
+                + "  public static String update(RepeatedValue value) {\n"
+                + "    BaseValue parent = value; parent.setParam(\"first\");\n"
+                + "    if (!\"first\".equals(value.getParam())) throw new AssertionError();\n"
+                + (client.hasFluentMethods() ? "    value = value.param(\"second\");\n" : "    value.setParam(\"second\");\n")
+                + "    return parent.getParam();\n"
+                + "  }\n"
+                + "  public static void state(RequiredAttributes value, Attributes.StateEnum state) { value.setState(state); }\n"
+                + "}");
+        try (URLClassLoader loader = modelLoader(output)) {
+            String pkg = "org.openapitools.client.model.";
+            Class<?> parent = loader.loadClass(pkg + "BaseValue");
+            Method getter = parent.getMethod("getParam");
+            for (String name : List.of("RequiredValue", "RepeatedValue", "DocumentedValue")) {
+                Class<?> child = loader.loadClass(pkg + name);
+                assertThat(child.getSuperclass()).isEqualTo(parent);
+                if (JAVA_GENERATOR.equals(client.generator) && client.serializer == Serializer.JACKSON) {
+                    ObjectMapper mapper = client.objectMapper();
+                    assertThat(mapper.getDeserializationConfig().introspect(mapper.constructType(child)).findProperties())
+                            .filteredOn(p -> "param".equals(p.getName())).singleElement()
+                            .satisfies(p -> assertThat(p.isRequired()).isTrue());
+                }
+                Object value;
+                if (client.isMicronaut()) {
+                    value = child.getConstructor(String.class).newInstance("initial");
+                    assertThat(getter.invoke(value)).isEqualTo("initial");
+                } else {
+                    value = child.getConstructor().newInstance();
+                }
+                if ("RepeatedValue".equals(name)) {
+                    assertThat(loader.loadClass("ModelUsage").getMethod("update", child).invoke(null, value)).isEqualTo("second");
+                }
+                child.getMethod("setParam", String.class).invoke(value, "updated");
+                assertThat(getter.invoke(value)).isEqualTo("updated");
+                String json = client.write(value);
+                assertThat(json).containsOnlyOnce("\"param\"");
+                Object restored = client.isMicronaut()
+                        ? client.objectMapper().readerForUpdating(child.getConstructor(String.class).newInstance("old")).readValue(json)
+                        : client.readResponse(json, child);
+                assertThat(getter.invoke(restored)).isEqualTo("updated");
+                if (client.validatesRequiredFields()) {
+                    assertThatThrownBy(() -> client.readResponse("{}", child)).hasStackTraceContaining("param");
+                    if (client.hasGeneratedGsonMethods()) {
+                        assertThatThrownBy(() -> client.readResponse("{\"param\":null}", child)).hasStackTraceContaining("param");
+                    }
+                }
+            }
+            Class<?> flat = loader.loadClass(pkg + "FlatValue");
+            assertThat(flat.getSuperclass()).isEqualTo(Object.class);
+            assertThat(flat.getDeclaredField("param").getType()).isEqualTo(String.class);
+            Class<?> ranked = loader.loadClass(pkg + "RankedValue");
+            assertThat(ranked.getSuperclass().getSimpleName()).isEqualTo("IntermediateValue");
+            // Android already exposes a setter for every field, including read-only fields.
+            assertThat(ranked.getDeclaredMethods()).extracting(Method::getName).doesNotContain("setRank");
+            if (!client.isAndroid()) {
+                assertThat(ranked.getMethods()).extracting(Method::getName).doesNotContain("setRank");
+            }
+            if (client.hasReadOnlyConstructor() || client.isMicronaut()) {
+                Object value = client.isMicronaut()
+                        ? ranked.getConstructor(String.class, Integer.class).newInstance("provided", 17)
+                        : ranked.getConstructor(Integer.class).newInstance(17);
+                assertThat(ranked.getMethod("getRank").invoke(value)).isEqualTo(17);
+                if (client.isMicronaut()) {
+                    assertThat(parent.getMethod("getParam").invoke(value)).isEqualTo("provided");
+                }
+            }
+            if (client.validatesRequiredFields()) {
+                Class<?> attributes = loader.loadClass(pkg + "RequiredAttributes");
+                // A response may omit the write-only secret. A nullable property still needs a key.
+                client.readResponse("{\"note\":null,\"sequence\":2,\"state\":\"open\"}", attributes);
+                assertThatThrownBy(() -> client.readResponse("{\"sequence\":2,\"state\":\"open\"}", attributes))
+                        .hasStackTraceContaining("note");
+                assertThatThrownBy(() -> client.readResponse("{\"param\":\"ok\"}", ranked)).hasStackTraceContaining("rank");
+                assertThatThrownBy(() -> client.readResponse("{\"note\":null}", flat)).hasStackTraceContaining("param");
+                client.readResponse("{\"param\":\"ok\",\"note\":null}", flat);
+                client.readResponse("{}", loader.loadClass(pkg + "OptionalValue"));
+            }
+        }
+    }
+
+    @Test
+    public void testInheritedRequiredConstructor_issue13158() throws Exception {
+        AllOfClient client = new AllOfClient("java-micronaut-client", null, Serializer.JACKSON);
+        Map<String, File> files = client.constructorModels("issue_13158");
+        files.keySet().retainAll(List.of("BaseValue.java", "RequiredValue.java"));
+        // Test the required-only path independently of the repeated declarations.
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            Class<?> type = loader.loadClass("org.openapitools.client.model.RequiredValue");
+            Object value = type.getConstructor(String.class).newInstance("provided");
+            assertThat(type.getMethod("getParam").invoke(value)).isEqualTo("provided");
+        }
+    }
+
+    @Test(dataProvider = "openApiNullableModes")
+    public void testRequiredAccessorAnnotations_issue13158(boolean openApiNullable) throws IOException {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, NATIVE, Serializer.JACKSON, openApiNullable);
+        Map<String, File> files = client.generate("issue_13158", config -> config
+                .addAdditionalProperty(BeanValidationFeatures.USE_BEANVALIDATION, true));
+        for (String name : List.of("RequiredValue", "RepeatedValue", "DocumentedValue", "IntermediateValue")) {
+            JavaFileAssert.assertThat(files.get(name + ".java")).assertMethod("getParam").hasAnnotation("NotNull");
+            assertThat(readGenerated(files, name + ".java")).contains("@JsonProperty(value = JSON_PROPERTY_PARAM, required = true)");
+        }
+        assertThat(readGenerated(files, "OptionalValue.java")).doesNotContain("@NotNull");
+        assertThat(readGenerated(files, "BaseValue.java")).contains("@Size(min=2)").doesNotContain("@NotNull");
+        assertThat(readGenerated(files, "Attributes.java"))
+                .contains(openApiNullable ? "JsonNullable<String> note" : "private String note;");
+        String attributes = readGenerated(files, "RequiredAttributes.java");
+        assertThat(attributes).doesNotContain("private JsonNullable", "private String note");
+        if (openApiNullable) {
+            assertThat(attributes).doesNotContain("@JsonProperty(value = JSON_PROPERTY_NOTE");
+        } else {
+            assertThat(attributes).contains("@JsonProperty(value = JSON_PROPERTY_NOTE, required = false)");
+        }
+        JavaFileAssert.assertThat(files.get("RequiredAttributes.java")).assertMethod("getSecret").hasAnnotation("NotNull");
+        for (String name : List.of("RequiredAttributes", "FlatValue")) {
+            assertThat(StaticJavaParser.parse(files.get(name + ".java")).getType(0).getMethodsByName("getNote"))
+                    .singleElement().satisfies(method -> assertThat(method.getAnnotationByName("NotNull")).isEmpty());
+        }
+    }
+
+    @Test
+    public void testRequiredEnumGetterWithXml_issue13158() throws IOException {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, MICROPROFILE, Serializer.JACKSON);
+        Map<String, File> files = client.generate("issue_13158", config -> config
+                .addAdditionalProperty(SERIALIZATION_LIBRARY, "jackson")
+                .addAdditionalProperty(CodegenConstants.WITH_XML, true));
+        for (String name : List.of("Attributes", "RequiredAttributes")) {
+            assertThat(readGenerated(files, name + ".java")).contains("public String getState()", "void setState(StateEnum state)");
+        }
+    }
+
+    @Test(dataProvider = "openApiNullableModes")
+    public void testRequiredNullableBuilder_issue13158(boolean openApiNullable) throws IOException {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, WEBCLIENT, Serializer.JACKSON, openApiNullable);
+        Map<String, File> files = client.generate("issue_13158", config -> config
+                .addAdditionalProperty(AbstractJavaCodegen.GENERATE_BUILDERS, true));
+        assertThat(readGenerated(files, "RequiredAttributes.java"))
+                .contains("super.note(note);")
+                .doesNotContain("this.instance.note =");
+    }
+
+    @Test
+    public void testRequiredBuilderAndConstructor_issue13158() throws Exception {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, WEBCLIENT, Serializer.JACKSON);
+        Map<String, File> files = client.generate("issue_13158", config -> config
+                .addAdditionalProperty(AbstractJavaCodegen.GENERATE_BUILDERS, true)
+                .addAdditionalProperty(AbstractJavaCodegen.GENERATE_CONSTRUCTOR_WITH_ALL_ARGS, true));
+        files.keySet().retainAll(List.of("BaseValue.java", "RepeatedValue.java"));
+        Path output = compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
+                + "public class ModelUsage {\n"
+                + "  public static RepeatedValue build() { return RepeatedValue.builder().param(\"built\").build(); }\n"
+                + "  public static RepeatedValue construct() { return new RepeatedValue(\"built\"); }\n"
+                + "}");
+        try (URLClassLoader loader = modelLoader(output)) {
+            Method getter = loader.loadClass("org.openapitools.client.model.BaseValue").getMethod("getParam");
+            Class<?> usage = loader.loadClass("ModelUsage");
+            for (String method : List.of("build", "construct")) {
+                Object value = usage.getMethod(method).invoke(null);
+                assertThat(getter.invoke(value)).isEqualTo("built");
+            }
+        }
+    }
+
+    @Test(dataProvider = "discriminatorClients")
+    public void testAutomaticDiscriminatorInitialization_issue10992(AllOfClient client) throws Exception {
+        assertAutomaticDiscriminators(client, "", "");
+    }
+
+    @Test(dataProvider = "discriminatorClients")
+    public void testAutomaticDiscriminatorWithRenamedModels_issue10992(AllOfClient client) throws Exception {
+        assertAutomaticDiscriminators(client, "Api", "Dto");
+    }
+
+    @Test
+    public void testAutomaticDiscriminatorBuildersAndDefaults_issue10992() throws Exception {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, WEBCLIENT, Serializer.JACKSON);
+        ClientOptInput input = client.modelInput("src/test/resources/3_0/java/issue_10992.yaml", config ->
+                config.addAdditionalProperty(AbstractJavaCodegen.GENERATE_BUILDERS, true));
+        Map<String, Schema> schemas = input.getOpenAPI().getComponents().getSchemas();
+        schemas.get("Snake").addExtension("x-discriminator-value", "snake-id");
+        Schema<?> rootSchema = schemas.get("A");
+        rootSchema.getProperties().get("petType").setDefault("second");
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(client.generateModels(input), client,
+                "import org.openapitools.client.model.*;\n"
+                + "public class ModelUsage {\n"
+                + "  public static Snake build() { return Snake.builder().build(); }\n"
+                + "  public static B construct(String type) { return B.builder().petType(type).build(); }\n"
+                + "}"))) {
+            Class<?> usage = loader.loadClass("ModelUsage");
+            Object snake = usage.getMethod("build").invoke(null);
+            assertThat(snake.getClass().getMethod("getPetType").invoke(snake)).isEqualTo("snake-id");
+            snake.getClass().getMethod("setPetType", String.class).invoke(snake, "custom");
+            assertThat(snake.getClass().getMethod("getPetType").invoke(snake)).isEqualTo("custom");
+            // Jackson's default type id still follows the runtime type after a caller changes the field.
+            assertThat(new ObjectMapper().readTree(client.write(snake)).path("petType").textValue()).isEqualTo("snake-id");
+            Class<?> root = loader.loadClass("org.openapitools.client.model.A");
+            Method getter = root.getMethod("getPetType");
+            assertThat(getter.invoke(root.getConstructor().newInstance())).isEqualTo("root");
+            Class<?> ambiguous = loader.loadClass("org.openapitools.client.model.Ambiguous");
+            Object choice = ambiguous.getConstructor().newInstance();
+            assertThat(getter.invoke(choice)).isEqualTo("second");
+            assertThat(new ObjectMapper().readTree(client.write(choice)).path("petType").textValue()).isEqualTo("second");
+            Method construct = usage.getMethod("construct", String.class);
+            assertThat(getter.invoke(construct.invoke(null, "custom"))).isEqualTo("custom");
+            assertThat(getter.invoke(construct.invoke(null, (Object) null))).isNull();
+        }
+    }
+
+    @Test(dataProvider = "okhttpGsonClients")
+    public void testDiscriminatorDeclaredBelowItsField_issue19332(AllOfClient client) throws Exception {
+        ClientOptInput input = client.inputWithSerializer("3_0/java/issue_10992");
+        Map<String, Schema> schemas = input.getOpenAPI().getComponents().getSchemas();
+        schemas.clear();
+        Schema<?> parent = new ObjectSchema().addProperty("petType", new StringSchema());
+        // The helper must not collide with an existing fluent method on the owner.
+        parent.addProperty("initializePetType", new StringSchema());
+        parent.addExtension("x-parent", true);
+        schemas.put("Extensible", parent);
+        Schema<?> leaf = new ComposedSchema().addAllOfItem(new Schema<>().$ref("#/components/schemas/Extensible"));
+        leaf.setDiscriminator(new Discriminator().propertyName("petType").mapping("message", "#/components/schemas/Message"));
+        schemas.put("Message", leaf);
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(client.generateModels(input), client, null))) {
+            Class<?> type = loader.loadClass("org.openapitools.client.model.Message");
+            assertThat(type.getSuperclass().getSimpleName()).isEqualTo("Extensible");
+            assertThat(type.getMethod("getPetType").invoke(type.getConstructor().newInstance())).isEqualTo("message");
+        }
+    }
+
+    private void assertAutomaticDiscriminators(AllOfClient client, String prefix, String suffix) throws Exception {
+        Map<String, File> files = client.generate("issue_10992", config -> {
+            config.setModelNamePrefix(prefix).setModelNameSuffix(suffix);
+            if (client.hasGeneratedGsonMethods()) {
+                // Exercise the actual parent discriminator lookup on the JSON written by the new model.
+                configureOkhttpGson(client, config);
+            } else if (JAVA_GENERATOR.equals(client.generator)) {
+                config.addAdditionalProperty(SERIALIZATION_LIBRARY, client.serializer.toString());
+            }
+            if (client.isMicronaut()) {
+                // Exercise construction without a caller-supplied discriminator.
+                config.addAdditionalProperty(JavaMicronautAbstractCodegen.OPT_REQUIRED_PROPERTIES_IN_CONSTRUCTOR, false);
+                // Include implicit descendants such as C alongside the explicit mappings on A.
+                config.addAdditionalProperty(LEGACY_DISCRIMINATOR_BEHAVIOR, false);
+            }
+        });
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            String pkg = "org.openapitools.client.model." + prefix;
+            Class<?> pet = loader.loadClass(pkg + "Pet" + suffix);
+            Class<?> reptile = loader.loadClass(pkg + "Reptile" + suffix);
+            // An unmapped root retains the library's existing initialization policy.
+            if (client.hasGeneratedGsonMethods() || NATIVE.equals(client.library)) {
+                Object root = pet.getConstructor().newInstance();
+                assertThat(pet.getMethod("getPetType").invoke(root))
+                        .isEqualTo(client.hasGeneratedGsonMethods() ? pet.getSimpleName() : null);
+            }
+            Class<?> mappedRoot = loader.loadClass(pkg + "A" + suffix);
+            Class<?> mappedParent = loader.loadClass(pkg + "B" + suffix);
+            Class<?> mappedLeaf = loader.loadClass(pkg + "MappedLeaf" + suffix);
+            Assertions.assertAll(client.toString(),
+                    () -> assertAutomaticDiscriminator(client, "Reptile", reptile, pet),
+                    () -> assertAutomaticDiscriminator(client, "Snake", loader.loadClass(pkg + "Snake" + suffix), reptile, pet),
+                    () -> assertAutomaticDiscriminator(client, "Lizard", loader.loadClass(pkg + "Lizard" + suffix), reptile, pet),
+                    () -> assertAutomaticDiscriminator(client, "root", mappedRoot),
+                    () -> assertAutomaticDiscriminator(client, "b", mappedParent, mappedRoot),
+                    () -> assertAutomaticDiscriminator(client, "C", loader.loadClass(pkg + "C" + suffix), mappedParent, mappedRoot),
+                    () -> assertAutomaticDiscriminator(client, "mapped-leaf", mappedLeaf, mappedParent, mappedRoot),
+                    () -> {
+                        Object ambiguous = loader.loadClass(pkg + "Ambiguous" + suffix).getConstructor().newInstance();
+                        // Neither alias is preferred, and the intermediate parent's "b" would select the wrong model.
+                        assertThat(mappedRoot.getMethod("getPetType").invoke(ambiguous)).as("ambiguous mappings").isNull();
+                    });
+        }
+    }
+
+    private static void assertAutomaticDiscriminator(AllOfClient client, String expected, Class<?>... hierarchy) throws Exception {
+        Class<?> concrete = hierarchy[0];
+        Object model = concrete.getConstructor().newInstance();
+        Method getter = hierarchy[hierarchy.length - 1].getMethod("getPetType");
+        Class<?>[] targets = client.usesDiscriminator() || client.hasGeneratedGsonMethods()
+                ? hierarchy : new Class<?>[]{concrete};
+        // Jackson can emit the right type id even when the Java field is still null.
+        Assertions.assertAll(concrete.getSimpleName(),
+                () -> assertThat(getter.invoke(model)).as("new instance").isEqualTo(expected),
+                () -> {
+                    String json = client.write(model);
+                    assertThat(json).containsOnlyOnce("\"petType\"");
+                    assertThat(new ObjectMapper().readTree(json).path("petType").textValue())
+                            .as("serialized discriminator").isEqualTo(expected);
+                    for (Class<?> target : targets) {
+                        Object restored = client.read(json, target);
+                        assertThat(restored).as("read through %s", target).isExactlyInstanceOf(concrete);
+                        assertThat(getter.invoke(restored)).as("restored through %s", target).isEqualTo(expected);
+                    }
+                });
+    }
+
+    @DataProvider
+    public Iterator<Object[]> jacksonEnumDiscriminatorClients() {
+        List<Object[]> cases = new ArrayList<>();
+        discriminatorClients().forEachRemaining(client -> {
+            if (client.serializer == Serializer.JACKSON && client.usesDiscriminator()) {
+                cases.add(new Object[]{client, ""});
+                cases.add(new Object[]{client, "Dto"});
+            }
+        });
+        return cases.iterator();
+    }
+
+    @Test(dataProvider = "jacksonEnumDiscriminatorClients")
+    public void testJacksonEnumDiscriminatorTypeName(AllOfClient client, String suffix) throws Exception {
+        Map<String, File> files = client.generate("allof-enum-discriminator-mapping", config -> {
+            config.setModelNameSuffix(suffix).addAdditionalProperty(SERIALIZATION_LIBRARY, SERIALIZATION_LIBRARY_JACKSON);
+            if (client.isMicronaut()) {
+                config.addAdditionalProperty(JavaMicronautAbstractCodegen.OPT_REQUIRED_PROPERTIES_IN_CONSTRUCTOR, false);
+            }
+        });
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            String pkg = "org.openapitools.client.model.";
+            Class<?> parent = loader.loadClass(pkg + "Signal" + suffix);
+            Class<?> child = loader.loadClass(pkg + "Started" + suffix);
+            Class<?> ambiguous = loader.loadClass(pkg + "Stopped" + suffix);
+            JsonTypeName typeName = ambiguous.getDeclaredAnnotation(JsonTypeName.class);
+            if (typeName != null) {
+                assertThat(typeName.value()).as("neither alias is preferred").isNotIn("stop", "end");
+            }
+            Object value = child.getConstructor().newInstance();
+            child.getMethod("setMessage", String.class).invoke(value, "hello");
+            ObjectMapper mapper = client.objectMapper();
+            // A writer declared as Signal can find the mapping on the parent even when
+            // serializing the runtime class directly would use the Java class name.
+            for (String json : List.of(mapper.writeValueAsString(value), mapper.writerFor(parent).writeValueAsString(value))) {
+                assertThat(json).as("%s %s", client, child).containsOnlyOnce("\"kind\"");
+                assertThat(mapper.readTree(json).path("kind").asText()).as("%s %s", client, child).isEqualTo("start");
+                for (Class<?> target : List.of(parent, child)) {
+                    Object copy = mapper.readValue(json, target);
+                    assertThat(copy).isExactlyInstanceOf(child);
+                    assertThat(child.getMethod("getMessage").invoke(copy)).isEqualTo("hello");
+                    assertThat(parent.getMethod("getKind").invoke(copy).toString()).isEqualTo("start");
+                }
+            }
+        }
+    }
+
+    @Test(dataProvider = "discriminatorClients")
+    public void testNarrowedDiscriminatorEnumInAllOf_issue25429(AllOfClient client) throws Exception {
+        Map<String, File> files = client.generateFromSpec("src/test/resources/3_1/java/issue_25429.yaml", config -> {
+            if (JAVA_GENERATOR.equals(client.generator)) {
+                config.addAdditionalProperty(CodegenConstants.SERIALIZATION_LIBRARY, client.serializer.toString());
+            }
+            if (WEBCLIENT.equals(client.library)) {
+                config.addAdditionalProperty(JavaClientCodegen.DATE_LIBRARY, "java8")
+                        .addAdditionalProperty(JavaClientCodegen.USE_JAKARTA_EE, true);
+            }
+        });
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            Assertions.assertAll(client.toString(),
+                    () -> assertDiscriminatorSubsets(loader, client),
+                    () -> assertNarrowedDiscriminator(loader, client, "ItemDefinition", "HtmlComment", "HTML_COMMENT", "TEXTFIELD"),
+                    () -> assertNarrowedDiscriminator(loader, client, "ItemDefinition", "Textfield", "TEXTFIELD", "HTML_COMMENT"));
+        }
+    }
+
+    @Test
+    public void testNarrowedDiscriminatorBuildersAndConstructors() throws Exception {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, WEBCLIENT, Serializer.JACKSON);
+        Map<String, File> files = client.generateFromSpec("src/test/resources/3_1/java/issue_25429.yaml", config ->
+                config.addAdditionalProperty(JavaClientCodegen.DATE_LIBRARY, "java8")
+                        .addAdditionalProperty(JavaClientCodegen.USE_JAKARTA_EE, true)
+                        .addAdditionalProperty(AbstractJavaCodegen.GENERATE_BUILDERS, true)
+                        .addAdditionalProperty(AbstractJavaCodegen.GENERATE_CONSTRUCTOR_WITH_ALL_ARGS, true));
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client,
+                "import org.openapitools.client.model.*;\n"
+                + "public class ModelUsage {\n"
+                + "  public static Text build(Content.KindEnum kind) { return Text.builder().kind(kind).build(); }\n"
+                + "  public static Text construct(Content.KindEnum kind) { return new Text(kind); }\n"
+                + "}"))) {
+            Class<?> type = loader.loadClass("org.openapitools.client.model.Content$KindEnum");
+            for (String path : List.of("build", "construct")) {
+                Method create = loader.loadClass("ModelUsage").getMethod(path, type);
+                Object block = type.getField("BLOCK").get(null);
+                Object item = create.invoke(null, block);
+                assertThat(item.getClass().getMethod("getKind").invoke(item)).isSameAs(block);
+                assertThatThrownBy(() -> create.invoke(null, type.getField("SCRIPT").get(null)))
+                        .hasCauseInstanceOf(IllegalArgumentException.class);
+            }
+        }
+    }
+
+    private static void assertNarrowedDiscriminator(ClassLoader loader, AllOfClient client, String parentName, String subtype,
+                                                    String discriminator, String siblingDiscriminator) throws Exception {
+        Class<?> parent = loader.loadClass("org.openapitools.client.model." + parentName);
+        Class<?> child = loader.loadClass("org.openapitools.client.model." + subtype);
+        Class<?> type = loader.loadClass(parent.getName() + "$TypeEnum");
+        Method setter = parent.getMethod("setType", type);
+        Method getter = parent.getMethod("getType");
+        Object item = child.getConstructor().newInstance();
+
+        assertThat(getter.invoke(item)).as("%s default", subtype).hasToString(discriminator);
+        assertThat(child.getDeclaredFields()).extracting(Field::getName).doesNotContain("type");
+        assertThat(child.getDeclaredClasses()).extracting(Class::getSimpleName).doesNotContain("TypeEnum");
+
+        // CXF exposes String getters, so conflicting enum fields can compile but lose a parent write.
+        setter.invoke(item, type.getField(discriminator).get(null));
+        assertThat(child.getMethod("getType").invoke(item)).as(subtype).hasToString(discriminator);
+
+        String json = client.write(item);
+        assertThat(json).containsOnlyOnce("\"type\"");
+        assertThat(new ObjectMapper().readTree(json).path("type").asText()).isEqualTo(discriminator);
+        Object restored = client.readSubtype(json, parent, child);
+        assertThat(restored).isExactlyInstanceOf(child);
+        assertThat(getter.invoke(restored)).hasToString(discriminator);
+
+        assertThat(getter.invoke(client.read(json, child))).hasToString(discriminator);
+
+        // Both constants are legal on the parent, but a child must retain its singleton value.
+        Object invalid = type.getField(siblingDiscriminator).get(null);
+        assertThatThrownBy(() -> setter.invoke(restored, invalid))
+                .hasCauseInstanceOf(IllegalArgumentException.class).cause()
+                .hasMessageContaining("type").hasMessageContaining(discriminator).hasMessageContaining(siblingDiscriminator);
+        assertThat(getter.invoke(restored)).as("%s after a parent write of %s", subtype, siblingDiscriminator)
+                .hasToString(discriminator);
+        assertThatThrownBy(() -> setter.invoke(restored, new Object[]{null}))
+                .hasCauseInstanceOf(IllegalArgumentException.class);
+        assertThat(getter.invoke(restored)).hasToString(discriminator);
+        if (client.hasFluentMethods()) {
+            Method fluent = parent.getMethod("type", type);
+            assertThatThrownBy(() -> fluent.invoke(restored, invalid)).hasCauseInstanceOf(IllegalArgumentException.class);
+            assertThat(getter.invoke(restored)).hasToString(discriminator);
+            assertThat(child.getMethod("type", type).getReturnType()).isEqualTo(child);
+            assertThat(fluent.invoke(restored, type.getField(discriminator).get(null))).isSameAs(restored);
+        }
+        assertThatThrownBy(() -> client.read("{\"type\":\"" + siblingDiscriminator + "\"}", child))
+                .as("binding an invalid %s", subtype).isInstanceOf(Exception.class);
+        assertThatThrownBy(() -> client.read("{\"type\":null}", child)).isInstanceOf(Exception.class);
+    }
+
+    private static void assertDiscriminatorSubsets(ClassLoader loader, AllOfClient client) throws Exception {
+        String pkg = "org.openapitools.client.model.";
+        Class<?> parent = loader.loadClass(pkg + "Content");
+        Class<?> child = loader.loadClass(pkg + "Text");
+        Class<?> type = loader.loadClass(parent.getName() + "$KindEnum");
+        Method setter = parent.getMethod("setKind", type);
+        Method getter = parent.getMethod("getKind");
+        Object text = child.getConstructor().newInstance();
+        assertThat(getter.invoke(text)).as("ambiguous mappings").isNull();
+        Object snippet = loader.loadClass(pkg + "Snippet").getConstructor().newInstance();
+        assertThat(getter.invoke(snippet)).as("out-of-subset parent default").isNull();
+        for (String constant : List.of("LINE", "BLOCK")) {
+            Object value = type.getField(constant).get(null);
+            setter.invoke(text, value);
+            String json = client.write(text);
+            String wire = "LINE".equals(constant) ? "text-line" : "text-block";
+            assertThat(json).containsOnlyOnce("\"kind\"");
+            assertThat(new ObjectMapper().readTree(json).path("kind").asText()).isEqualTo(wire);
+            Object restored = client.readSubtype(json, parent, child);
+            assertThat(restored).isExactlyInstanceOf(child);
+            assertThat(getter.invoke(restored)).isEqualTo(getter.invoke(text));
+        }
+        assertThatThrownBy(() -> client.read("{\"kind\":\"code\"}", child)).isInstanceOf(Exception.class);
+        assertThatThrownBy(() -> setter.invoke(text, type.getField("SCRIPT").get(null)))
+                .hasCauseInstanceOf(IllegalArgumentException.class);
+        Object line = loader.loadClass(pkg + "Line").getConstructor().newInstance();
+        assertThatThrownBy(() -> setter.invoke(line, type.getField("BLOCK").get(null)))
+                .hasCauseInstanceOf(IllegalArgumentException.class);
+        for (Map.Entry<String, String> entry : Map.of("Line", "text-line", "Code", "code", "Verbatim", "raw").entrySet()) {
+            Object item = loader.loadClass(pkg + entry.getKey()).getConstructor().newInstance();
+            assertThat(new ObjectMapper().readTree(client.write(item)).path("kind").asText())
+                    .as("%s default", entry.getKey()).isEqualTo(entry.getValue());
+        }
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
+    public void testNarrowedServerDeclaredOnce(AllOfClient client) throws IOException {
+        assertOnlyRootDeclares(client, client.models("allof-narrowed-server"), "server",
+                "ChangesProcessor", "VcsHostingChangesProcessor", "GitHubChangesProcessor");
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
+    public void testNarrowedServerThroughParent(AllOfClient client) throws Exception {
+        // The static type of the receiver selects the setter overload. Both writes
+        // must be visible through the GitHub-specific getter without a cast.
+        Path output = compileAllOfModels(client.models("allof-narrowed-server"), client,
+                "import org.openapitools.client.model.*;\n"
+                + "public class ModelUsage {\n"
+                + "  public static GitHubServer throughParent(GitHubServer server) {\n"
+                + "    GitHubChangesProcessor child = new GitHubChangesProcessor();\n"
+                + "    ChangesProcessor parent = child;\n"
+                + "    parent.setServer(server);\n"
+                + "    return child.getServer();\n"
+                + "  }\n"
+                + "  public static GitHubServer throughHosting(GitHubServer server) {\n"
+                + "    GitHubChangesProcessor child = new GitHubChangesProcessor();\n"
+                + "    VcsHostingChangesProcessor hosting = child;\n"
+                + "    hosting.setServer(server);\n"
+                + "    return child.getServer();\n"
+                + "  }\n"
+                + "}\n");
+        try (URLClassLoader loader = modelLoader(output)) {
+            Class<?> usage = loader.loadClass("ModelUsage");
+            Class<?> type = loader.loadClass("org.openapitools.client.model.GitHubServer");
+            Object server = type.getConstructor().newInstance();
+            Assertions.assertAll(client.toString(),
+                    () -> assertThat(usage.getMethod("throughParent", type).invoke(null, server))
+                            .as("ChangesProcessor.setServer").isSameAs(server),
+                    () -> assertThat(usage.getMethod("throughHosting", type).invoke(null, server))
+                            .as("VcsHostingChangesProcessor.setServer").isSameAs(server));
+        }
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
+    public void testNarrowedServerTypeSafety(AllOfClient client) throws IOException {
+        String writes = client.hasFluentMethods()
+                ? "    child = child.server(github); hosting = hosting.server(github);\n"
+                + "    sibling = sibling.server(jenkins);\n"
+                + "    registry.primary(parent).hosting(child).addProcessorsItem(child).addProcessorsItem(sibling);\n"
+                : "    child.setServer(github); hosting.setServer(github); sibling.setServer(jenkins);\n"
+                + "    registry.setPrimary(parent); registry.setHosting(child);\n"
+                + "    registry.setProcessors(java.util.Arrays.asList(child, sibling));\n";
+        Path output = compileAllOfModels(client.models("allof-narrowed-server"), client,
+                "import org.openapitools.client.model.*;\n"
+                + "class ModelUsage {\n"
+                + "  void check(GitHubServer github, JenkinsServer jenkins) {\n"
+                + "    GitHubChangesProcessor child = new GitHubChangesProcessor();\n"
+                + "    VcsHostingChangesProcessor<GitHubServer> hosting = child;\n"
+                + "    ChangesProcessor<GitHubServer> parent = hosting;\n"
+                + "    parent.setServer(github);\n"
+                + "    GitHubServer server = parent.getServer();\n"
+                + "    JenkinsChangesProcessor sibling = new JenkinsChangesProcessor();\n"
+                + "    QueuedChangesProcessor<JenkinsServer> queued = sibling;\n"
+                + "    JenkinsServer other = queued.getServer();\n"
+                + "    ProcessorRegistry registry = new ProcessorRegistry();\n"
+                + writes
+                + "    java.util.List<ChangesProcessor<?>> processors = registry.getProcessors();\n"
+                + "    VcsServer any = registry.getPrimary().getServer();\n"
+                + "  }\n"
+                + "}\n");
+
+        assertIncompatibleModelUsage(output,
+                "void set(ChangesProcessor<GitHubServer> parent, JenkinsServer server) { parent.setServer(server); }",
+                "GitHubServer");
+        assertIncompatibleModelUsage(output,
+                "void set(GitHubChangesProcessor child, VcsServer server) { child."
+                        + (client.hasFluentMethods() ? "server" : "setServer") + "(server); }", "GitHubServer");
+        assertIncompatibleModelUsage(output,
+                "void set(ProcessorRegistry registry, GitHubServer server) { registry.getPrimary().setServer(server); }",
+                "GitHubServer");
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
+    public void testNarrowedServerJsonRoundTrip(AllOfClient client) throws Exception {
+        Path output = compileAllOfModels(client.models("allof-narrowed-server"), client, null);
+        try (URLClassLoader loader = modelLoader(output)) {
+            Class<?> child = loader.loadClass("org.openapitools.client.model.GitHubChangesProcessor");
+            Class<?> parent = loader.loadClass("org.openapitools.client.model.ChangesProcessor");
+            String json = "{\"kind\":\"GitHubChangesProcessor\",\"server\":{\"kind\":\"GitHubServer\","
+                    + "\"url\":\"https://example.com\",\"organization\":\"acme\",\"team\":\"tools\"}}";
+            ObjectMapper mapper = new ObjectMapper();
+            Object processor = client.readSubtype(json, parent, child);
+            String serialized = client.write(processor);
+            assertThat(processor).isExactlyInstanceOf(child);
+            Object server = parent.getMethod("getServer").invoke(processor);
+            assertThat(server).isExactlyInstanceOf(loader.loadClass("org.openapitools.client.model.GitHubServer"));
+            assertThat(child.getMethod("getServer").invoke(processor)).isSameAs(server);
+            assertThat(serialized).containsOnlyOnce("\"server\"");
+            assertThat(mapper.readTree(serialized)).isEqualTo(mapper.readTree(json));
+        }
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
+    public void testNarrowedServerBounds(AllOfClient client) throws Exception {
+        Path output = compileAllOfModels(client.models("allof-narrowed-server"), client, null);
+        try (URLClassLoader loader = modelLoader(output)) {
+            Class<?> registry = loader.loadClass("org.openapitools.client.model.ProcessorRegistry");
+            Class<?> hosting = loader.loadClass("org.openapitools.client.model.VcsHostingChangesProcessor");
+            Class<?> server = loader.loadClass("org.openapitools.client.model.VcsHostingServer");
+            String json = "{\"kind\":\"VcsHostingChangesProcessor\","
+                    + "\"server\":{\"kind\":\"VcsHostingServer\",\"organization\":\"acme\"}}";
+            List<?> processors;
+            if (client.serializer == Serializer.GSON) {
+                // Discriminator lookup selects a raw class. A reference from another model uses a wildcard.
+                Object raw = client.read(json, hosting);
+                Gson gson = new Gson();
+                Object wildcard = gson.fromJson(json, registry.getMethod("getHosting").getGenericReturnType());
+                processors = List.of(raw, wildcard);
+
+                // An explicit type argument must win over the bound.
+                Class<?> github = loader.loadClass("org.openapitools.client.model.GitHubServer");
+                Object typed = gson.fromJson("{\"server\":{\"kind\":\"GitHubServer\",\"team\":\"tools\"}}",
+                        TypeToken.getParameterized(hosting, github).getType());
+                assertThat(hosting.getMethod("getServer").invoke(typed)).isExactlyInstanceOf(github);
+            } else if (client.usesDiscriminator()) {
+                // Retain the bound through both direct and list references to the root.
+                Object value = client.read("{\"primary\":" + json + ",\"processors\":[" + json + "]}", registry);
+                List<?> list = (List<?>) registry.getMethod("getProcessors").invoke(value);
+                processors = List.of(registry.getMethod("getPrimary").invoke(value), list.get(0));
+            } else {
+                Object value = client.read("{\"hosting\":" + json + "}", registry);
+                processors = List.of(client.read(json, hosting), registry.getMethod("getHosting").invoke(value));
+            }
+            for (Object processor : processors) {
+                assertThat(processor).isExactlyInstanceOf(hosting);
+                Object nested = hosting.getMethod("getServer").invoke(processor);
+                assertThat(nested).isExactlyInstanceOf(server);
+                assertThat(server.getMethod("getOrganization").invoke(nested)).isEqualTo("acme");
+            }
+        }
+    }
+
+    private static Map<String, File> unconstrainedValueModels(AllOfClient client) {
+        return unconstrainedValueModels(client, "3_0/java/allof-unconstrained-value");
+    }
+
+    private static Map<String, File> unconstrainedValueModels(AllOfClient client, String fixture) {
+        return refinementModels(client, fixture, false);
+    }
+
+    private static Map<String, File> refinementModels(AllOfClient client, String fixture, boolean refAsParent) {
+        return client.generateFromSpec("src/test/resources/" + fixture + ".yaml", config -> {
+            if (refAsParent) {
+                config.addOpenapiNormalizer("REF_AS_PARENT_IN_ALLOF", "true");
+            }
+            if (client.hasGeneratedGsonMethods()) {
+                configureOkhttpGson(client, config);
+            } else if (JAVA_GENERATOR.equals(client.generator) || "java-helidon-client".equals(client.generator)) {
+                config.addAdditionalProperty(SERIALIZATION_LIBRARY, client.serializer.toString());
+                if (OKHTTP.equals(client.library) && client.serializer == Serializer.JSONB) {
+                    config.addGlobalProperty(SUPPORTING_FILES, "JSON.java,AbstractOpenApiSchema.java");
+                }
+            } else if (client.isMicronaut()) {
+                config.addAdditionalProperty(JavaMicronautAbstractCodegen.OPT_REQUIRED_PROPERTIES_IN_CONSTRUCTOR, false);
+            }
+        });
+    }
+
+    @Test(dataProvider = "discriminatorClients")
+    public void testConstrainedObjectDoesNotBecomeUnconstrained(AllOfClient client) throws IOException {
+        Map<String, File> files = unconstrainedValueModels(client, "3_0/java/allof-constrained-value");
+        assertThat(readGenerated(files, "Constrained.java")).doesNotContain("class Constrained<");
+        assertThat(readGenerated(files, "Detail.java")).doesNotContain("extends Constrained<");
+    }
+
+    @Test(dataProvider = "openApiNullableModes")
+    public void testUnconstrainedValueJsonNullable(boolean openApiNullable) throws IOException {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, NATIVE, Serializer.JACKSON, openApiNullable);
+        Map<String, File> files = client.generate("allof-unconstrained-value", config -> config
+                .addAdditionalProperty(SUPPORT_URL_QUERY, true));
+        assertThat(readGenerated(files, "ValueHolder.java"))
+                .contains(openApiNullable ? "JsonNullable<TValue> value = JsonNullable.<TValue>undefined()" : "private TValue value",
+                        "TValue getValue()", "void setValue(");
+        assertThat(readGenerated(files, "UserListValue.java"))
+                .contains("extends LabeledValue<List<User>>", "addValueItem(User valueItem)")
+                .doesNotContain("private List<User> value", "private JsonNullable");
+        assertThat(readGenerated(files, "StateSetValue.java")).contains("for (ValueEnum _item : getValue())");
+    }
+
+    @Test(dataProvider = "nullableClients")
+    public void testUnconstrainedValueDeclaredOnce(AllOfClient client) throws IOException {
+        assertOnlyRootDeclares(client, unconstrainedValueModels(client), "value", "ValueHolder", "LabeledValue",
+                "UserValue", "UserListValue", "UserSetValue", "UserMapValue", "WordsValue", "FlagValue", "CountValue", "DecimalValue", "TextValue",
+                "StateValue", "StateListValue", "StateSetValue", "StateMapValue", "CodeValue", "PlainValue",
+                "Album", "PhotoAlbum");
+    }
+
+    @Test(dataProvider = "nullableClients")
+    public void testUnconstrainedValueTypeSafety(AllOfClient client) throws IOException {
+        Path output = compileAllOfModels(unconstrainedValueModels(client), client,
+                "import org.openapitools.client.model.*;\n"
+                + "import java.util.*;\n"
+                + "class ModelUsage {\n"
+                + "  <T> T update(ValueHolder<T> parent, T value) {\n"
+                + "    parent.setValue(value);\n"
+                + "    return parent.getValue();\n"
+                + "  }\n"
+                + "  void check(User user) {\n"
+                + "    User single = update(new UserValue(), user);\n"
+                + "    LabeledValue<List<User>> middle = new UserListValue();\n"
+                + "    List<User> users = update(middle, List.of(user));\n"
+                + "    Set<User> unique = update(new UserSetValue(), Set.of(user));\n"
+                + "    Map<String, User> names = update(new UserMapValue(), Map.of(\"author\", user));\n"
+                + "    List<String> words = update(new WordsValue(), List.of(\"hello\"));\n"
+                + "    Boolean flag = update(new FlagValue(), true);\n"
+                + "    Long count = update(new CountValue(), 4294967296L);\n"
+                + "    java.math.BigDecimal decimal = update(new DecimalValue(), java.math.BigDecimal.ONE);\n"
+                + "    String text = update(new TextValue(), \"hello\");\n"
+                + "    StateValue.ValueEnum state = update(new StateValue(), new StateValue().getValue());\n"
+                + "    List<StateListValue.ValueEnum> states = update(new StateListValue(), List.of());\n"
+                + "    Set<StateSetValue.ValueEnum> distinct = update(new StateSetValue(), Set.of());\n"
+                + "    Map<String, StateMapValue.InnerEnum> map = update(new StateMapValue(), Map.of());\n"
+                + "    ValueHolder<Object> plain = new PlainValue();\n"
+                + "    Album<Photo> album = new PhotoAlbum();\n"
+                + "    List<Photo> photos = update(album, List.of(new Photo()));\n"
+                + "    ValueHolder<?> any = new References().getSingle();\n"
+                + "    List<LabeledValue<?>> many = new References().getMany();\n"
+                + "  }\n"
+                + "}\n");
+        assertIncompatibleModelUsage(output,
+                "void set(ValueHolder<Boolean> parent) { parent.setValue(\"wrong\"); }", "Boolean");
+        assertIncompatibleModelUsage(output,
+                "void set(UserListValue child) { child.setValue(java.util.List.of(\"wrong\")); }", "User");
+        assertIncompatibleModelUsage(output,
+                "void set(StateValue child) { child.setValue(\"done\"); }", "ValueEnum");
+    }
+
+    @Test(dataProvider = "nullableClients")
+    public void testUnconstrainedReadOnlyValues(AllOfClient client) throws Exception {
+        Map<String, File> files = unconstrainedValueModels(client, "3_1/java/allof-unconstrained-readonly");
+        for (String field : List.of("added", "removed")) {
+            assertOnlyRootDeclares(client, files, field, "Event", "Change", "Rename", "Tags", "StatusChange");
+        }
+        Path output = compileAllOfModels(files, client,
+                "import org.openapitools.client.model.*;\n"
+                + "import java.util.*;\n"
+                + "class ModelUsage {\n"
+                + "  void check(Rename rename, Tags tags) {\n"
+                + "    Event<String, Long> event = rename;\n"
+                + "    Change<List<String>, List<String>> change = tags;\n"
+                + "    Long previous = event.getRemoved();\n"
+                + "    List<String> current = change.getAdded();\n"
+                + "  }\n"
+                + "}\n");
+        try (URLClassLoader loader = modelLoader(output)) {
+            Class<?> parent = loader.loadClass("org.openapitools.client.model.Event");
+            Class<?> rename = loader.loadClass("org.openapitools.client.model.Rename");
+            Class<?> tags = loader.loadClass("org.openapitools.client.model.Tags");
+            if (client.hasReadOnlyConstructor()) {
+                Object event = rename.getConstructor(String.class, Long.class).newInstance("alice", 42L);
+                assertThat(parent.getMethod("getAdded").invoke(event)).isEqualTo("alice");
+                assertThat(parent.getMethod("getRemoved").invoke(event)).isEqualTo(42L);
+                assertThat(parent.getMethods()).extracting(Method::getName).doesNotContain("setAdded", "setRemoved");
+                Object item = tags.getConstructor(List.class).newInstance(List.of("old"));
+                assertThat(parent.getMethod("getRemoved").invoke(item)).isEqualTo(List.of("old"));
+                Object empty = tags.getConstructor(List.class).newInstance(new Object[]{null});
+                assertThat(parent.getMethod("getRemoved").invoke(empty)).isNull();
+            }
+            Object item = tags.getConstructor().newInstance();
+            List<String> current = new ArrayList<>(List.of("new"));
+            tags.getMethod("setAdded", List.class).invoke(item, current);
+            assertThat(parent.getMethod("getAdded").invoke(item)).isSameAs(current);
+            if (client.hasFluentMethods()) {
+                assertThat(tags.getMethod("addAddedItem", String.class).invoke(item, "more")).isSameAs(item);
+                assertThat(current).containsExactly("new", "more");
+            }
+            String json = "{\"kind\":\"Tags\",\"added\":[\"new\"],\"removed\":[\"old\"]}";
+            Object restored = client.read(json, client.usesDiscriminator() || client.hasGeneratedGsonMethods() ? parent : tags);
+            assertThat(restored).isExactlyInstanceOf(tags);
+            assertThat(parent.getMethod("getAdded").invoke(restored)).isEqualTo(List.of("new"));
+            assertThat(parent.getMethod("getRemoved").invoke(restored)).isEqualTo(List.of("old"));
+            assertThat(JsonParser.parseString(client.write(restored))).isEqualTo(JsonParser.parseString(json));
+
+            Class<?> status = loader.loadClass("org.openapitools.client.model.StatusChange");
+            Class<?> type = loader.loadClass(status.getName() + "$AddedEnum");
+            Object change = status.getConstructor().newInstance();
+            Object done = type.getField("DONE").get(null);
+            status.getMethod("setAdded", type).invoke(change, done);
+            assertThat(parent.getMethod("getAdded").invoke(change)).isSameAs(done);
+        }
+    }
+
+    @Test(dataProvider = "nullableClients")
+    public void testUnconstrainedValueParentAccess(AllOfClient client) throws Exception {
+        Path output = compileAllOfModels(unconstrainedValueModels(client), client, null);
+        try (URLClassLoader loader = modelLoader(output)) {
+            String pkg = "org.openapitools.client.model.";
+            Class<?> parent = loader.loadClass(pkg + "ValueHolder");
+            Object user = loader.loadClass(pkg + "User").getConstructor().newInstance();
+            Map<String, Object> values = Map.of("UserValue", user, "UserListValue", List.of(user),
+                    "UserSetValue", Set.of(user), "UserMapValue", Map.of("author", user),
+                    "WordsValue", List.of("hello"), "FlagValue", true, "CountValue", 4294967296L, "TextValue", "hello");
+            // Exercise the erased parent setter independently of the generic API and JSON binding.
+            Method setter = parent.getMethod("setValue", Object.class);
+            Assertions.assertAll(client.toString(), values.entrySet().stream().map(entry -> () -> {
+                Class<?> child = loader.loadClass(pkg + entry.getKey());
+                Object model = child.getConstructor().newInstance();
+                if (entry.getValue() instanceof Collection || entry.getValue() instanceof Map) {
+                    Object initial = parent.getMethod("getValue").invoke(model);
+                    if (client.isAndroid() || client.isMicronaut() || client.generator.equals("java-helidon-client")
+                            || MICROPROFILE.equals(client.library)) {
+                        assertThat(initial).as("%s initial value", child).isNull();
+                    } else {
+                        assertThat(initial).as("%s initial value", child).isEqualTo(entry.getValue() instanceof List
+                                ? List.of() : entry.getValue() instanceof Set ? Set.of() : Map.of());
+                    }
+                    if (client.hasFluentMethods()) {
+                        setter.invoke(model, new Object[]{null});
+                        if (entry.getValue() instanceof Map) {
+                            assertThat(child.getMethod("putValueItem", String.class, user.getClass())
+                                    .invoke(model, "author", user)).isSameAs(model);
+                        } else {
+                            Object item = ((Collection<?>) entry.getValue()).iterator().next();
+                            assertThat(child.getMethod("addValueItem", item.getClass()).invoke(model, item)).isSameAs(model);
+                        }
+                        assertThat(parent.getMethod("getValue").invoke(model)).isEqualTo(entry.getValue());
+                    }
+                }
+                setter.invoke(model, entry.getValue());
+                assertThat(child.getMethod("getValue").invoke(model)).as("%s child getter", child).isSameAs(entry.getValue());
+                assertThat(parent.getMethod("getValue").invoke(model)).as("%s parent getter", child).isSameAs(entry.getValue());
+            }));
+        }
+    }
+
+    @Test(dataProvider = "nullableClients")
+    public void testUnconstrainedValueJsonRoundTrip(AllOfClient client) throws Exception {
+        Path output = compileAllOfModels(unconstrainedValueModels(client), client, null);
+        try (URLClassLoader loader = modelLoader(output)) {
+            Class<?> parent = loader.loadClass("org.openapitools.client.model.ValueHolder");
+            Class<?> user = loader.loadClass("org.openapitools.client.model.User");
+            String alice = "{\"login\":\"alice\"}";
+            String pkg = parent.getPackageName() + ".";
+            Assertions.assertAll(client.toString(),
+                    () -> assertValueRoundTrip(client, parent, "StateValue", "\"in-progress\"",
+                            loader.loadClass(pkg + "StateValue$ValueEnum"), null),
+                    () -> assertValueRoundTrip(client, parent, "CodeValue", "42",
+                            loader.loadClass(pkg + "CodeValue$ValueEnum"), null),
+                    () -> assertValueRoundTrip(client, parent, "StateListValue", "[\"in-progress\"]",
+                            List.class, loader.loadClass(pkg + "StateListValue$ValueEnum")),
+                    () -> assertValueRoundTrip(client, parent, "StateSetValue", "[\"in-progress\"]",
+                            Set.class, loader.loadClass(pkg + "StateSetValue$ValueEnum")),
+                    () -> assertValueRoundTrip(client, parent, "StateMapValue", "{\"author\":\"in-progress\"}",
+                            Map.class, loader.loadClass(pkg + "StateMapValue$InnerEnum")),
+                    () -> assertValueRoundTrip(client, parent, "UserValue", alice, user, null),
+                    () -> assertValueRoundTrip(client, parent, "PhotoAlbum", "[{\"kind\":\"Photo\",\"title\":\"sea\"}]",
+                            List.class, loader.loadClass(pkg + "Photo")),
+                    () -> assertValueRoundTrip(client, parent, "UserListValue", "[" + alice + "]", List.class, user),
+                    () -> assertValueRoundTrip(client, parent, "UserSetValue", "[" + alice + "]", Set.class, user),
+                    () -> assertValueRoundTrip(client, parent, "UserMapValue", "{\"author\":" + alice + "}", Map.class, user),
+                    () -> assertValueRoundTrip(client, parent, "WordsValue", "[\"hello\"]", List.class, String.class),
+                    () -> assertValueRoundTrip(client, parent, "FlagValue", "true", Boolean.class, null),
+                    () -> assertValueRoundTrip(client, parent, "CountValue", "4294967296", Long.class, null),
+                    () -> assertValueRoundTrip(client, parent, "DecimalValue", "12.75", java.math.BigDecimal.class, null),
+                    () -> assertValueRoundTrip(client, parent, "TextValue", "\"hello\"", String.class, null));
+        }
+    }
+
+    private static void assertValueRoundTrip(AllOfClient client, Class<?> parent, String name, String jsonValue,
+                                             Class<?> valueType, Class<?> elementType) throws Exception {
+        Class<?> child = parent.getClassLoader().loadClass(parent.getPackageName() + "." + name);
+        Class<?> declared = client.usesDiscriminator() || client.hasGeneratedGsonMethods() ? parent : child;
+        String kind = "\"kind\":\"" + name + "\"";
+        String label = name.equals("UserListValue") ? ",\"label\":\"people\"" : "";
+        String json = "{" + kind + label + ",\"value\":" + jsonValue + "}";
+        Assertions.assertAll(name,
+                // Duplicate fields can prevent Gson from binding even when the optional value is absent.
+                () -> assertThat(client.read("{" + kind + "}", declared)).isExactlyInstanceOf(child),
+                () -> {
+                    String serialized = client.write(client.read(json, child));
+                    assertThat(serialized).containsOnlyOnce("\"value\"");
+                    assertThat(JsonParser.parseString(serialized)).isEqualTo(JsonParser.parseString(json));
+
+                    Object restored = client.read(serialized, declared);
+                    assertThat(restored).isExactlyInstanceOf(child);
+                    Object value = parent.getMethod("getValue").invoke(restored);
+                    assertThat(value).as("%s.value", name).isInstanceOf(valueType);
+                    assertThat(child.getMethod("getValue").invoke(restored)).isSameAs(value);
+                    if (value instanceof Collection) {
+                        assertThat((Collection<?>) value).singleElement().isInstanceOf(elementType);
+                    } else if (value instanceof Map) {
+                        assertThat(((Map<?, ?>) value).get("author")).isInstanceOf(elementType);
+                    }
+                });
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
+    public void testNarrowedObjectDeclaredOnce(AllOfClient client) throws IOException {
+        Map<String, File> files = client.models("allof-narrowed-object");
+        Assertions.assertAll(client.toString(),
+                () -> assertOnlyRootDeclares(client, files, "value",
+                        "IssueCustomField", "DatabaseSingleValueIssueCustomField", "SingleUserIssueCustomField"),
+                () -> assertOnlyRootDeclares(client, files, "added", "ActivityItem", "WorkItemAuthorActivityItem"),
+                () -> assertOnlyRootDeclares(client, files, "removed", "ActivityItem", "WorkItemAuthorActivityItem"),
+                () -> assertOnlyRootDeclares(client, files, "target", "ActivityItem", "WorkItemAuthorActivityItem"));
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
+    public void testNarrowedObjectParentAccessAndToString(AllOfClient client) throws Exception {
+        // A writable child must still share the read-only parent's storage.
+        String firstWrite = client.hasFluentMethods() ? "    child = child.value(first);\n" : "    child.setValue(first);\n";
+        Path output = compileAllOfModels(client.models("allof-narrowed-object"), client,
+                "import org.openapitools.client.model.*;\n"
+                + "import static org.junit.jupiter.api.Assertions.assertSame;\n"
+                + "public class ModelUsage {\n"
+                + "  public static SingleUserIssueCustomField field() {\n"
+                + "    User first = new User(); first.setLogin(\"alice\");\n"
+                + "    SingleUserIssueCustomField child = new SingleUserIssueCustomField();\n"
+                + firstWrite
+                + "    DatabaseSingleValueIssueCustomField middle = child;\n"
+                + "    IssueCustomField parent = middle;\n"
+                + "    assertSame(first, parent.getValue());\n"
+                + "    User second = new User(); second.setLogin(\"bob\");\n"
+                + "    child.setValue(second);\n"
+                + "    User current = child.getValue();\n"
+                + "    assertSame(second, current);\n"
+                + "    assertSame(current, middle.getValue());\n"
+                + "    assertSame(current, parent.getValue());\n"
+                + "    return child;\n"
+                + "  }\n"
+                + "  public static void activity(WorkItemAuthorActivityItem child) {\n"
+                + "    ActivityItem parent = child;\n"
+                + "    User author = child.getAdded();\n"
+                + "    User previous = child.getRemoved();\n"
+                + "    IssueWorkItem item = child.getTarget();\n"
+                + "    assertSame(author, parent.getAdded());\n"
+                + "    assertSame(previous, parent.getRemoved());\n"
+                + "    assertSame(item, parent.getTarget());\n"
+                + "  }\n"
+                + "}\n");
+        try (URLClassLoader loader = modelLoader(output)) {
+            Class<?> usage = loader.loadClass("ModelUsage");
+            String field = usage.getMethod("field").invoke(null).toString();
+            Class<?> type = loader.loadClass("org.openapitools.client.model.WorkItemAuthorActivityItem");
+            Object change;
+            if (client.hasReadOnlyConstructor() || client.isAndroid()) {
+                Class<?> user = loader.loadClass("org.openapitools.client.model.User");
+                Class<?> item = loader.loadClass("org.openapitools.client.model.IssueWorkItem");
+                Object added = user.getConstructor().newInstance();
+                Object removed = user.getConstructor().newInstance();
+                Object target = item.getConstructor().newInstance();
+                if (client.isAndroid()) {
+                    change = type.getConstructor().newInstance();
+                    type.getMethod("setAdded", user).invoke(change, added);
+                    type.getMethod("setRemoved", user).invoke(change, removed);
+                    type.getMethod("setTarget", item).invoke(change, target);
+                } else {
+                    change = type.getConstructor(user, user, item).newInstance(added, removed, target);
+                }
+                assertThat(type.getMethod("getAdded").invoke(change)).isSameAs(added);
+                assertThat(type.getMethod("getRemoved").invoke(change)).isSameAs(removed);
+                assertThat(type.getMethod("getTarget").invoke(change)).isSameAs(target);
+            } else {
+                change = client.read(ACTIVITY_JSON, type);
+                for (String getter : List.of("getAdded", "getRemoved", "getTarget")) {
+                    assertThat(type.getMethod(getter).invoke(change)).isNotNull();
+                }
+            }
+            usage.getMethod("activity", type).invoke(null, change);
+            String activity = change.toString();
+            // Virtual getters can agree even when the parent still prints a separate null field.
+            Assertions.assertAll(client.toString(),
+                    () -> assertThat(field).containsOnlyOnce("value: "),
+                    () -> assertThat(activity).containsOnlyOnce("added: "),
+                    () -> assertThat(activity).containsOnlyOnce("removed: "),
+                    () -> assertThat(activity).containsOnlyOnce("target: "));
+        }
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
+    public void testNarrowedObjectTypeSafety(AllOfClient client) throws IOException {
+        Map<String, File> files = client.models("allof-narrowed-object");
+        if (NATIVE.equals(client.library) || OKHTTP_GSON.equals(client.library)) {
+            JavaFileAssert.assertThat(files.get("IssueCustomField.java"))
+                    .fileContains("private TValue value;", "protected final void assignValue")
+                    .hasNoMethod("setValue").hasNoMethod("value");
+            JavaFileAssert.assertThat(files.get("ActivityItem.java"))
+                    .fileDoesNotContain("protected final void assign");
+            JavaFileAssert.assertThat(files.get("LinkedIssueCustomField.java"))
+                    .fileContains("IssueCustomField<?> getSource()", "List<ActivityItem<?, ?, ?>> getActivities()");
+        }
+
+        String assign = client.hasFluentMethods()
+                ? "    linked = linked.value(item).assignValue(item);\n"
+                + "    IssueCustomField<IssueWorkItem> sibling = linked.source(parent).addActivitiesItem(change);\n"
+                : "    linked.setValue(item); linked.setAssignValue(item); linked.setSource(parent);\n"
+                + "    linked.setActivities(java.util.Collections.singletonList(change));\n"
+                + "    IssueCustomField<IssueWorkItem> sibling = linked;\n";
+        Path output = compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
+                + "class ModelUsage {\n"
+                + "  void check(User user, IssueWorkItem item, WorkItemAuthorActivityItem activity) {\n"
+                + "    SingleUserIssueCustomField child = new SingleUserIssueCustomField();\n"
+                + "    child.setValue(user);\n"
+                + "    DatabaseSingleValueIssueCustomField<User> middle = child;\n"
+                + "    IssueCustomField<User> parent = middle;\n"
+                + "    User current = parent.getValue();\n"
+                + "    ActivityItem<User, User, IssueWorkItem> change = activity;\n"
+                + "    User author = change.getAdded();\n"
+                + "    IssueWorkItem target = change.getTarget();\n"
+                + "    LinkedIssueCustomField linked = new LinkedIssueCustomField();\n"
+                + assign
+                + "    IssueWorkItem other = sibling.getValue();\n"
+                + "  }\n"
+                + "}\n");
+        assertIncompatibleModelUsage(output,
+                "void set(SingleUserIssueCustomField child, IssueWorkItem item) { child.setValue(item); }", "User");
+        if (!client.isAndroid()) {
+            assertIncompatibleModelUsage(output,
+                    "void set(IssueCustomField<User> parent, User user) { parent.setValue(user); }", "setValue");
+        }
+    }
+
+    private static final String ACTIVITY_JSON = "{\"kind\":\"WorkItemAuthorActivityItem\",\"added\":{\"login\":\"bob\"},"
+            + "\"removed\":{\"login\":\"alice\"},\"target\":{\"id\":\"W-1\"}}";
+
+    @Test(dataProvider = "allOfClientLibraries")
+    public void testNarrowedObjectJsonRoundTrip(AllOfClient client) throws Exception {
+        Path output = compileAllOfModels(client.models("allof-narrowed-object"), client, null);
+        try (URLClassLoader loader = modelLoader(output)) {
+            Assertions.assertAll(client.toString(),
+                    () -> assertNarrowedObjectRoundTrip(loader, client, "IssueCustomField",
+                            "{\"kind\":\"SingleUserIssueCustomField\",\"value\":{\"login\":\"alice\"}}",
+                            Map.of("value", "User")),
+                    () -> assertNarrowedObjectRoundTrip(loader, client, "ActivityItem",
+                            ACTIVITY_JSON,
+                            Map.of("added", "User", "removed", "User", "target", "IssueWorkItem")));
+        }
+    }
+
+    private static void assertNarrowedObjectRoundTrip(ClassLoader loader, AllOfClient client, String root,
+                                                      String json, Map<String, String> properties) throws Exception {
+        String model = "org.openapitools.client.model.";
+        ObjectMapper mapper = new ObjectMapper();
+        JsonNode expected = mapper.readTree(json);
+        Class<?> parent = loader.loadClass(model + root);
+        Class<?> child = loader.loadClass(model + expected.get("kind").asText());
+        Object original = client.readSubtype(json, parent, child);
+        String serialized = client.write(original);
+        Object restored = client.readSubtype(serialized, parent, child);
+        assertThat(mapper.readTree(serialized)).isEqualTo(expected);
+        assertThat(restored).isExactlyInstanceOf(child);
+        if (client.hasValueEquality()) {
+            assertThat(restored).isEqualTo(original).hasSameHashCodeAs(original);
+        }
+        for (Map.Entry<String, String> property : properties.entrySet()) {
+            String name = property.getKey();
+            assertThat(serialized).containsOnlyOnce("\"" + name + "\"");
+            String getter = "get" + Character.toUpperCase(name.charAt(0)) + name.substring(1);
+            Object value = parent.getMethod(getter).invoke(restored);
+            assertThat(value).isExactlyInstanceOf(loader.loadClass(model + property.getValue()));
+            assertThat(child.getMethod(getter).invoke(restored)).isSameAs(value);
+        }
+    }
+
+    @DataProvider
+    public Iterator<AllOfClient> nprDocumentClients() {
+        List<AllOfClient> clients = new ArrayList<>();
+        discriminatorClients().forEachRemaining(clients::add);
+        clients.add(new AllOfClient("java-helidon-client", "mp", Serializer.JSONB));
+        clients.add(new AllOfClient("java-helidon-client", "se", Serializer.JSONB));
+        return withNullableVariants(clients.iterator());
+    }
+
+    private static final String NPR_DOCUMENTS = "2_0/java/allof-npr-documents";
+
+    @Test(dataProvider = "nprDocumentClients")
+    public void testNprDocumentFieldsDeclaredOnce(AllOfClient client) {
+        Map<String, File> files = refinementModels(client, NPR_DOCUMENTS, true);
+        Assertions.assertAll(client.toString(),
+                () -> assertOnlyRootDeclares(client, files, "attributes", "CollectionDocument", "ErrorDocument", "UserDocument"),
+                () -> assertOnlyRootDeclares(client, files, "links", "CollectionDocument", "ErrorDocument", "UserDocument"));
+    }
+
+    @Test(dataProvider = "nprDocumentClients")
+    public void testNprDocumentParentTypes(AllOfClient client) throws IOException {
+        Map<String, File> files = refinementModels(client, NPR_DOCUMENTS, true);
+        Path output = compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
+                + "class ModelUsage {\n"
+                + "  void update(UserDocument user, ErrorDocument error, UserData data, Object details) {\n"
+                + "    CollectionDocument<UserData> parent = user;\n"
+                + "    parent.setAttributes(data);\n"
+                + "    UserData fromChild = user.getAttributes();\n"
+                + "    user.setAttributes(fromChild);\n"
+                + "    UserData fromParent = parent.getAttributes();\n"
+                + "    CollectionDocument<Object> other = error;\n"
+                + "    other.setAttributes(details);\n"
+                + "    error.setAttributes(other.getAttributes());\n"
+                + "  }\n"
+                + "}\n");
+        assertIncompatibleModelUsage(output, "void set(UserDocument user) { user.setAttributes(new Object()); }", "UserData");
+        assertIncompatibleModelUsage(output,
+                "void set(CollectionDocument<UserData> parent) { parent.setAttributes(new Object()); }", "UserData");
+    }
+
+    @Test(dataProvider = "nprDocumentClients")
+    public void testNprDocumentJsonRoundTripAndParentAccess(AllOfClient client) throws Exception {
+        Map<String, File> files = refinementModels(client, NPR_DOCUMENTS, true);
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            Assertions.assertAll(client.toString(),
+                    () -> assertNprDocumentRoundTrip(client, loader, "ErrorDocument", "{\"detail\":\"missing\"}"),
+                    () -> assertNprDocumentRoundTrip(client, loader, "UserDocument", "{\"id\":\"alice\"}"));
+        }
+    }
+
+    private static void assertNprDocumentRoundTrip(AllOfClient client, ClassLoader loader, String name,
+                                                   String attributes) throws Exception {
+        String pkg = "org.openapitools.client.model.";
+        Class<?> parent = loader.loadClass(pkg + "CollectionDocument");
+        Class<?> child = loader.loadClass(pkg + name);
+        assertThat(child.getSuperclass()).isEqualTo(parent);
+        String json = "{\"href\":\"/doc\",\"attributes\":" + attributes + ",\"links\":{\"self\":\"/doc\"}}";
+        String wire = client.write(client.readResponse(json, child));
+        assertThat(wire).containsOnlyOnce("\"attributes\"").containsOnlyOnce("\"links\"");
+        assertThat(JsonParser.parseString(wire)).isEqualTo(JsonParser.parseString(json));
+        Object restored = client.readResponse(wire, child);
+        Object value = parent.getMethod("getAttributes").invoke(restored);
+        assertThat(child.getMethod("getAttributes").invoke(restored)).isNotNull().isSameAs(value);
+        assertThat(child.getMethod("getLinks").invoke(restored)).isNotNull().isSameAs(parent.getMethod("getLinks").invoke(restored));
+
+        // A covariant getter can hide a write to a second field by the parent's setAttributes(Object).
+        Object replacement = Map.of("detail", "updated");
+        if ("UserDocument".equals(name)) {
+            Class<?> data = loader.loadClass(pkg + "UserData");
+            assertThat(value).isExactlyInstanceOf(data);
+            assertThat(data.getMethod("getId").invoke(value)).isEqualTo("alice");
+            replacement = data.getConstructor().newInstance();
+            data.getMethod("setId", String.class).invoke(replacement, "bob");
+        }
+        parent.getMethod("setAttributes", Object.class).invoke(restored, replacement);
+        assertThat(child.getMethod("getAttributes").invoke(restored)).isSameAs(replacement);
+        assertThat(parent.getMethod("getAttributes").invoke(restored)).isSameAs(replacement);
+        Object links = Map.of("self", "/updated");
+        child.getMethod("setLinks", Object.class).invoke(restored, links);
+        assertThat(parent.getMethod("getLinks").invoke(restored)).isSameAs(links);
+
+        if (client.validatesRequiredFields()) {
+            for (String field : List.of("attributes", "links")) {
+                var missing = JsonParser.parseString(json).getAsJsonObject();
+                missing.remove(field);
+                assertThatThrownBy(() -> client.readResponse(missing.toString(), child))
+                        .hasStackTraceContaining("required field `" + field + "`");
+            }
+        }
+    }
+
+    @Test
+    public void testOkhttpJsonbInheritedObjectThroughIntermediate() throws Exception {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, OKHTTP, Serializer.JSONB);
+        Map<String, File> files = refinementModels(client, "3_0/java/allof-free-form-object-hierarchy", true);
+        for (String field : List.of("attributes", "links")) {
+            assertOnlyRootDeclares(client, files, field, "Document", "LabeledDocument", "UserDocument", "PlainDocument");
+        }
+        Path output = compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
+                + "class ModelUsage {\n"
+                + "  UserData update(UserDocument child, UserData data) {\n"
+                + "    LabeledDocument<UserData> middle = child;\n"
+                + "    Document<UserData> parent = middle;\n"
+                + "    parent.setAttributes(data);\n"
+                + "    return child.getAttributes();\n"
+                + "  }\n"
+                + "}\n");
+        try (URLClassLoader loader = modelLoader(output)) {
+            String pkg = "org.openapitools.client.model.";
+            String json = "{\"attributes\":{\"id\":\"alice\"},\"links\":{}}";
+            for (String name : List.of("UserDocument", "PlainDocument")) {
+                Class<?> child = loader.loadClass(pkg + name);
+                Object value = client.readResponse(json, child);
+                assertThat(JsonParser.parseString(client.write(value))).isEqualTo(JsonParser.parseString(json));
+                Object attributes = loader.loadClass(pkg + "Document").getMethod("getAttributes").invoke(value);
+                if ("UserDocument".equals(name)) {
+                    assertThat(attributes).isExactlyInstanceOf(loader.loadClass(pkg + "UserData"));
+                } else {
+                    assertThat(attributes).isInstanceOf(Map.class);
+                }
+            }
+        }
+    }
+
+    @DataProvider
+    public Iterator<String> micronautSerializationLibraries() {
+        return Arrays.stream(JavaMicronautAbstractCodegen.SERIALIZATION_LIBRARY_TYPE.values()).map(Enum::name).iterator();
+    }
+
+    @Test(dataProvider = "micronautSerializationLibraries")
+    public void testNprDocumentRequiredConstructorsMicronaut(String serializer) throws IOException {
+        // The JSON tests disable Micronaut's required-argument constructor for plain Jackson.
+        // With it enabled, losing requiredness leaves attributes and links unbound in super(...).
+        AllOfClient client = new AllOfClient("java-micronaut-client", null, Serializer.JACKSON);
+        Map<String, File> files = client.generateFromSpec("src/test/resources/" + NPR_DOCUMENTS + ".yaml",
+                config -> config.addOpenapiNormalizer("REF_AS_PARENT_IN_ALLOF", "true")
+                        .addAdditionalProperty(SERIALIZATION_LIBRARY, serializer)
+                        .addAdditionalProperty(JavaMicronautAbstractCodegen.OPT_REQUIRED_PROPERTIES_IN_CONSTRUCTOR, true));
+        compileAllOfModels(files, client, null);
+    }
+
+    @Test(dataProvider = "nullableClients")
+    public void testNarrowedFreeFormListItems(AllOfClient client) throws Exception {
+        Map<String, File> files = refinementModels(client, "2_0/java/allof-free-form-list-items", true);
+        Path output = compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
+                + "import java.util.*;\n"
+                + "public class ModelUsage {\n"
+                + "  public static CollectionDocument<ApiError> update(ErrorDocument child) {\n"
+                + "    CollectionDocument<ApiError> parent = child;\n"
+                + "    List<ApiError> errors = parent.getErrors();\n"
+                + "    ApiError item = errors.get(0);\n"
+                + "    child.setErrors(List.of());\n"
+                + "    if (!parent.getErrors().isEmpty()) throw new AssertionError(\"child.setErrors\");\n"
+                + "    parent.setErrors(List.of(item));\n"
+                + "    List<ApiError> fromChild = child.getErrors();\n"
+                + "    if (fromChild.get(0) != item) throw new AssertionError(\"parent.setErrors\");\n"
+                + (client.hasFluentMethods()
+                ? "    ErrorDocument updated = child.errors(new ArrayList<>()).addErrorsItem(item);\n"
+                + "    if (updated != child) throw new AssertionError(\"addErrorsItem\");\n" : "")
+                + "    return parent;\n"
+                + "  }\n"
+                + "  public static CollectionDocument<ApiWarning> update(WarningDocument child) {\n"
+                + "    CollectionDocument<ApiWarning> parent = child;\n"
+                + "    List<ApiWarning> warnings = child.getErrors();\n"
+                + "    parent.setErrors(warnings);\n"
+                + "    child.setErrors(parent.getErrors());\n"
+                + "    return parent;\n"
+                + "  }\n"
+                + "  List<Object> plain(PlainDocument child, List<Object> errors) {\n"
+                + "    CollectionDocument<Object> parent = child;\n"
+                + "    parent.setErrors(errors);\n"
+                + "    return child.getErrors();\n"
+                + "  }\n"
+                + "}\n");
+        assertOnlyRootDeclares(client, files, "errors", "CollectionDocument", "ErrorDocument", "WarningDocument", "PlainDocument");
+        assertIncompatibleModelUsage(output,
+                "void set(ErrorDocument doc, java.util.List<ApiWarning> warnings) { doc.setErrors(warnings); }", "ApiError");
+        assertIncompatibleModelUsage(output,
+                "void set(CollectionDocument<ApiError> doc, java.util.List<ApiWarning> warnings) { doc.setErrors(warnings); }",
+                "ApiError");
+        assertIncompatibleModelUsage(output, client.hasFluentMethods()
+                ? "void add(ErrorDocument doc, ApiWarning warning) { doc.addErrorsItem(warning); }"
+                : "void add(ErrorDocument doc, ApiWarning warning) { doc.getErrors().add(warning); }", "ApiError");
+
+        try (URLClassLoader loader = modelLoader(output)) {
+            assertDocumentRoundTrip(client, loader, "ErrorDocument", "ApiError", List.class,
+                    "{\"href\":\"/errors\",\"errors\":[{\"message\":\"missing\"}]}");
+            assertDocumentRoundTrip(client, loader, "WarningDocument", "ApiWarning", List.class,
+                    "{\"href\":\"/warnings\",\"errors\":[{\"severity\":\"low\"}]}");
+            // Only CollectionDocument declares errors required. Clients that check
+            // response keys must distinguish an empty array from an absent key.
+            Class<?> child = loader.loadClass("org.openapitools.client.model.ErrorDocument");
+            client.readResponse("{\"href\":\"/doc\",\"errors\":[]}", child);
+            String missing = "{\"href\":\"/doc\"}";
+            if (client.validatesRequiredFields()) {
+                assertThatThrownBy(() -> client.readResponse(missing, child)).hasStackTraceContaining("errors");
+            } else {
+                client.readResponse(missing, child);
+            }
+        }
+    }
+
+    @Test(dataProvider = "nullableClients")
+    public void testNarrowedFreeFormSetItems(AllOfClient client) throws Exception {
+        Map<String, File> files = refinementModels(client, "3_0/java/allof-free-form-set-items", true);
+        Path output = compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
+                + "import java.util.*;\n"
+                + "public class ModelUsage {\n"
+                + "  public static CollectionDocument<ApiError> update(ErrorDocument child) {\n"
+                + "    LabeledDocument<ApiError> middle = child;\n"
+                + "    CollectionDocument<ApiError> parent = middle;\n"
+                + "    Set<ApiError> errors = parent.getErrors();\n"
+                + "    ApiError item = errors.iterator().next();\n"
+                + "    child.setErrors(Set.of());\n"
+                + "    if (!parent.getErrors().isEmpty()) throw new AssertionError(\"child.setErrors\");\n"
+                + "    parent.setErrors(Set.of(item));\n"
+                + "    Set<ApiError> fromChild = child.getErrors();\n"
+                + "    if (fromChild.iterator().next() != item) throw new AssertionError(\"parent.setErrors\");\n"
+                + (client.hasFluentMethods()
+                ? "    ErrorDocument updated = child.errors(new HashSet<>()).addErrorsItem(item);\n"
+                + "    if (updated != child) throw new AssertionError(\"addErrorsItem\");\n" : "")
+                + "    return parent;\n"
+                + "  }\n"
+                + "}\n");
+        assertOnlyRootDeclares(client, files, "errors", "CollectionDocument", "LabeledDocument", "ErrorDocument");
+        assertIncompatibleModelUsage(output,
+                "void set(ErrorDocument doc, java.util.Set<Object> errors) { doc.setErrors(errors); }", "ApiError");
+        try (URLClassLoader loader = modelLoader(output)) {
+            assertDocumentRoundTrip(client, loader, "ErrorDocument", "ApiError", Set.class,
+                    "{\"href\":\"/errors\",\"label\":\"unique\",\"errors\":[{\"message\":\"missing\"}]}");
+            client.readResponse("{}", loader.loadClass("org.openapitools.client.model.ErrorDocument"));
+        }
+    }
+
+    @Test
+    public void testUnconstrainedItemsAreNotFreeFormObjects() throws IOException {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, NATIVE, Serializer.JACKSON);
+        // Change the input before parsing. Swagger 2 conversion supplies a synthetic
+        // object type for items: {}, even though scalar values are also permitted.
+        for (String fixture : List.of("2_0/java/allof-free-form-list-items.yaml", "3_0/java/allof-free-form-set-items.yaml")) {
+            String spec = Files.readString(Path.of("src/test/resources", fixture));
+            Path input = Files.writeString(newTempFolder().resolve("any-items.yaml"),
+                    spec.replace("items: { type: object }", "items: {}"));
+            Map<String, File> files = client.generateFromSpec(input.toString(),
+                    config -> config.addOpenapiNormalizer("REF_AS_PARENT_IN_ALLOF", "true"));
+            assertThat(readGenerated(files, "CollectionDocument.java")).as(fixture).doesNotContain("class CollectionDocument<");
+        }
+    }
+
+    @Test
+    public void testOkhttpJsonbNarrowedCollectionItems() throws Exception {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, OKHTTP, Serializer.JSONB);
+        Map<String, File> files = refinementModels(client, "3_0/java/allof-narrowed-collection-hierarchy", false);
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            String pkg = "org.openapitools.client.model.";
+            Class<?> item = loader.loadClass(pkg + "BlueItem");
+            // Reflecting on Box's fields alone loses the concrete element type in both descendants.
+            for (String name : List.of("BlueBox", "UniqueBox")) {
+                Class<?> box = loader.loadClass(pkg + name);
+                String property = name.equals("BlueBox") ? "values" : "entries";
+                String json = "{\"kind\":\"" + name + "\",\"" + property + "\":[{\"kind\":\"BlueItem\",\"shade\":\"navy\"}]}";
+                String wire = client.write(client.read(json, box));
+                assertThat(wire).containsOnlyOnce("\"" + property + "\"").contains("\"shade\":\"navy\"");
+                Object restored = client.read(wire, box);
+                Method getter = box.getMethod(name.equals("BlueBox") ? "getValues" : "getEntries");
+                assertThat((Collection<?>) getter.invoke(restored)).singleElement().isExactlyInstanceOf(item);
+            }
+        }
+    }
+
+    private static void assertDocumentRoundTrip(AllOfClient client, ClassLoader loader, String document,
+                                                String element, Class<?> collection, String json) throws Exception {
+        String pkg = "org.openapitools.client.model.";
+        Class<?> child = loader.loadClass(pkg + document);
+        Class<?> parent = loader.loadClass(pkg + "CollectionDocument");
+        Method update = loader.loadClass("ModelUsage").getMethod("update", child);
+        // There is no discriminator. Bind the concrete child before accessing it through the typed parent.
+        String serialized = client.write(client.read(json, child));
+        assertThat(serialized).containsOnlyOnce("\"errors\"");
+        assertThat(JsonParser.parseString(serialized)).isEqualTo(JsonParser.parseString(json));
+
+        Object restored = client.read(serialized, child);
+        assertThat(restored).isExactlyInstanceOf(child);
+        Object errors = parent.getMethod("getErrors").invoke(restored);
+        assertThat(errors).isInstanceOf(collection);
+        assertThat(child.getMethod("getErrors").invoke(restored)).isSameAs(errors);
+        assertThat((Collection<?>) errors).singleElement().isExactlyInstanceOf(loader.loadClass(pkg + element));
+
+        Object throughParent = update.invoke(null, restored);
+        assertThat(throughParent).isSameAs(restored);
+        String updated = client.write(throughParent);
+        assertThat(updated).containsOnlyOnce("\"errors\"");
+        assertThat(JsonParser.parseString(updated)).isEqualTo(JsonParser.parseString(json));
+    }
+
+    @Test(dataProvider = "allOfClientLibraries")
+    public void testNarrowedCollectionInAllOfCompiles(AllOfClient client) throws IOException {
+        Map<String, File> files = client.models("allof-narrowed-collection");
+
+        // Inheriting only the parent's List<BundleElement> would lose the narrower item type.
+        compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
+                + "class ModelUsage {\n"
+                + "  EnumBundleElement first(EnumBundle bundle, java.util.List<EnumBundleElement> values) {\n"
+                + "    bundle.setValues(values);\n"
+                + (client.hasFluentMethods() ? "    bundle.values(values);\n" : "")
+                + "    return bundle.getValues().get(0);\n"
+                + "  }\n"
+                + "}\n");
+    }
+
+    @Test(dataProvider = "nullableClientLibraries")
+    public void testNarrowedCollectionReferences(AllOfClient client) throws IOException {
+        Map<String, File> files = client.generate("allof-narrowed-collection-hierarchy", config -> config
+                .addGlobalProperty(APIS, "").addGlobalProperty(API_TESTS, "false").addGlobalProperty(API_DOCS, "false"));
+        String api = readGenerated(files, "DefaultApi.java");
+        if (NATIVE.equals(client.library) || OKHTTP_GSON.equals(client.library)) {
+            assertThat(api).contains("Box<?, ?> processBox(", "Box<?, ?> box)");
+        } else {
+            // Results can be wrapped (e.g. Mono<Box>), passed to a callback, or returned by a builder.
+            assertThat(api).as("%s request", client).contains("Box<?, ?> box");
+            if (VERTX.equals(client.library)) {
+                assertThat(api).contains("AsyncResult<Box<?, ?>>");
+            } else {
+                assertThat(api).containsPattern("Box<\\?, \\?>>*\\s+(?:processBox|executeAs)\\s*\\(");
+            }
+        }
+        assertThat(readGenerated(files, "Shelf.java")).contains("List<Box<?, ?>> getBoxes()");
+        if (NATIVE.equals(client.library) && client.openApiNullable) {
+            assertThat(readGenerated(files, "Box.java")).contains("equalsNullable(JsonNullable<?> a, JsonNullable<?> b)");
+        }
+    }
+
+    @Test(dataProvider = "nullableClientLibraries")
+    public void testNarrowedCollectionHierarchy(AllOfClient client) throws Exception {
+        Map<String, File> files = client.models("allof-narrowed-collection-hierarchy");
+        String addValues = client.hasFluentMethods()
+                ? "    BlueBox blue = new BlueBox().values(new ArrayList<>()).addValuesItem(item);\n"
+                : "    BlueBox blue = new BlueBox(); blue.setValues(Collections.singletonList(item));\n";
+        String addEntries = client.hasFluentMethods()
+                ? "    Shelf shelf = new Shelf().addBoxesItem(parent);\n"
+                + "    labeled = labeled.addValuesItem(item).label(\"box\");\n"
+                + "    blue = blue.label(\"blue\").addValuesItem(item);\n"
+                + "    UniqueBox unique = new UniqueBox().entries(new HashSet<>()).addEntriesItem(item);\n"
+                : "    Shelf shelf = new Shelf(); shelf.setBoxes(Collections.singletonList(parent));\n"
+                + "    UniqueBox unique = new UniqueBox(); unique.setEntries(Collections.singleton(item));\n";
+
+        Path output = compileAllOfModels(files, client, "import org.openapitools.client.model.*;\n"
+                + "import java.util.*;\n"
+                + "class ModelUsage {\n"
+                + "  void check(BlueItem item) {\n"
+                + addValues
+                + "    List<BlueItem> values = blue.getValues();\n"
+                + "    TaggedBox<BlueItem> tagged = blue;\n"
+                + "    LabeledBox<BlueItem> labeled = tagged;\n"
+                + "    Box<?, ?> parent = labeled;\n"
+                + addEntries
+                + "    Set<BlueItem> entries = unique.getEntries();\n"
+                + "    List<Item> other = unique.getValues();\n"
+                + "    new PlainBox().setValues(other);\n"
+                + "  }\n"
+                + "}\n");
+
+        // The inherited mutator must not offer a wider overload alongside the narrowed one.
+        assertIncompatibleModelUsage(output, client.hasFluentMethods()
+                ? "void add(BlueBox box, Item item) { box.addValuesItem(item); }"
+                : "void add(BlueBox box, Item item) { box.getValues().add(item); }", "BlueItem");
+
+        // BlueBox only declares the narrowed property. It must still be recognized and
+        // deserialized through both intermediate classes with exactly one backing field.
+        try (URLClassLoader loader = modelLoader(output)) {
+            Class<?> type = loader.loadClass("org.openapitools.client.model.BlueBox");
+            String json = "{\"kind\":\"BlueBox\",\"values\":[{\"kind\":\"BlueItem\",\"shade\":\"navy\"}]}";
+            Object value = client.read(json, type);
+            String serialized = client.write(value);
+            Object item = ((List<?>) type.getMethod("getValues").invoke(value)).get(0);
+            Assert.assertEquals(item.getClass(), loader.loadClass("org.openapitools.client.model.BlueItem"));
+            assertThat(serialized).containsOnlyOnce("\"values\"").contains("\"shade\":\"navy\"");
+
+            // The set is optional and nullable. Its wire value and narrowed element type
+            // must survive both storage modes, including access through the generic parent.
+            Class<?> unique = loader.loadClass("org.openapitools.client.model.UniqueBox");
+            String entries = "{\"kind\":\"UniqueBox\",\"entries\":[{\"kind\":\"BlueItem\",\"shade\":\"blue\"}]}";
+            String wire = client.write(client.read(entries, unique));
+            assertThat(wire).containsOnlyOnce("\"entries\"").contains("\"shade\":\"blue\"");
+            Object restored = client.read(wire, unique);
+            Set<?> items = (Set<?>) unique.getSuperclass().getMethod("getEntries").invoke(restored);
+            assertThat(items).singleElement().isExactlyInstanceOf(item.getClass());
+        }
+    }
+
+    private URLClassLoader modelLoader(Path output) throws IOException {
+        return new URLClassLoader(new URL[]{output.toUri().toURL()}, getClass().getClassLoader());
+    }
+
+    private static void assertIncompatibleModelUsage(Path output, String method, String expectedType) throws IOException {
+        Path invalid = Files.writeString(output.resolve("Invalid.java"), "import org.openapitools.client.model.*;\n"
+                + "class Invalid { " + method + " }");
+        ByteArrayOutputStream diagnostics = new ByteArrayOutputStream();
+        int result = ToolProvider.getSystemJavaCompiler().run(null, diagnostics, diagnostics, "-proc:none",
+                "-classpath", output + File.pathSeparator + System.getProperty("java.class.path"), invalid.toString());
+        Assert.assertEquals(result, 1, diagnostics.toString(StandardCharsets.UTF_8));
+        assertThat(diagnostics.toString(StandardCharsets.UTF_8)).contains(expectedType);
+    }
+
+    private static Path compileAllOfModels(Map<String, File> files, AllOfClient client, String usage) throws IOException {
+        // Compile the actual model hierarchy without the HTTP client or a nested Maven build.
+        Path output = newTempFolder();
+        Path classes = Files.createDirectory(output.resolve("classes"));
+        List<String> args = new ArrayList<>(List.of("-proc:none", "-classpath", System.getProperty("java.class.path"),
+                "-d", classes.toString()));
+        for (String name : files.keySet()) {
+            // Model tests are disabled in modelInput. A model itself can be named Test.
+            if (!name.endsWith(".java")) {
+                continue;
+            }
+            // Keep the model code and serialization annotations intact. The generator test
+            // classpath has JSR-305, but not the generated-code or Micronaut annotations.
+            String source = readGenerated(files, name)
+                    .replaceAll("(?m)^\\h*@(?:(?:javax|jakarta)\\.annotation\\.)?Generated\\([^\\n)]*\\)(?:\\R)?", "")
+                    .replace("import javax.annotation.Generated;", "")
+                    .replace("import io.micronaut.core.annotation.*;", "")
+                    .replace("@io.micronaut.serde.annotation.Serdeable", "")
+                    .replace("@jakarta.annotation.Nullable", "@javax.annotation.Nullable")
+                    .replace("@jakarta.annotation.Nonnull", "@javax.annotation.Nonnull");
+            args.add(Files.writeString(output.resolve(name), source).toString());
+        }
+        if (!files.containsKey("JSON.java")) {
+            args.add(Files.writeString(output.resolve("JSON.java"),
+                    "package org.openapitools.client;\n"
+                    + "public class JSON {\n"
+                    + "  public static com.google.gson.Gson getGson() { return new com.google.gson.Gson(); }\n"
+                    + "  public static jakarta.json.bind.Jsonb getJsonb() { return jakarta.json.bind.JsonbBuilder.create(); }\n"
+                    + "  public static jakarta.json.bind.Jsonb getPlainJsonb() { return getJsonb(); }\n"
+                    + "  public static void registerDiscriminator(Class<?> type, String property, java.util.Map<String, Class<?>> mappings) {}\n"
+                    + "}\n").toString());
+        }
+
+        if (usage != null) {
+            args.add(Files.writeString(output.resolve("ModelUsage.java"), usage).toString());
+        }
+        ByteArrayOutputStream diagnostics = new ByteArrayOutputStream();
+        int result = ToolProvider.getSystemJavaCompiler().run(null, diagnostics, diagnostics, args.toArray(new String[0]));
+        Assert.assertEquals(result, 0, client + "\n" + diagnostics.toString(StandardCharsets.UTF_8));
+        return classes;
+    }
+
+    @DataProvider
+    public Iterator<Object[]> allArgsConstructorClients() {
+        // Only these Java client POJO templates implement generateConstructorWithAllArgs.
+        Set<String> libraries = Set.of(APACHE, GOOGLE_API_CLIENT, OKHTTP, REST_ASSURED, RESTEASY,
+                RESTCLIENT, RESTTEMPLATE, RETROFIT_2, VERTX, WEBCLIENT);
+        Set<String> jackson3Libraries = Set.of(APACHE, OKHTTP, REST_ASSURED, RESTCLIENT, RESTTEMPLATE, WEBCLIENT);
+        List<Object[]> cases = new ArrayList<>();
+        discriminatorClients().forEachRemaining(client -> {
+            if (JAVA_GENERATOR.equals(client.generator) && libraries.contains(client.library)) {
+                cases.add(new Object[]{client, false});
+                if (client.serializer == Serializer.JACKSON && jackson3Libraries.contains(client.library)) {
+                    cases.add(new Object[]{client, true});
+                }
+            }
+        });
+        return cases.iterator();
+    }
+
+    private static Map<String, File> allArgsConstructorModels(AllOfClient client, boolean jackson3, String fixture) {
+        return client.generate(fixture, config -> {
+            config.addAdditionalProperty(SERIALIZATION_LIBRARY, client.serializer.toString())
+                    .addAdditionalProperty(AbstractJavaCodegen.GENERATE_CONSTRUCTOR_WITH_ALL_ARGS, true);
+            if (jackson3) {
+                config.addAdditionalProperty(USE_JACKSON_3, true);
+                if (Set.of(RESTCLIENT, RESTTEMPLATE, WEBCLIENT).contains(client.library)) {
+                    config.addAdditionalProperty(USE_SPRING_BOOT4, true);
+                }
+            }
+        });
+    }
+
+    @Test(dataProvider = "allArgsConstructorClients")
+    public void testAllArgsConstructorThroughEmptyIntermediate(AllOfClient client, boolean jackson3) throws Exception {
+        Map<String, File> files = allArgsConstructorModels(client, jackson3, "issue_10992");
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            Class<?> pet = loader.loadClass("org.openapitools.client.model.Pet");
+            Class<?> reptile = loader.loadClass("org.openapitools.client.model.Reptile");
+            Class<?> snake = loader.loadClass("org.openapitools.client.model.Snake");
+            assertThat(reptile.getSuperclass()).isEqualTo(pet);
+            assertThat(snake.getSuperclass()).isEqualTo(reptile);
+            Method getter = pet.getMethod("getPetType");
+            assertThat(getter.invoke(reptile.getConstructor(String.class).newInstance("custom"))).isEqualTo("custom");
+            var constructor = snake.getConstructor(Boolean.class, String.class);
+            Object child = constructor.newInstance(false, "supplied");
+            assertThat(getter.invoke(child)).isEqualTo("supplied");
+            assertThat(snake.getMethod("getHasLegs").invoke(child)).isEqualTo(false);
+            assertThat(getter.invoke(constructor.newInstance(true, null))).isNull();
+
+            // C adds no fields either, so compilation alone cannot detect its missing constructor.
+            Class<?> leaf = loader.loadClass("org.openapitools.client.model.C");
+            Object value = leaf.getConstructor(String.class).newInstance("alias");
+            assertThat(leaf.getMethod("getPetType").invoke(value)).isEqualTo("alias");
+        }
+    }
+
+    @Test(dataProvider = "allArgsConstructorClients")
+    public void testEmptyIntermediateWithReadOnlyAndAllArgsConstructors(AllOfClient client, boolean jackson3) throws Exception {
+        Map<String, File> files = allArgsConstructorModels(client, jackson3, "allof-empty-intermediate");
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            Class<?> base = loader.loadClass("org.openapitools.client.model.BaseRecord");
+            Class<?> middle = loader.loadClass("org.openapitools.client.model.IntermediateRecord");
+            Class<?> leaf = loader.loadClass("org.openapitools.client.model.LeafRecord");
+            assertThat(middle.getSuperclass()).isEqualTo(base);
+            assertThat(leaf.getSuperclass()).isEqualTo(middle);
+            Method id = base.getMethod("getId");
+            Method name = base.getMethod("getName");
+            assertThat(id.invoke(middle.getConstructor().newInstance())).isNull();
+            assertThat(id.invoke(middle.getConstructor(Integer.class).newInstance(7))).isEqualTo(7);
+            Object parent = middle.getConstructor(String.class, Integer.class).newInstance("parent", 8);
+            assertThat(name.invoke(parent)).isEqualTo("parent");
+            assertThat(id.invoke(parent)).isEqualTo(8);
+            Object child = leaf.getConstructor(Boolean.class, String.class, Integer.class).newInstance(true, "child", 9);
+            assertThat(name.invoke(child)).isEqualTo("child");
+            assertThat(id.invoke(child)).isEqualTo(9);
+            assertThat(leaf.getMethod("getEnabled").invoke(child)).isEqualTo(true);
+        }
     }
 
     @Test
@@ -7256,6 +10652,237 @@ public class JavaClientCodegenTest {
 
         assertThat(files).containsKeys("RFC3339JavaTimeModule.java", "RFC3339InstantDeserializer.java");
         assertThat(files.get("JSON.java")).content().contains("new RFC3339JavaTimeModule()");
+    }
+
+    @DataProvider
+    public Iterator<AllOfClient> okhttpGsonClients() {
+        return List.of(new AllOfClient(JAVA_GENERATOR, OKHTTP_GSON, Serializer.GSON),
+                new AllOfClient(JAVA_GENERATOR, OKHTTP, Serializer.GSON)).iterator();
+    }
+
+    private static void configureOkhttpGson(AllOfClient client, CodegenConfigurator config) {
+        // Use the generated JSON helper so the models share the client's actual adapter cache.
+        String support = OKHTTP.equals(client.library) ? "JSON.java,AbstractOpenApiSchema.java" : "JSON.java";
+        config.addAdditionalProperty(SERIALIZATION_LIBRARY, SERIALIZATION_LIBRARY_GSON)
+                .addGlobalProperty(SUPPORTING_FILES, support);
+    }
+
+    private static Path compileOkhttpGsonFolders(AllOfClient client) throws IOException {
+        return compileOkhttpGsonFolders(client, true);
+    }
+
+    private static Path compileOkhttpGsonFolders(AllOfClient client, boolean caseSensitive) throws IOException {
+        ClientOptInput input = client.modelInput("src/test/resources/3_0/java/okhttp-jsonb-inherited-discriminator.yaml", config -> {
+            configureOkhttpGson(client, config);
+            config.addAdditionalProperty(AbstractJavaCodegen.DISCRIMINATOR_CASE_SENSITIVE, caseSensitive);
+        });
+        Components components = input.getOpenAPI().getComponents();
+        components.getSchemas().get("IssueFolder").getDiscriminator().mapping("favorite", "#/components/schemas/StarWatchFolder");
+        components.addSchemas("Subscription", new ObjectSchema()
+                .addProperty("folder", new Schema<>().$ref("#/components/schemas/WatchFolder")));
+        return compileAllOfModels(client.generateModels(input), client, null);
+    }
+
+    @Test(dataProvider = "okhttpGsonClients")
+    public void testOkhttpGsonRejectsSiblingDiscriminator(AllOfClient client) throws Exception {
+        assertWatchFolderRejects(client, "Project");
+    }
+
+    @Test(dataProvider = "okhttpGsonClients")
+    public void testOkhttpGsonRejectsParentDiscriminator(AllOfClient client) throws Exception {
+        assertWatchFolderRejects(client, "IssueFolder");
+    }
+
+    private void assertWatchFolderRejects(AllOfClient client, String discriminator) throws Exception {
+        try (URLClassLoader loader = modelLoader(compileOkhttpGsonFolders(client))) {
+            Class<?> watch = loader.loadClass("org.openapitools.client.model.WatchFolder");
+            String json = "{\"$type\":\"" + discriminator + "\",\"id\":\"F\"}";
+            assertThatThrownBy(() -> client.read(json, watch)).hasCauseInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test(dataProvider = "okhttpGsonClients")
+    public void testOkhttpGsonValidFolderDiscriminators(AllOfClient client) throws Exception {
+        try (URLClassLoader loader = modelLoader(compileOkhttpGsonFolders(client))) {
+            Class<?> folder = loader.loadClass("org.openapitools.client.model.IssueFolder");
+            Class<?> watch = loader.loadClass("org.openapitools.client.model.WatchFolder");
+            Class<?> star = loader.loadClass("org.openapitools.client.model.StarWatchFolder");
+            Object item = client.read("{\"$type\":\"WatchFolder\",\"owner\":\"alice\"}", watch);
+            assertThat(item).isExactlyInstanceOf(watch);
+            assertThat(folder.getMethod("get$Type").invoke(item)).isEqualTo("WatchFolder");
+            assertThat(watch.getMethod("getOwner").invoke(item)).isEqualTo("alice");
+            for (Class<?> declared : List.of(folder, watch)) {
+                Object child = client.read("{\"$type\":\"StarWatchFolder\",\"owner\":\"bob\",\"color\":\"blue\"}", declared);
+                assertThat(child).isExactlyInstanceOf(star);
+                assertThat(folder.getMethod("get$Type").invoke(child)).isEqualTo("StarWatchFolder");
+                assertThat(watch.getMethod("getOwner").invoke(child)).isEqualTo("bob");
+                assertThat(star.getMethod("getColor").invoke(child)).isEqualTo("blue");
+            }
+        }
+    }
+
+    @Test(dataProvider = "okhttpGsonClients")
+    public void testOkhttpGsonParentDispatchAfterRejectedDiscriminator(AllOfClient client) throws Exception {
+        Path output = compileOkhttpGsonFolders(client);
+        try (URLClassLoader loader = modelLoader(output)) {
+            assertProjectThroughIssueFolder(client, loader);
+        }
+        // Start with a fresh static Gson instance. The failed child read must be the first
+        // lookup, and the subsequent parent read must use that same instance.
+        try (URLClassLoader loader = modelLoader(output)) {
+            Class<?> watch = loader.loadClass("org.openapitools.client.model.WatchFolder");
+            Throwable rejection = catchThrowable(() -> client.read("{\"$type\":\"IssueFolder\",\"id\":\"F\"}", watch));
+            assertProjectThroughIssueFolder(client, loader);
+            assertThat(rejection).hasCauseInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    private static void assertProjectThroughIssueFolder(AllOfClient client, ClassLoader loader) throws Exception {
+        Class<?> folder = loader.loadClass("org.openapitools.client.model.IssueFolder");
+        Class<?> project = loader.loadClass("org.openapitools.client.model.Project");
+        Object item = client.read("{\"$type\":\"Project\",\"id\":\"P\",\"key\":\"API\"}", folder);
+        assertThat(item).isExactlyInstanceOf(project);
+        assertThat(folder.getMethod("get$Type").invoke(item)).isEqualTo("Project");
+        assertThat(folder.getMethod("getId").invoke(item)).isEqualTo("P");
+        assertThat(project.getMethod("getKey").invoke(item)).isEqualTo("API");
+    }
+
+    @Test(dataProvider = "okhttpGsonClients")
+    public void testOkhttpGsonDispatchAfterSuccessfulParentRead(AllOfClient client) throws Exception {
+        try (URLClassLoader loader = modelLoader(compileOkhttpGsonFolders(client))) {
+            Class<?> folder = loader.loadClass("org.openapitools.client.model.IssueFolder");
+            Class<?> watch = loader.loadClass("org.openapitools.client.model.WatchFolder");
+            Class<?> star = loader.loadClass("org.openapitools.client.model.StarWatchFolder");
+            assertThat(client.read("{\"$type\":\"WatchFolder\"}", folder)).isExactlyInstanceOf(watch);
+            Assertions.assertAll(
+                    () -> assertThat(client.read("{\"$type\":\"StarWatchFolder\"}", watch)).isExactlyInstanceOf(star),
+                    () -> assertThatThrownBy(() -> client.read("{\"$type\":\"Project\"}", watch))
+                            .hasCauseInstanceOf(IllegalArgumentException.class),
+                    () -> assertProjectThroughIssueFolder(client, loader));
+        }
+    }
+
+    @Test(dataProvider = "okhttpGsonClients")
+    public void testOkhttpGsonDiscriminatorAliasBeforeAndAfterSerialization(AllOfClient client) throws Exception {
+        Path output = compileOkhttpGsonFolders(client);
+        for (boolean serializeFirst : List.of(false, true)) {
+            try (URLClassLoader loader = modelLoader(output)) {
+                Class<?> folder = loader.loadClass("org.openapitools.client.model.IssueFolder");
+                Class<?> watch = loader.loadClass("org.openapitools.client.model.WatchFolder");
+                Class<?> star = loader.loadClass("org.openapitools.client.model.StarWatchFolder");
+                if (serializeFirst) {
+                    client.write(star.getConstructor().newInstance());
+                }
+                String json = "{\"$type\":\"favorite\",\"owner\":\"bob\",\"color\":\"blue\"}";
+                for (Class<?> declared : List.of(folder, watch, star)) {
+                    Object item = client.read(json, declared);
+                    assertThat(item).isExactlyInstanceOf(star);
+                    assertThat(JsonParser.parseString(client.write(item))).isEqualTo(JsonParser.parseString(json));
+                }
+            }
+        }
+    }
+
+    @Test(dataProvider = "okhttpGsonClients")
+    public void testOkhttpGsonNarrowedDiscriminatorAliases(AllOfClient client) throws Exception {
+        Map<String, File> files = client.generateFromSpec("src/test/resources/3_1/java/issue_25429.yaml",
+                config -> configureOkhttpGson(client, config));
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            Class<?> content = loader.loadClass("org.openapitools.client.model.Content");
+            Class<?> text = loader.loadClass("org.openapitools.client.model.Text");
+            for (String value : List.of("text-line", "text-block")) {
+                String json = "{\"kind\":\"" + value + "\"}";
+                for (Class<?> declared : List.of(text, content)) {
+                    Object item = client.read(json, declared);
+                    assertThat(item).isExactlyInstanceOf(text);
+                    assertThat(content.getMethod("getKind").invoke(item)).hasToString(value);
+                }
+            }
+            assertThatThrownBy(() -> client.read("{\"kind\":\"code\"}", text))
+                    .hasCauseInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test(dataProvider = "okhttpGsonClients")
+    public void testOkhttpGsonValidatesInheritedDiscriminator(AllOfClient client) throws Exception {
+        try (URLClassLoader loader = modelLoader(compileOkhttpGsonFolders(client))) {
+            Class<?> folder = loader.loadClass("org.openapitools.client.model.IssueFolder");
+            Class<?> watch = loader.loadClass("org.openapitools.client.model.WatchFolder");
+            Class<?> subscription = loader.loadClass("org.openapitools.client.model.Subscription");
+            for (String value : List.of("Project", "IssueFolder", "Unknown", "watchfolder")) {
+                String json = "{\"$type\":\"" + value + "\"}";
+                assertThatThrownBy(() -> watch.getMethod("validateJsonElement", JsonElement.class)
+                        .invoke(null, JsonParser.parseString(json))).hasCauseInstanceOf(IllegalArgumentException.class);
+                assertThatThrownBy(() -> client.read("{\"folder\":" + json + "}", subscription))
+                        .hasCauseInstanceOf(IllegalArgumentException.class);
+            }
+            for (String json : List.of("{}", "{\"$type\":\"Unknown\"}", "{\"$type\":\"watchfolder\"}")) {
+                assertThatThrownBy(() -> client.read(json, watch)).hasCauseInstanceOf(IllegalArgumentException.class);
+            }
+            folder.getMethod("validateJsonElement", JsonElement.class).invoke(null, JsonParser.parseString("{\"$type\":\"IssueFolder\"}"));
+        }
+    }
+
+    @Test(dataProvider = "okhttpGsonClients")
+    public void testOkhttpGsonNestedDiscriminatorDispatch(AllOfClient client) throws Exception {
+        try (URLClassLoader loader = modelLoader(compileOkhttpGsonFolders(client, false))) {
+            Class<?> subscription = loader.loadClass("org.openapitools.client.model.Subscription");
+            Class<?> watch = loader.loadClass("org.openapitools.client.model.WatchFolder");
+            Class<?> star = loader.loadClass("org.openapitools.client.model.StarWatchFolder");
+            for (String value : List.of("WatchFolder", "wAtChFoLdEr", "FAVORITE")) {
+                String json = "{\"folder\":{\"$type\":\"" + value + "\",\"owner\":\"alice\"}}";
+                Object item = client.read(json, subscription);
+                Object child = subscription.getMethod("getFolder").invoke(item);
+                assertThat(child).isExactlyInstanceOf(value.equals("FAVORITE") ? star : watch);
+                assertThat(JsonParser.parseString(client.write(item))).isEqualTo(JsonParser.parseString(json));
+            }
+        }
+    }
+
+    @Test
+    public void testOkhttpJsonbInheritedDiscriminatorRoundTrip() throws Exception {
+        AllOfClient client = new AllOfClient(JAVA_GENERATOR, OKHTTP, Serializer.JSONB);
+        Map<String, File> files = client.generate("okhttp-jsonb-inherited-discriminator", config -> config
+                .addAdditionalProperty(SERIALIZATION_LIBRARY, SERIALIZATION_LIBRARY_JSONB)
+                // Match the Java field to get$Type() so Yasson honors @JsonbProperty("$type").
+                .addAdditionalProperty(AbstractJavaCodegen.CAMEL_CASE_DOLLAR_SIGN, true)
+                .addGlobalProperty(SUPPORTING_FILES, "JSON.java,AbstractOpenApiSchema.java"));
+        // WatchFolder has its own deserializer because it has a child. Only IssueFolder's
+        // deserializer can also return IssueFolder itself or its other child, Project.
+        try (URLClassLoader loader = modelLoader(compileAllOfModels(files, client, null))) {
+            Class<?> folder = loader.loadClass("org.openapitools.client.model.IssueFolder");
+            Class<?> watch = loader.loadClass("org.openapitools.client.model.WatchFolder");
+            Class<?> star = loader.loadClass("org.openapitools.client.model.StarWatchFolder");
+            Class<?> project = loader.loadClass("org.openapitools.client.model.Project");
+            Class<?> json = loader.loadClass("org.openapitools.client.JSON");
+            String watchJson = "{\"$type\":\"WatchFolder\",\"id\":\"W\",\"owner\":\"alice\"}";
+            String starJson = "{\"$type\":\"StarWatchFolder\",\"id\":\"S\",\"owner\":\"bob\",\"color\":\"blue\"}";
+            try (Jsonb plain = (Jsonb) json.getMethod("getPlainJsonb").invoke(null);
+                 Jsonb jsonb = (Jsonb) json.getMethod("getJsonb").invoke(null)) {
+                assertOkhttpJsonbRoundTrip(jsonb, folder, folder, "{\"$type\":\"IssueFolder\",\"id\":\"F\"}");
+                assertOkhttpJsonbRoundTrip(jsonb, folder, watch, watchJson);
+                assertOkhttpJsonbRoundTrip(jsonb, watch, watch, watchJson);
+                assertOkhttpJsonbRoundTrip(jsonb, folder, star, starJson);
+                assertOkhttpJsonbRoundTrip(jsonb, watch, star, starJson);
+                assertOkhttpJsonbRoundTrip(jsonb, folder, project, "{\"$type\":\"Project\",\"id\":\"P\",\"key\":\"API\"}");
+            }
+        }
+    }
+
+    private static void assertOkhttpJsonbRoundTrip(Jsonb jsonb, Class<?> declared, Class<?> concrete, String json)
+            throws Exception {
+        Object original = jsonb.fromJson(json, declared);
+        assertThat(original).isExactlyInstanceOf(concrete);
+        String serialized = jsonb.toJson(original, declared);
+        assertThat(serialized).containsOnlyOnce("\"$type\"");
+        ObjectMapper mapper = new ObjectMapper();
+        JsonNode expected = mapper.readTree(json);
+        assertThat(mapper.readTree(serialized)).isEqualTo(expected);
+
+        Object restored = jsonb.fromJson(serialized, declared);
+        assertThat(restored).isExactlyInstanceOf(concrete).isEqualTo(original);
+        assertThat(declared.getMethod("get$Type").invoke(restored)).isEqualTo(expected.get("$type").asText());
+        assertThat(declared.getMethod("getId").invoke(restored)).isEqualTo(expected.get("id").asText());
     }
 
     @Test(description = "JSON-B has no workable native polymorphism for discriminators that are "

@@ -52,6 +52,7 @@ public final class PizzaSpeziale extends Pizza implements Serializable {
 
   public PizzaSpeziale() {
 
+    initializeAtType("PizzaSpeziale");
   }
 
   public PizzaSpeziale toppings(@jakarta.annotation.Nullable String toppings) {
@@ -79,36 +80,42 @@ public final class PizzaSpeziale extends Pizza implements Serializable {
     this.toppings = toppings;
   }
 
-
   @Override
   public PizzaSpeziale href(@jakarta.annotation.Nullable String href) {
-    this.setHref(href);
+    super.href(href);
     return this;
   }
 
   @Override
   public PizzaSpeziale id(@jakarta.annotation.Nullable String id) {
-    this.setId(id);
+    super.id(id);
     return this;
   }
 
   @Override
   public PizzaSpeziale atSchemaLocation(@jakarta.annotation.Nullable String atSchemaLocation) {
-    this.setAtSchemaLocation(atSchemaLocation);
+    super.atSchemaLocation(atSchemaLocation);
     return this;
   }
 
   @Override
   public PizzaSpeziale atBaseType(@jakarta.annotation.Nullable String atBaseType) {
-    this.setAtBaseType(atBaseType);
+    super.atBaseType(atBaseType);
     return this;
   }
 
   @Override
   public PizzaSpeziale atType(@jakarta.annotation.Nonnull String atType) {
-    this.setAtType(atType);
+    super.atType(atType);
     return this;
   }
+
+  @Override
+  public PizzaSpeziale pizzaSize(@jakarta.annotation.Nullable BigDecimal pizzaSize) {
+    super.pizzaSize(pizzaSize);
+    return this;
+  }
+
 
   @Override
   public boolean equals(Object o) {

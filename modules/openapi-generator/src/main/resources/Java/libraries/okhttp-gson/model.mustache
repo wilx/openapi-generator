@@ -1,4 +1,4 @@
-{{>licenseInfo}}
+{{#javaAnyOf}}{{>java/anyof}}{{/javaAnyOf}}{{^javaAnyOf}}{{>licenseInfo}}
 
 package {{package}};
 
@@ -30,6 +30,9 @@ import org.hibernate.validator.constraints.*;
 
 {{#models}}
 {{#model}}
-{{#isEnum}}{{>modelEnum}}{{/isEnum}}{{^isEnum}}{{#oneOf}}{{#-first}}{{>oneof_model}}{{/-first}}{{/oneOf}}{{^oneOf}}{{#anyOf}}{{#-first}}{{>anyof_model}}{{/-first}}{{/anyOf}}{{^anyOf}}{{>pojo}}{{/anyOf}}{{/oneOf}}{{/isEnum}}
+{{! Keep both pojo calls. The positive section pushes the x-java-pojo map onto the context stack
+    to override vars and parent. The inverted section renders the original model when the map is absent. }}
+{{#isEnum}}{{>modelEnum}}{{/isEnum}}{{^isEnum}}{{#oneOf}}{{#-first}}{{>oneof_model}}{{/-first}}{{/oneOf}}{{^oneOf}}{{#anyOf}}{{#-first}}{{>anyof_model}}{{/-first}}{{/anyOf}}{{^anyOf}}{{#vendorExtensions.x-java-pojo}}{{>pojo}}{{/vendorExtensions.x-java-pojo}}{{^vendorExtensions.x-java-pojo}}{{>pojo}}{{/vendorExtensions.x-java-pojo}}{{/anyOf}}{{/oneOf}}{{/isEnum}}
 {{/model}}
 {{/models}}
+{{/javaAnyOf}}

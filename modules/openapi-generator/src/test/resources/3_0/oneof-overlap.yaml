@@ -1,0 +1,50 @@
+openapi: 3.0.1
+info: {title: Exclusive alternatives, version: '1'}
+paths:
+  /events:
+    get:
+      responses:
+        '200':
+          description: Event
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  region:
+                    $ref: '#/components/schemas/Region'
+                  events:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Event'
+components:
+  schemas:
+    Region:
+      type: string
+      oneOf:
+        - {type: string, enum: [A, B, C]}
+        - {type: string, enum: [B, C, D]}
+        - {type: string, enum: [C, E]}
+    Event:
+      oneOf:
+        - $ref: '#/components/schemas/DefaultEvent'
+        - $ref: '#/components/schemas/SearchEvent'
+    DefaultEvent:
+      type: object
+      required: [eventTypeName, id]
+      properties:
+        id: {type: string, minLength: 1}
+        eventTypeName:
+          type: string
+          oneOf:
+            - {type: string, enum: [AUTO_INDEXING_ENABLED]}
+            - {type: string, enum: [SEARCH_DEPLOYMENT_CREATED]}
+    SearchEvent:
+      type: object
+      required: [id, eventTypeName]
+      properties:
+        eventTypeName: {$ref: '#/components/schemas/SearchType'}
+        id: {type: string, minLength: 1}
+    SearchType:
+      type: string
+      enum: [SEARCH_DEPLOYMENT_CREATED, SEARCH_DEPLOYMENT_DELETED]

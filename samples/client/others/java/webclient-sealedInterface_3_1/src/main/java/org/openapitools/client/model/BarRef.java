@@ -42,38 +42,51 @@ import com.fasterxml.jackson.annotation.JsonTypeName;
 public final class BarRef extends EntityRef implements BarRefOrValue {
   public BarRef() {
 
+    initializeAtType("BarRef");
   }
-
 
   @Override
   public BarRef href(@javax.annotation.Nullable String href) {
-    this.setHref(href);
+    super.href(href);
     return this;
   }
 
   @Override
   public BarRef id(@javax.annotation.Nullable String id) {
-    this.setId(id);
+    super.id(id);
     return this;
   }
 
   @Override
   public BarRef atSchemaLocation(@javax.annotation.Nullable String atSchemaLocation) {
-    this.setAtSchemaLocation(atSchemaLocation);
+    super.atSchemaLocation(atSchemaLocation);
     return this;
   }
 
   @Override
   public BarRef atBaseType(@javax.annotation.Nullable String atBaseType) {
-    this.setAtBaseType(atBaseType);
+    super.atBaseType(atBaseType);
     return this;
   }
 
   @Override
   public BarRef atType(@javax.annotation.Nonnull String atType) {
-    this.setAtType(atType);
+    super.atType(atType);
     return this;
   }
+
+  @Override
+  public BarRef name(@javax.annotation.Nullable String name) {
+    super.name(name);
+    return this;
+  }
+
+  @Override
+  public BarRef atReferredType(@javax.annotation.Nullable String atReferredType) {
+    super.atReferredType(atReferredType);
+    return this;
+  }
+
 
   @Override
   public boolean equals(Object o) {

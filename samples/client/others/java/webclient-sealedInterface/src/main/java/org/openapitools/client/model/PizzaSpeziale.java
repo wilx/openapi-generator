@@ -48,6 +48,7 @@ public class PizzaSpeziale extends Pizza {
 
   public PizzaSpeziale() {
 
+    initializeAtType("PizzaSpeziale");
   }
 
   public PizzaSpeziale toppings(@javax.annotation.Nullable String toppings) {
@@ -73,6 +74,42 @@ public class PizzaSpeziale extends Pizza {
   @JsonInclude(value = JsonInclude.Include.USE_DEFAULTS)
   public void setToppings(@javax.annotation.Nullable String toppings) {
     this.toppings = toppings;
+  }
+
+  @Override
+  public PizzaSpeziale href(@javax.annotation.Nullable String href) {
+    super.href(href);
+    return this;
+  }
+
+  @Override
+  public PizzaSpeziale id(@javax.annotation.Nullable String id) {
+    super.id(id);
+    return this;
+  }
+
+  @Override
+  public PizzaSpeziale atSchemaLocation(@javax.annotation.Nullable String atSchemaLocation) {
+    super.atSchemaLocation(atSchemaLocation);
+    return this;
+  }
+
+  @Override
+  public PizzaSpeziale atBaseType(@javax.annotation.Nullable String atBaseType) {
+    super.atBaseType(atBaseType);
+    return this;
+  }
+
+  @Override
+  public PizzaSpeziale atType(@javax.annotation.Nonnull String atType) {
+    super.atType(atType);
+    return this;
+  }
+
+  @Override
+  public PizzaSpeziale pizzaSize(@javax.annotation.Nullable BigDecimal pizzaSize) {
+    super.pizzaSize(pizzaSize);
+    return this;
   }
 
 

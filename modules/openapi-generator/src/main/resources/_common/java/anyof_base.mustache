@@ -1,0 +1,55 @@
+package {{modelPackage}};
+
+/** Common representation of a single selected union alternative. */
+public abstract class AbstractOpenApiSchema {
+    private Object instance;
+    private final String schemaType;
+    private final Boolean nullable;
+
+    public AbstractOpenApiSchema(String schemaType, Boolean nullable) {
+        this.schemaType = schemaType;
+        this.nullable = Boolean.TRUE.equals(nullable);
+    }
+
+    public abstract java.util.Map<String, Class<?>> getSchemas();
+
+    public String getSchemaType() {
+        return schemaType;
+    }
+
+    public Boolean isNullable() {
+        return nullable;
+    }
+
+    public Object getActualInstance() {
+        return instance;
+    }
+
+    public void setActualInstance(Object value) {
+        instance = value;
+    }
+
+    public Object getActualInstanceRecursively() {
+        Object value = instance;
+        while (value instanceof AbstractOpenApiSchema) {
+            value = ((AbstractOpenApiSchema) value).getActualInstance();
+        }
+        return value;
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        return other != null && getClass() == other.getClass()
+                && java.util.Objects.equals(instance, ((AbstractOpenApiSchema) other).instance);
+    }
+
+    @Override
+    public int hashCode() {
+        return java.util.Objects.hashCode(instance);
+    }
+
+    @Override
+    public String toString() {
+        return getClass().getSimpleName() + "(" + instance + ")";
+    }
+}

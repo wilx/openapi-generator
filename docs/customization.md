@@ -379,6 +379,111 @@ and specify the `classname` when running the generator:
 
 Your subclass will now be loaded and overrides the `PREFIX` value in the superclass.
 
+## Choosing a Java client representation for `anyOf`
+
+The `java`, `android`, `java-helidon-client`, `java-micronaut-client` and `jaxrs-cxf-client` generators accept
+`anyOfRepresentation`. Set it once per generation run. The generator evaluates each union separately.
+
+```sh
+openapi-generator-cli generate -g java --library native -i api.yaml -o client \
+  --additional-properties anyOfRepresentation=wrapper
+```
+
+| Value | Generated API |
+| --- | --- |
+| `auto` (default) | Keep the library's existing behavior, including POJO inheritance for the circular hierarchy described below. |
+| `wrapper` | Generate an `AbstractOpenApiSchema` subclass that holds one alternative. Use the wrapper at API boundaries and access its value with a typed getter or `getActualInstance()`. |
+| `interface` | Generate an interface for generated object alternatives with a discriminator or distinguishable required properties. A model can implement multiple unions and keep its existing superclass. |
+| `inheritance` | Use the union as a POJO superclass when it declares its own discriminator property and every alternative directly inherits from it via `allOf`. |
+
+When `interface` or `inheritance` is ineligible, the generator logs the reason and uses a wrapper for that union.
+For example, a string and an integer need a wrapper even when other unions in the document use interfaces.
+For selection by required properties, each pair of alternatives must have at least one required name unique to
+each side of the pair. Inherited requirements count. An interface exposes a discriminator getter when all
+implementations have a compatible getter. Otherwise it serves as a marker.
+
+### A parent that lists its own children
+
+Suppose `Test` declares a discriminator property `type`, lists `TestA` and `TestB` in `anyOf`, and both children
+reference `Test` in `allOf`. The representation determines the type accepted by a method taking `Test`.
+
+| Mode | Where `type` is declared | How to pass a `TestA` instance named `a` |
+| --- | --- | --- |
+| `auto` or `inheritance` | Class `Test`, extended by both children | `send(a)` |
+| `interface` | Abstract class `TestBase implements Test`, extended by both children | `send(a)` |
+| `wrapper` | Abstract class `TestBase`, extended by both children | `send(new Test(a))` |
+
+The generator picks a distinct base name if `TestBase` is already taken. Each child owns its own fields.
+Switching modes can change constructor signatures and assignability. Keep `wrapper` if callers depend on the
+wrapper API. The separate `useOneOfInterfaces` and `useSealedOneOfInterfaces` options still govern `oneOf`.
+
+### Reading JSON
+
+The generated bindings select a single alternative. They prefer a valid discriminator mapping and otherwise
+try alternatives in declaration order. Shape checks and deserialization do not perform exhaustive schema
+validation. When several alternatives match, the selected model may discard fields that only another
+alternative describes. A representation choice does not change validation rules such as
+`additionalProperties: false` on individual schemas in an `allOf`.
+
+With Helidon 3 SE and JSON-B, the explicit `wrapper`, `interface` and `inheritance` modes use default JSON-B
+settings to deserialize each `anyOf` alternative. Custom adapters, naming strategies and other settings
+from the caller's `JsonbConfig` do not apply to this step.
+
+## Circular `oneOf` inheritance in Java clients
+
+A parent such as `ProviderSettings` can declare its own discriminator property and list its children
+in `oneOf`. When every alternative is a named, generated schema that directly inherits from that
+parent through `allOf`, Java clients generate an abstract parent class. The parent must be an
+object without its own `allOf` or `anyOf`.
+
+The parent owns its declared properties. Each child owns its local properties and enums, even when
+siblings use the same property name. A child that narrows the parent's discriminator enum shares the
+enum and restricts writes to its allowed values.
+
+With `useOneOfInterfaces=true`, `ProviderSettings` is a public interface exposing the discriminator
+getter. An abstract `ProviderSettingsBase` implements it and owns the fields and writable accessors.
+The generator chooses a distinct name if necessary. Both modes allow
+`ProviderSettings settings = new AwsSettings();`. Callers previously using a wrapper for this pattern
+should pass the child directly and use `instanceof` in place of `getActualInstance()`.
+
+RestClient, WebClient and MicroProfile with Jackson also support `useSealedOneOfInterfaces=true`
+with Java 17 or later. The interface permits the shared base, which in turn permits its direct
+children. Both Android libraries support `useOneOfInterfaces` for this circular pattern only.
+The `anyOfRepresentation` option has no effect on `oneOf`.
+
+When reading the parent or interface, supply a discriminator that identifies exactly one alternative.
+Bindings reject missing, unknown or ambiguous tags even if the schema omits the discriminator from
+`required`. A mapped child can have several aliases. An unmapped child uses its `x-discriminator-value`
+or its schema name. Selecting the child does not validate the payload against every schema.
+Helidon 3 SE and MicroProfile with `javax.json.bind` use the default JSON-B settings when reading
+the selected child. Custom settings on the caller's `JsonbConfig` do not apply to that step.
+
+## Scalar `oneOf` models in Java RestClient
+
+The Java `restclient` library automatically generates an `AbstractOpenApiSchema` wrapper for a
+`oneOf` of ordinary booleans, strings, integers and numbers. Alternatives can be inline or local
+component references. The property keeps its declared model type. For example, given a model
+`Total` with boolean, string and double alternatives, `new Total(false)` writes the JSON boolean
+`false` and `new Total("false")` writes the JSON string `"false"`. Read the value with
+`getActualInstance()` or the matching typed accessor, such as `getBoolean()`.
+
+Jackson 2 and 3 select by JSON token and require exactly one match before converting numbers to
+the generated Java type. Both `1` and `1.0` match both alternatives of `oneOf: [{type: integer},
+{type: number}]` and are rejected. Numeric bounds participate in matching. Unformatted numbers
+use `BigDecimal`. Float and double formats have the usual floating-point rounding limits.
+An unset optional non-nullable wrapper property is omitted. Explicit JSON null is accepted for
+nullable unions. Populate a non-nullable wrapper constructed with no arguments before serializing it.
+
+A scalar schema default initializes the property using the selected wrapper. For example, a
+`default: false` on `Total` produces `new Total(false)`. A missing JSON property keeps that
+default, while an explicit value selects its own alternative. If the generator cannot construct
+a compatible initializer, it logs a warning and omits the initializer.
+
+This automatic choice is independent of `anyOfRepresentation`. Explicit `useOneOfInterfaces` and
+external model mappings keep their existing behavior. Object, mixed, container, nested and enum
+alternatives, formatted strings and constraints such as patterns and `multipleOf` retain the
+library's previous representation. These cases may still lack a usable scalar binding.
+
 ## Bringing your own models
 
 Sometimes you don't want a model generated.  In this case, you can simply specify an import mapping to tell

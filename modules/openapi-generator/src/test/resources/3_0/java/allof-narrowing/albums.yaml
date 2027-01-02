@@ -1,0 +1,110 @@
+openapi: 3.0.4
+info:
+  title: Photo albums
+  version: 1.0.0
+  description: An album can specialize both its cover and the items in its collections.
+paths:
+  /albums:
+    post:
+      operationId: saveAlbum
+      summary: Save an album of any kind
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Album'
+      responses:
+        '200':
+          description: The saved album
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Album'
+  /gallery:
+    get:
+      operationId: getGallery
+      summary: List albums of different kinds
+      responses:
+        '200':
+          description: The gallery
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Gallery'
+components:
+  schemas:
+    MediaItem:
+      type: object
+      required: [kind]
+      discriminator:
+        propertyName: kind
+      properties:
+        kind: { type: string }
+        name: { type: string }
+    Photo:
+      allOf:
+        - $ref: '#/components/schemas/MediaItem'
+        - type: object
+          properties:
+            width: { type: integer, description: Width in pixels }
+    PhotoLayout:
+      type: object
+      properties:
+        columns: { type: integer, minimum: 1 }
+    Album:
+      type: object
+      required: [kind]
+      discriminator:
+        propertyName: kind
+        mapping:
+          NamedAlbum: '#/components/schemas/NamedAlbum'
+          PhotoAlbum: '#/components/schemas/PhotoAlbum'
+      properties:
+        kind: { type: string }
+        cover:
+          $ref: '#/components/schemas/MediaItem'
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/MediaItem'
+        favorites:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/MediaItem'
+        layout:
+          type: object
+    NamedAlbum:
+      allOf:
+        - $ref: '#/components/schemas/Album'
+        - type: object
+          properties:
+            title: { type: string }
+    PhotoAlbum:
+      allOf:
+        - $ref: '#/components/schemas/NamedAlbum'
+        - type: object
+          properties:
+            cover:
+              $ref: '#/components/schemas/Photo'
+            entries:
+              type: array
+              items:
+                $ref: '#/components/schemas/Photo'
+            favorites:
+              type: array
+              uniqueItems: true
+              items:
+                $ref: '#/components/schemas/Photo'
+            layout:
+              $ref: '#/components/schemas/PhotoLayout'
+    Gallery:
+      type: object
+      properties:
+        featured:
+          $ref: '#/components/schemas/PhotoAlbum'
+        albums:
+          type: array
+          items:
+            $ref: '#/components/schemas/Album'

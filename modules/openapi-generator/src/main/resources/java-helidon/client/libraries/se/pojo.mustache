@@ -25,8 +25,8 @@ import {{rootJavaEEPackage}}.json.bind.annotation.JsonbCreator;
 {{#vendorExtensions.x-class-extra-annotation}}
 {{{.}}}
 {{/vendorExtensions.x-class-extra-annotation}}
-public class {{classname}} {{#parent}}extends {{{.}}}{{/parent}}{{#vendorExtensions.x-implements}}{{#-first}} implements {{{.}}}{{/-first}}{{^-first}}, {{{.}}}{{/-first}}{{/vendorExtensions.x-implements}} {
-  {{#vars}}{{#isEnum}}{{^isContainer}}
+{{#javaAnyOfDispatch}}{{>java/anyof_dispatch}}{{/javaAnyOfDispatch}}{{#vendorExtensions.x-java-anyof-jackson}}{{>java/anyof_jackson_implementation}}{{/vendorExtensions.x-java-anyof-jackson}}public {{#vendorExtensions.x-java-anyof-base}}abstract {{/vendorExtensions.x-java-anyof-base}}class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}}{{/parent}}{{#vendorExtensions.x-implements}}{{#-first}} implements {{{.}}}{{/-first}}{{^-first}}, {{{.}}}{{/-first}}{{/vendorExtensions.x-implements}} {
+{{#javaAnyOfDispatch}}{{#gsonUnion}}{{>java/anyof_gson}}{{/gsonUnion}}{{#jsonbUnion}}{{>java/anyof_jsonb}}{{/jsonbUnion}}{{/javaAnyOfDispatch}}  {{#vars}}{{#isEnum}}{{^isContainer}}
 {{>enumClass}}{{/isContainer}}{{#isContainer}}{{#mostInnerItems}}
 {{>enumClass}}{{/mostInnerItems}}{{/isContainer}}{{/isEnum}}
 {{#description}}
@@ -46,6 +46,7 @@ public class {{classname}} {{#parent}}extends {{{.}}}{{/parent}}{{#vendorExtensi
   {{/vars}}
 {{#vendorExtensions.x-has-readonly-properties}}{{#jsonb}}
   public {{classname}}() {
+{{>java/discriminator_defaults}}
   }
 
   @JsonbCreator
@@ -54,9 +55,7 @@ public class {{classname}} {{#parent}}extends {{{.}}}{{/parent}}{{#vendorExtensi
     @JsonbProperty("{{baseName}}") {{{datatypeWithEnum}}} {{name}}{{^-last}}, {{/-last}}
   {{/readOnlyVars}}
   ) {
-  {{#readOnlyVars}}
-    this.{{name}} = {{name}};
-  {{/readOnlyVars}}
+{{>java/readonly_constructor_body}}
   }
   {{/jsonb}}{{/vendorExtensions.x-has-readonly-properties}}
   {{#vars}}
@@ -108,20 +107,20 @@ public class {{classname}} {{#parent}}extends {{{.}}}{{/parent}}{{#vendorExtensi
     this.{{name}} = {{name}};
   }
 
-  public {{classname}} {{name}}({{{datatypeWithEnum}}} {{name}}) {
+  public {{classname}}{{{typeArguments}}} {{name}}({{{datatypeWithEnum}}} {{name}}) {
     this.{{name}} = {{name}};
     return this;
   }
   {{#isArray}}
 
-  public {{classname}} add{{nameInPascalCase}}Item({{{items.datatypeWithEnum}}} {{name}}Item) {
+  public {{classname}}{{{typeArguments}}} add{{nameInPascalCase}}Item({{{items.datatypeWithEnum}}} {{name}}Item) {
     this.{{name}}.add({{name}}Item);
     return this;
   }
   {{/isArray}}
   {{#isMap}}
 
-  public {{classname}} put{{nameInPascalCase}}Item(String key, {{{items.datatypeWithEnum}}} {{name}}Item) {
+  public {{classname}}{{{typeArguments}}} put{{nameInPascalCase}}Item(String key, {{{items.datatypeWithEnum}}} {{name}}Item) {
     this.{{name}}.put(key, {{name}}Item);
     return this;
   }
@@ -129,6 +128,15 @@ public class {{classname}} {{#parent}}extends {{{.}}}{{/parent}}{{#vendorExtensi
   {{/isReadOnly}}
 
   {{/vars}}
+{{^jsonb}}
+{{>java/discriminator_default_block}}
+{{/jsonb}}
+{{#jsonb}}
+{{^vendorExtensions.x-has-readonly-properties}}
+{{>java/discriminator_default_block}}
+{{/vendorExtensions.x-has-readonly-properties}}
+{{/jsonb}}
+{{>java/inherited_fluent_overrides}}
 
   /**
     * Create a string representation of this pojo.

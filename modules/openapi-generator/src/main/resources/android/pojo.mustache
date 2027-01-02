@@ -1,0 +1,134 @@
+{{#gsonAdapter}}
+@com.google.gson.annotations.JsonAdapter({{classname}}.{{gsonAdapter}}.class)
+{{/gsonAdapter}}
+{{#javaAnyOfDispatch}}{{>java/anyof_dispatch}}{{/javaAnyOfDispatch}}public {{#vendorExtensions.x-java-anyof-base}}abstract {{/vendorExtensions.x-java-anyof-base}}class {{classname}}{{{typeParameters}}} {{#parent}}extends {{{.}}} {{/parent}}{{#serializableModel}}implements java.io.Serializable {{/serializableModel}}{{#vendorExtensions.x-java-anyof-interfaces}}{{#-first}}{{^serializableModel}}implements {{/serializableModel}}{{#serializableModel}}, {{/serializableModel}}{{/-first}}{{^-first}}, {{/-first}}{{{.}}} {{/vendorExtensions.x-java-anyof-interfaces}}{
+{{#javaAnyOfDispatch}}
+{{#gsonUnion}}{{>java/anyof_gson}}{{/gsonUnion}}{{#jsonbUnion}}{{>java/anyof_jsonb}}{{/jsonbUnion}}
+{{/javaAnyOfDispatch}}
+{{>java/bounded_type_adapter}}
+  {{#refinedEnums}}
+  {{^isString}}
+  @com.google.gson.annotations.JsonAdapter({{datatypeWithEnum}}.Adapter.class)
+  {{/isString}}
+  public enum {{datatypeWithEnum}} {
+    {{#allowableValues.enumVars}}
+    {{#isString}}@SerializedName({{{value}}}) {{name}}{{/isString}}{{^isString}}{{name}}({{{value}}}){{/isString}}{{^-last}},{{/-last}}{{#-last}};{{/-last}}
+    {{/allowableValues.enumVars}}
+    {{^isString}}
+
+    private final String value;
+
+    {{datatypeWithEnum}}(String value) {
+      this.value = value;
+    }
+
+    public static class Adapter extends com.google.gson.TypeAdapter<{{datatypeWithEnum}}> {
+      @Override
+      public void write(com.google.gson.stream.JsonWriter writer, {{datatypeWithEnum}} value) throws java.io.IOException {
+        writer.value(new java.math.BigDecimal(value.value));
+      }
+
+      @Override
+      public {{datatypeWithEnum}} read(com.google.gson.stream.JsonReader reader) throws java.io.IOException {
+        String value = reader.nextString();
+        for ({{datatypeWithEnum}} item : values()) {
+          if (item.value.equals(value)) {
+            return item;
+          }
+        }
+        throw new IllegalArgumentException("Unexpected value '" + value + "'");
+      }
+    }
+    {{/isString}}
+  }
+
+  {{/refinedEnums}}
+  {{#vars}}{{#isEnum}}
+  public enum {{datatypeWithEnum}} {
+    {{#vendorExtensions.x-java-shared-discriminator}}
+    {{#allowableValues.enumVars}}
+    @SerializedName({{{value}}}) {{name}},
+    {{/allowableValues.enumVars}}
+    {{/vendorExtensions.x-java-shared-discriminator}}
+    {{^vendorExtensions.x-java-shared-discriminator}}
+    {{#allowableValues}}{{#values}} {{.}}, {{/values}}{{/allowableValues}}
+    {{/vendorExtensions.x-java-shared-discriminator}}
+  };
+  {{/isEnum}}
+  @SerializedName("{{baseName}}")
+  private {{{datatypeWithEnum}}} {{name}} = {{{defaultValue}}};{{/vars}}
+
+  {{#vars}}
+  /**{{#description}}
+   * {{{.}}}{{/description}}{{#minimum}}
+   * minimum: {{.}}{{/minimum}}{{#maximum}}
+   * maximum: {{.}}{{/maximum}}
+   **/
+  @ApiModelProperty({{#required}}required = {{required}}, {{/required}}value = "{{{description}}}")
+  public {{{datatypeWithEnum}}} {{getter}}() {
+    return {{name}};
+  }
+  public void {{setter}}({{{datatypeWithEnum}}} {{name}}) {
+    this.{{name}} = {{name}};
+  }
+
+  {{/vars}}
+{{#requiredOverrides}}
+  @Override
+  @ApiModelProperty(required = true, value = "{{{description}}}")
+  public {{{datatypeWithEnum}}} {{getter}}() {
+    return super.{{getter}}();
+  }
+
+{{/requiredOverrides}}
+{{>java/discriminator_initializers}}
+{{>java/discriminator_default_block}}
+{{#sharedDiscriminator}}
+{{>java/narrowed_discriminator}}
+{{/sharedDiscriminator}}
+  {{#narrowedVars}}
+  @Override
+  public {{{datatypeWithEnum}}} {{getter}}() {
+    return super.{{getter}}();
+  }
+
+  @Override
+  public void {{setter}}({{{datatypeWithEnum}}} {{name}}) {
+    super.{{setter}}({{name}});
+  }
+
+  {{/narrowedVars}}
+
+  @Override
+  public boolean equals(Object o) {
+    if (this == o) {
+      return true;
+    }
+    if (o == null || getClass() != o.getClass()) {
+      return false;
+    }
+    {{classname}}{{{typeWildcards}}} {{classVarName}} = ({{classname}}{{{typeWildcards}}}) o;{{#hasVars}}
+    return {{#parent}}super.equals(o) && {{/parent}}{{#vars}}(this.{{name}} == null ? {{classVarName}}.{{name}} == null : this.{{name}}.equals({{classVarName}}.{{name}})){{^-last}} &&
+        {{/-last}}{{#-last}};{{/-last}}{{/vars}}{{/hasVars}}{{^hasVars}}
+    return {{#parent}}super.equals(o){{/parent}}{{^parent}}true{{/parent}};{{/hasVars}}
+  }
+
+  @Override
+  public int hashCode() {
+    int result = {{#parent}}super.hashCode(){{/parent}}{{^parent}}17{{/parent}};
+    {{#vars}}
+    result = 31 * result + (this.{{name}} == null ? 0: this.{{name}}.hashCode());
+    {{/vars}}
+    return result;
+  }
+
+  @Override
+  public String toString()  {
+    StringBuilder sb = new StringBuilder();
+    sb.append("class {{classname}} {\n");
+    {{#parent}}sb.append("  " + super.toString()).append("\n");{{/parent}}
+    {{#vars}}sb.append("  {{name}}: ").append({{name}}).append("\n");
+    {{/vars}}sb.append("}\n");
+    return sb.toString();
+  }
+}

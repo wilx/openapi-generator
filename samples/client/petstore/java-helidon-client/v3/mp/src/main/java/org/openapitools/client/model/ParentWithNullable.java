@@ -39,6 +39,7 @@ public enum TypeEnum {
         value = v;
     }
 
+    @JsonValue
     public String value() {
         return value;
     }

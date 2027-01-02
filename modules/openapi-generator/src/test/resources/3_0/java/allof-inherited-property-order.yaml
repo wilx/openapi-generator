@@ -1,0 +1,20 @@
+openapi: 3.0.4
+info: { title: Jackson property order in allOf, version: "1" }
+paths: {}
+components:
+  schemas:
+    Entity:
+      type: object
+      x-parent: true
+      properties:
+        href: { type: string }
+        id: { type: string }
+    Bar:
+      allOf:
+        - $ref: '#/components/schemas/Entity'
+        - type: object
+          required: [id]
+          properties:
+            id: { type: string }
+            barPropA: { type: string }
+            fooPropB: { type: string }

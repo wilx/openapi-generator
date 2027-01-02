@@ -84,18 +84,18 @@ public class ChildWithNullable extends ParentWithNullable {
     this.otherProperty = otherProperty;
   }
 
-
   @Override
   public ChildWithNullable type(@javax.annotation.Nullable TypeEnum type) {
-    this.setType(type);
+    super.type(type);
     return this;
   }
 
   @Override
   public ChildWithNullable nullableProperty(@javax.annotation.Nullable String nullableProperty) {
-    this.setNullableProperty(nullableProperty);
+    super.nullableProperty(nullableProperty);
     return this;
   }
+
 
   @Override
   public boolean equals(Object o) {
@@ -171,8 +171,8 @@ public class ChildWithNullable extends ParentWithNullable {
       super.nullableProperty(nullableProperty);
       return this;
    }
-    public ChildWithNullable.Builder nullableProperty(JsonNullable<String> nullableProperty) {
-      this.instance.nullableProperty = nullableProperty;
+    public ChildWithNullable.Builder nullableProperty(org.openapitools.jackson.nullable.JsonNullable<String> nullableProperty) {
+      super.nullableProperty(nullableProperty);
       return this;
     }
 

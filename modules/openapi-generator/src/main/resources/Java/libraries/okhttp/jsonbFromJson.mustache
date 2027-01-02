@@ -1,0 +1,1 @@
+jsonb.fromJson(jsonObj.get("{{baseName}}").toString(), {{#vendorExtensions.x-java-refined-type}}new JSON.GenericType<{{{.}}}>() {}.getType(){{/vendorExtensions.x-java-refined-type}}{{^vendorExtensions.x-java-refined-type}}fieldType("{{name}}"){{/vendorExtensions.x-java-refined-type}})

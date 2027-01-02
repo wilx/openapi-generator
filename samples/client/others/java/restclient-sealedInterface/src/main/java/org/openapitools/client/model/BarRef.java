@@ -46,38 +46,51 @@ public final class BarRef extends EntityRef implements Serializable, BarRefOrVal
 
   public BarRef() {
 
+    initializeAtType("BarRef");
   }
-
 
   @Override
   public BarRef href(@jakarta.annotation.Nullable String href) {
-    this.setHref(href);
+    super.href(href);
     return this;
   }
 
   @Override
   public BarRef id(@jakarta.annotation.Nullable String id) {
-    this.setId(id);
+    super.id(id);
     return this;
   }
 
   @Override
   public BarRef atSchemaLocation(@jakarta.annotation.Nullable String atSchemaLocation) {
-    this.setAtSchemaLocation(atSchemaLocation);
+    super.atSchemaLocation(atSchemaLocation);
     return this;
   }
 
   @Override
   public BarRef atBaseType(@jakarta.annotation.Nullable String atBaseType) {
-    this.setAtBaseType(atBaseType);
+    super.atBaseType(atBaseType);
     return this;
   }
 
   @Override
   public BarRef atType(@jakarta.annotation.Nonnull String atType) {
-    this.setAtType(atType);
+    super.atType(atType);
     return this;
   }
+
+  @Override
+  public BarRef name(@jakarta.annotation.Nullable String name) {
+    super.name(name);
+    return this;
+  }
+
+  @Override
+  public BarRef atReferredType(@jakarta.annotation.Nullable String atReferredType) {
+    super.atReferredType(atReferredType);
+    return this;
+  }
+
 
   @Override
   public boolean equals(Object o) {

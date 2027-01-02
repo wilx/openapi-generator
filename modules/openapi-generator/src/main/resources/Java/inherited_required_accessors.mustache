@@ -1,0 +1,44 @@
+{{! Keep the parent's storage and signature. Add the stronger metadata on the child.
+    Bean Validation already inherits the parent's constraints, including cascaded validation. }}
+{{#requiredOverrides}}
+  @Override
+  {{#annotateInheritedMethods}}
+  {{>nullable_var_annotations}}{{! prevent indent}}
+  {{/annotateInheritedMethods}}
+  {{#useBeanValidation}}
+  {{^isReadOnly}}
+  {{^isNullable}}
+  @NotNull
+  {{/isNullable}}
+  {{/isReadOnly}}
+  {{/useBeanValidation}}
+  {{#swagger1AnnotationLibrary}}
+  @ApiModelProperty({{#example}}example = "{{{.}}}", {{/example}}required = true, value = "{{{description}}}")
+  {{/swagger1AnnotationLibrary}}
+  {{#swagger2AnnotationLibrary}}
+  @Schema({{#example}}example = "{{{.}}}", {{/example}}requiredMode = Schema.RequiredMode.REQUIRED, description = "{{{description}}}"{{#isNullable}}, nullable = true{{/isNullable}})
+  {{/swagger2AnnotationLibrary}}
+  {{#jackson}}
+  {{^vendorExtensions.x-is-jackson-optional-nullable}}
+{{>jackson_annotations}}
+  {{/vendorExtensions.x-is-jackson-optional-nullable}}
+  {{/jackson}}
+  public {{#vendorExtensions.x-java-enum-value-getter}}{{{dataType}}}{{/vendorExtensions.x-java-enum-value-getter}}{{^vendorExtensions.x-java-enum-value-getter}}{{>nullableDatatypeWithEnum}}{{/vendorExtensions.x-java-enum-value-getter}} {{getter}}() {
+    return super.{{getter}}();
+  }
+
+  {{! Jackson reads the mutator annotation first during deserialization. Do not
+      strengthen Bean Validation parameter constraints on an overriding method. }}
+  {{#jackson}}
+  {{^isReadOnly}}
+  {{^isNullable}}
+  @Override
+  @JsonProperty(value = JSON_PROPERTY_{{nameInSnakeCase}}, required = true)
+  public void {{setter}}({{>java/inherited_argument}} {{name}}) {
+    super.{{setter}}({{name}});
+  }
+
+  {{/isNullable}}
+  {{/isReadOnly}}
+  {{/jackson}}
+{{/requiredOverrides}}

@@ -33,12 +33,14 @@ import org.testng.annotations.Test;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertTrue;
 
@@ -375,6 +377,134 @@ public class CodegenConfiguratorTest {
                     "Must not claim specific operations are 'MISSING' when generation cannot proceed at all");
         } finally {
             logger.detachAppender(listAppender);
+        }
+    }
+
+    @Test
+    public void shouldWarnOnceAboutOverlapsOnlyWhenValidating() {
+        ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(CodegenConfigurator.class);
+        ListAppender<ILoggingEvent> appender = attachListAppenderCapturingCurrentThread(logger);
+        try {
+            for (boolean validate : new boolean[]{true, false}) {
+                appender.list.clear();
+                Context<?> context = new CodegenConfigurator()
+                        .setInputSpec("src/test/resources/3_0/oneof-overlap.yaml")
+                        .setGeneratorName("python")
+                        .setValidateSpec(validate)
+                        .toContext();
+                assertThat(context.getSpecDocument()).isNotNull();
+                assertThat(appender.list)
+                        .filteredOn(event -> event.getLevel() == ch.qos.logback.classic.Level.WARN)
+                        .extracting(ILoggingEvent::getFormattedMessage)
+                        .filteredOn(message -> message.contains("/Region/oneOf"))
+                        .hasSize(validate ? 1 : 0);
+            }
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
+    @Test
+    public void reportsEachImpossiblePropertyOnlyWhenValidating() {
+        checkImpossibleUnions("oneof-restricted.yaml", List.of("/billing/mode", "/shipping/mode"));
+    }
+
+    @Test
+    public void reportsCollectiveCoverageOnlyWhenValidating() {
+        checkImpossibleUnions("oneof-collective.yaml", List.of("/Case134/oneOf", "/Case369 restricts"));
+    }
+
+    private void checkImpossibleUnions(String fixture, List<String> paths) {
+        ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(CodegenConfigurator.class);
+        ListAppender<ILoggingEvent> appender = attachListAppenderCapturingCurrentThread(logger);
+        try {
+            for (boolean validate : new boolean[]{true, false}) {
+                appender.list.clear();
+                new CodegenConfigurator().setInputSpec("src/test/resources/3_0/" + fixture)
+                        .setGeneratorName("python").setValidateSpec(validate).toContext();
+                for (String path : paths) {
+                    assertThat(appender.list)
+                            .filteredOn(event -> event.getLevel() == ch.qos.logback.classic.Level.WARN)
+                            .extracting(ILoggingEvent::getFormattedMessage)
+                            .filteredOn(message -> message.contains(path) && message.contains("no value satisfies"))
+                            .hasSize(validate ? 1 : 0);
+                }
+            }
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
+    @Test
+    public void shouldIncludeOverlapWarningsWithExistingErrors() throws IOException {
+        Path spec = Files.createTempFile("oneof-warning", ".yaml");
+        try {
+            Files.writeString(spec, Files.readString(Paths.get("src/test/resources/3_0/oneof-overlap.yaml"))
+                    + "    Broken: {type: object, discriminator: {propertyName: kind}}\n"
+                    + "    Duplicate: {oneOf: [{type: object}, {type: object}]}\n");
+            SpecValidationException ex = Assertions.assertThrows(SpecValidationException.class,
+                    () -> new CodegenConfigurator().setInputSpec(spec.toString()).setGeneratorName("java").toContext());
+            assertThat(ex.getErrors()).hasSize(1);
+            assertThat(ex.getMessage()).contains("Broken").containsOnlyOnce("/Region/oneOf");
+            assertThat(ex.getMessage()).containsOnlyOnce("/Duplicate/oneOf").contains("no value satisfies");
+        } finally {
+            Files.deleteIfExists(spec);
+        }
+    }
+
+    @Test
+    public void shouldRejectMissingDiscriminatorPropertyBeforeJavaGeneration_issue1095() {
+        CodegenConfigurator configurator = new CodegenConfigurator()
+                .setInputSpec("src/test/resources/3_0/issue_1095.yaml")
+                .setGeneratorName("java");
+
+        SpecValidationException exception = Assertions.assertThrows(SpecValidationException.class, configurator::toContext);
+        assertThat(exception.getErrors())
+                .anySatisfy(message -> assertThat(message).contains("Base", "type").containsIgnoringCase("discriminator"));
+    }
+
+    @Test
+    public void shouldCombineDiscriminatorAndParserErrorsWithoutRepeatingThemAsWarnings() throws IOException {
+        Path spec = Files.createTempFile("issue_1095", ".yaml");
+        try {
+            Files.writeString(spec, "openapi: 3.0.0\ninfo: {title: Test, version: '1'}\npaths: {}\n"
+                    + "unexpected: true\ncomponents:\n  schemas:\n"
+                    + "    Base: {type: object, discriminator: {propertyName: kind}}\n");
+            CodegenConfigurator configurator = new CodegenConfigurator()
+                    .setInputSpec(spec.toString())
+                    .setGeneratorName("python");
+
+            SpecValidationException exception = Assertions.assertThrows(SpecValidationException.class, configurator::toContext);
+            assertThat(exception.getErrors()).hasSize(2)
+                    .anySatisfy(message -> assertThat(message).contains("unexpected"))
+                    .anySatisfy(message -> assertThat(message).contains("Base", "kind", "discriminator"));
+            assertThat(exception.getMessage()).containsOnlyOnce("discriminator").contains("Unused model: Base");
+        } finally {
+            Files.deleteIfExists(spec);
+        }
+    }
+
+    @Test
+    public void shouldWarnAndContinueForMissingDiscriminatorWhenValidationDisabled() {
+        ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(CodegenConfigurator.class);
+        ListAppender<ILoggingEvent> appender = attachListAppenderCapturingCurrentThread(logger);
+        try {
+            Context<?> context = new CodegenConfigurator()
+                    .setInputSpec("src/test/resources/3_0/issue_1095.yaml")
+                    .setGeneratorName("kotlin")
+                    .setValidateSpec(false)
+                    .toContext();
+
+            assertThat(context.getSpecDocument()).isNotNull();
+            assertThat(appender.list)
+                    .filteredOn(event -> event.getLevel() == ch.qos.logback.classic.Level.WARN)
+                    .extracting(ILoggingEvent::getFormattedMessage)
+                    .anySatisfy(message -> assertThat(message).contains("Base", "type", "discriminator"));
+        } finally {
+            logger.detachAppender(appender);
         }
     }
 

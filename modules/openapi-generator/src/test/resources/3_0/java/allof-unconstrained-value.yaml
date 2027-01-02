@@ -1,0 +1,166 @@
+openapi: 3.0.1
+info: { title: Refining an unconstrained inherited value, version: "1" }
+paths: {}
+components:
+  schemas:
+    ValueHolder:
+      type: object
+      required: [kind]
+      discriminator:
+        propertyName: kind
+      properties:
+        kind: { type: string }
+        # An empty schema permits both objects and non-object values.
+        value: {}
+    User:
+      type: object
+      properties:
+        login: { type: string }
+    UserValue:
+      allOf:
+        - $ref: '#/components/schemas/ValueHolder'
+        - type: object
+          properties:
+            value: { $ref: '#/components/schemas/User' }
+    LabeledValue:
+      allOf:
+        - $ref: '#/components/schemas/ValueHolder'
+        - type: object
+          properties:
+            label: { type: string }
+    UserListValue:
+      allOf:
+        - $ref: '#/components/schemas/LabeledValue'
+        - type: object
+          properties:
+            value:
+              type: array
+              items: { $ref: '#/components/schemas/User' }
+    UserSetValue:
+      allOf:
+        - $ref: '#/components/schemas/ValueHolder'
+        - type: object
+          properties:
+            value:
+              type: array
+              uniqueItems: true
+              items: { $ref: '#/components/schemas/User' }
+    UserMapValue:
+      allOf:
+        - $ref: '#/components/schemas/ValueHolder'
+        - type: object
+          properties:
+            value:
+              type: object
+              additionalProperties: { $ref: '#/components/schemas/User' }
+    WordsValue:
+      allOf:
+        - $ref: '#/components/schemas/ValueHolder'
+        - type: object
+          properties:
+            value:
+              type: array
+              items: { type: string }
+    FlagValue:
+      allOf:
+        - $ref: '#/components/schemas/ValueHolder'
+        - type: object
+          properties:
+            value: { type: boolean }
+    CountValue:
+      allOf:
+        - $ref: '#/components/schemas/ValueHolder'
+        - type: object
+          properties:
+            value: { type: integer, format: int64 }
+    DecimalValue:
+      allOf:
+        - $ref: '#/components/schemas/ValueHolder'
+        - type: object
+          properties:
+            value: { type: number }
+    TextValue:
+      allOf:
+        - $ref: '#/components/schemas/ValueHolder'
+        - type: object
+          properties:
+            value: { type: string }
+    StateValue:
+      allOf:
+        - $ref: '#/components/schemas/ValueHolder'
+        - type: object
+          properties:
+            value: { type: string, enum: [in-progress, done] }
+    StateListValue:
+      allOf:
+        - $ref: '#/components/schemas/ValueHolder'
+        - type: object
+          properties:
+            value:
+              type: array
+              items: { type: string, enum: [in-progress, done] }
+    StateSetValue:
+      allOf:
+        - $ref: '#/components/schemas/ValueHolder'
+        - type: object
+          properties:
+            value:
+              type: array
+              uniqueItems: true
+              items: { type: string, enum: [in-progress, done] }
+    StateMapValue:
+      allOf:
+        - $ref: '#/components/schemas/ValueHolder'
+        - type: object
+          properties:
+            value:
+              type: object
+              additionalProperties: { type: string, enum: [in-progress, done] }
+    CodeValue:
+      allOf:
+        - $ref: '#/components/schemas/ValueHolder'
+        - type: object
+          properties:
+            value: { type: integer, enum: [42, 84] }
+    PlainValue:
+      allOf:
+        - $ref: '#/components/schemas/ValueHolder'
+        - type: object
+          properties:
+            other: { type: string }
+    Asset:
+      type: object
+      required: [kind]
+      discriminator:
+        propertyName: kind
+      properties:
+        kind: { type: string }
+    Photo:
+      allOf:
+        - $ref: '#/components/schemas/Asset'
+        - type: object
+          properties:
+            title: { type: string }
+    Album:
+      allOf:
+        - $ref: '#/components/schemas/ValueHolder'
+        - type: object
+          properties:
+            value:
+              type: array
+              items: { $ref: '#/components/schemas/Asset' }
+    PhotoAlbum:
+      allOf:
+        - $ref: '#/components/schemas/Album'
+        - type: object
+          properties:
+            value:
+              type: array
+              items: { $ref: '#/components/schemas/Photo' }
+    References:
+      type: object
+      properties:
+        single: { $ref: '#/components/schemas/ValueHolder' }
+        many:
+          type: array
+          items: { $ref: '#/components/schemas/LabeledValue' }

@@ -54,6 +54,45 @@ class ValidateTaskDslTest : TestBase() {
         }
     }
 
+    @Test
+    fun `oneOf overlaps honor warning policy without recommendations`() {
+        val spec = """
+            openapi: 3.0.1
+            info: {title: Test, version: '1'}
+            paths:
+              /value:
+                get:
+                  responses:
+                    '200':
+                      description: OK
+                      content:
+                        application/json:
+                          schema: {oneOf: [{type: number}, {type: integer}]}
+                        text/plain:
+                          schema: {allOf: [{oneOf: [{enum: [A]}, {enum: [B]}]}, {enum: [C]}]}
+        """.trimIndent()
+        for (strict in listOf(false, true)) {
+            withProject(
+                """
+                plugins { id 'org.openapi.generator' }
+                openApiValidate {
+                    inputSpec = file("spec.yaml")
+                    recommend = false
+                    treatWarningsAsErrors = $strict
+                }
+                """.trimIndent(),
+                mapOf("spec.yaml" to spec.byteInputStream())
+            )
+            val runner = getGradleRunner(null).withProjectDir(temp)
+                .withArguments("openApiValidate").withPluginClasspath()
+            val result = if (strict) runner.buildAndFail() else runner.build()
+            assertTrue(result.output.contains("/oneOf proven overlap"))
+            assertTrue(result.output.contains("/allOf/0/oneOf"))
+            assertTrue(result.output.contains("no value satisfies"))
+            assertEquals(if (strict) FAILED else SUCCESS, result.task(":openApiValidate")?.outcome)
+        }
+    }
+
     @Test(dataProvider = "gradle_version_only_provider")
     fun `openApiValidate should fail on non-file spec`(gradleVersion: String?) {
         // Arrange

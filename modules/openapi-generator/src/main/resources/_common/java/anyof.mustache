@@ -1,0 +1,143 @@
+package {{package}};
+
+{{#imports}}
+import {{import}};
+{{/imports}}
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+{{#jacksonDispatch}}
+{{>java/anyof_jackson_dispatch}}
+{{/jacksonDispatch}}
+{{#jacksonUnion}}
+@{{jacksonRoot}}.databind.annotation.JsonSerialize(using = {{classname}}.Serializer.class)
+@{{jacksonRoot}}.databind.annotation.JsonDeserialize(using = {{classname}}.Deserializer.class)
+{{/jacksonUnion}}
+{{#gsonUnion}}
+@com.google.gson.annotations.JsonAdapter({{classname}}.Adapter.class)
+{{/gsonUnion}}
+{{#jsonbUnion}}
+{{#jsonbSerializer}}
+@{{rootJavaEEPackage}}.json.bind.annotation.JsonbTypeSerializer({{classname}}.Serializer.class)
+{{/jsonbSerializer}}
+@{{rootJavaEEPackage}}.json.bind.annotation.JsonbTypeDeserializer({{classname}}.Deserializer.class)
+{{/jsonbUnion}}
+{{#serdeUnion}}
+{{#wrapperUnion}}
+@io.micronaut.serde.annotation.Serdeable.Serializable(using = {{classname}}.Serializer.class)
+{{/wrapperUnion}}
+@io.micronaut.serde.annotation.Serdeable.Deserializable(using = {{classname}}.Deserializer.class)
+{{/serdeUnion}}
+{{#wrapperUnion}}
+public class {{classname}} extends AbstractOpenApiSchema {
+    public static final Map<String, Class<?>> schemas = new java.util.LinkedHashMap<>();
+
+    static {
+        {{#alternatives}}
+        schemas.put("{{{type}}}", {{{raw}}}.class);
+        {{/alternatives}}
+    }
+
+    public {{classname}}() {
+        super("{{schemaType}}", {{nullableUnion}});
+    }
+    {{#alternatives}}
+    {{#constructor}}
+
+    public {{classname}}({{{type}}} value) {
+        this();
+        setActualInstance(value);
+    }
+    {{/constructor}}
+    {{#accessor}}
+
+    @SuppressWarnings("unchecked")
+    public {{{type}}} {{accessor}}() {
+        return ({{{type}}}) getActualInstance();
+    }
+    {{/accessor}}
+    {{/alternatives}}
+
+    @Override
+    public Map<String, Class<?>> getSchemas() {
+        return schemas;
+    }
+
+    @Override
+    public void setActualInstance(Object value) {
+        {{#scalarOneOf}}
+        if (value == null ? !isNullable() : !matchingType(value).isInstance(value)) {
+        {{/scalarOneOf}}
+        {{^scalarOneOf}}
+        if (value == this || !(value == null ? isNullable() : (
+                {{#alternatives}}value instanceof {{{raw}}}{{^-last}} ||
+                {{/-last}}{{/alternatives}}))) {
+        {{/scalarOneOf}}
+            throw new IllegalArgumentException("Invalid {{classname}} instance. Expected one of " + schemas.keySet());
+        }
+        super.setActualInstance(value);
+    }
+
+    @Override
+    public Object getActualInstance() {
+        return super.getActualInstance();
+    }
+    {{#scalarOneOf}}
+{{>java/oneof_scalar}}
+    {{/scalarOneOf}}
+    {{#supportUrlQuery}}
+
+    public String toUrlQueryString() {
+        return toUrlQueryString("");
+    }
+
+    public String toUrlQueryString(String prefix) {
+        Object value = getActualInstance();
+        {{#alternatives}}
+        {{#queryModel}}
+        if (value instanceof {{{raw}}}) {
+            return (({{{raw}}}) value).toUrlQueryString(prefix);
+        }
+        {{/queryModel}}
+        {{/alternatives}}
+        try {
+            return value == null ? "" : prefix + "=" + java.net.URLEncoder.encode(String.valueOf(value), "UTF-8").replace("+", "%20");
+        } catch (java.io.UnsupportedEncodingException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+    }
+    {{/supportUrlQuery}}
+{{/wrapperUnion}}
+{{^wrapperUnion}}
+public {{#sealedBase}}sealed {{/sealedBase}}interface {{classname}} {{#sealedBase}}permits {{{.}}} {{/sealedBase}}{
+    {{#discriminatorGetter}}
+    {{{discriminatorGetter}}};
+    {{/discriminatorGetter}}
+    {{#supportUrlQuery}}
+    String toUrlQueryString(String prefix);
+    {{/supportUrlQuery}}
+    {{#okHttpGson}}
+
+    static {{classname}} fromJson(String json) {
+        return {{invokerPackage}}.JSON.getGson().fromJson(json, {{classname}}.class);
+    }
+
+    static void validateJsonElement(com.google.gson.JsonElement element) throws java.io.IOException {
+        {{invokerPackage}}.JSON.getGson().fromJson(element, {{classname}}.class);
+    }
+    {{/okHttpGson}}
+{{/wrapperUnion}}
+{{#jacksonUnion}}
+{{>java/anyof_jackson}}
+{{/jacksonUnion}}
+{{#gsonUnion}}
+{{>java/anyof_gson}}
+{{/gsonUnion}}
+{{#jsonbUnion}}
+{{>java/anyof_jsonb}}
+{{/jsonbUnion}}
+{{#serdeUnion}}
+{{>java/anyof_serde}}
+{{/serdeUnion}}
+}

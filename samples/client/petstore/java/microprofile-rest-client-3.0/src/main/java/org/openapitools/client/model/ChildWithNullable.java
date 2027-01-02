@@ -27,16 +27,17 @@ import jakarta.json.bind.serializer.SerializationContext;
 import jakarta.json.stream.JsonGenerator;
 import jakarta.json.stream.JsonParser;
 import jakarta.json.bind.annotation.JsonbProperty;
-import jakarta.json.bind.annotation.JsonbSubtype;
-import jakarta.json.bind.annotation.JsonbTransient;
-import jakarta.json.bind.annotation.JsonbTypeInfo;
 import jakarta.json.bind.annotation.JsonbCreator;
 
-@JsonbTypeInfo(key = "type")
+
 public class ChildWithNullable extends ParentWithNullable {
   
   @JsonbProperty("otherProperty")
   protected String otherProperty;
+
+  {
+    this.type = org.openapitools.client.model.ParentWithNullable.TypeEnum.CHILD_WITH_NULLABLE;
+  }
 
 
   /**
@@ -56,6 +57,18 @@ public class ChildWithNullable extends ParentWithNullable {
 
   public ChildWithNullable otherProperty(String otherProperty) {
     this.otherProperty = otherProperty;
+    return this;
+  }
+
+  @Override
+  public ChildWithNullable type(TypeEnum type) {
+    super.type(type);
+    return this;
+  }
+
+  @Override
+  public ChildWithNullable nullableProperty(String nullableProperty) {
+    super.nullableProperty(nullableProperty);
     return this;
   }
 

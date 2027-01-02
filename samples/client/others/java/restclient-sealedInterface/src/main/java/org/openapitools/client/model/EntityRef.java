@@ -260,6 +260,10 @@ public class EntityRef implements Serializable {
     this.atReferredType = atReferredType;
   }
 
+  final void initializeAtType(String value) {
+    this.atType = value;
+  }
+
 
   @Override
   public boolean equals(Object o) {

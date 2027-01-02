@@ -104,6 +104,10 @@ public class Animal implements Parcelable {
     this.color = color;
   }
 
+  final void initializeClassName(String value) {
+    this.className = value;
+  }
+
 
 
   @Override
@@ -189,8 +193,11 @@ public class Animal implements Parcelable {
           throw new IllegalArgumentException(String.format(java.util.Locale.ROOT, "The required field(s) %s in Animal is not found in the empty JSON string", Animal.openapiRequiredFields.toString()));
         }
       }
-
-      String discriminatorValue = jsonElement.getAsJsonObject().get("className").getAsString();
+      JsonElement discriminator = jsonElement.getAsJsonObject().get("className");
+      if (discriminator == null || !discriminator.isJsonPrimitive()) {
+        throw new IllegalArgumentException("missing or invalid discriminator field: <className>");
+      }
+      String discriminatorValue = discriminator.getAsString();
       switch (discriminatorValue) {
         case "BigCat":
           BigCat.validateJsonElement(jsonElement);
@@ -201,8 +208,10 @@ public class Animal implements Parcelable {
         case "Dog":
           Dog.validateJsonElement(jsonElement);
           break;
+        case "Animal":
+          break;
         default:
-          throw new IllegalArgumentException(String.format(java.util.Locale.ROOT, "The value of the `className` field `%s` does not match any key defined in the discriminator's mapping.", discriminatorValue));
+          throw new IllegalArgumentException("Invalid discriminator value for Animal: " + discriminatorValue);
       }
   }
 

@@ -91,6 +91,9 @@ public class {{classname}} extends AbstractOpenApiSchema{{#vendorExtensions.x-im
             {{#anyOf}}
             // deserialize {{{dataType}}}
             try {
+                {{#vendorExtensions.x-java-anyof-match}}
+{{>java/anyof_jackson_match}}
+                {{/vendorExtensions.x-java-anyof-match}}
                 {{#isArray}}
                 if (!tree.isArray()) {
                     throw new IllegalArgumentException("not a JSON array");

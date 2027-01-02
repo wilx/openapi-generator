@@ -74,35 +74,6 @@ public class JSON {
             return;
         }
         GsonFireBuilder fireBuilder = new GsonFireBuilder();
-        fireBuilder.registerTypeSelector(org.openapitools.client.model.Animal.class, new io.gsonfire.TypeSelector<org.openapitools.client.model.Animal>() {
-            @Override
-            public Class<? extends org.openapitools.client.model.Animal> getClassForElement(JsonElement readElement) {
-                Map<String, Class> classByDiscriminatorValue = new java.util.HashMap<String, Class>();
-                classByDiscriminatorValue.put("Cat", org.openapitools.client.model.Cat.class);
-                classByDiscriminatorValue.put("Dog", org.openapitools.client.model.Dog.class);
-                classByDiscriminatorValue.put("Animal", org.openapitools.client.model.Animal.class);
-                return getClassByDiscriminator(classByDiscriminatorValue,
-                        getDiscriminatorValue(readElement, "className"));
-            }
-        });
-        fireBuilder.registerTypeSelector(org.openapitools.client.model.Cat.class, new io.gsonfire.TypeSelector<org.openapitools.client.model.Cat>() {
-            @Override
-            public Class<? extends org.openapitools.client.model.Cat> getClassForElement(JsonElement readElement) {
-                Map<String, Class> classByDiscriminatorValue = new java.util.HashMap<String, Class>();
-                classByDiscriminatorValue.put("Cat", org.openapitools.client.model.Cat.class);
-                return getClassByDiscriminator(classByDiscriminatorValue,
-                        getDiscriminatorValue(readElement, "className"));
-            }
-        });
-        fireBuilder.registerTypeSelector(org.openapitools.client.model.Dog.class, new io.gsonfire.TypeSelector<org.openapitools.client.model.Dog>() {
-            @Override
-            public Class<? extends org.openapitools.client.model.Dog> getClassForElement(JsonElement readElement) {
-                Map<String, Class> classByDiscriminatorValue = new java.util.HashMap<String, Class>();
-                classByDiscriminatorValue.put("Dog", org.openapitools.client.model.Dog.class);
-                return getClassByDiscriminator(classByDiscriminatorValue,
-                        getDiscriminatorValue(readElement, "className"));
-            }
-        });
         fireBuilder.registerTypeSelector(org.openapitools.client.model.EnumStringDiscriminator.class, new io.gsonfire.TypeSelector<org.openapitools.client.model.EnumStringDiscriminator>() {
             @Override
             public Class<? extends org.openapitools.client.model.EnumStringDiscriminator> getClassForElement(JsonElement readElement) {
@@ -110,16 +81,6 @@ public class JSON {
                 classByDiscriminatorValue.put("EnumStringDiscriminator", org.openapitools.client.model.EnumStringDiscriminator.class);
                 return getClassByDiscriminator(classByDiscriminatorValue,
                         getDiscriminatorValue(readElement, "enum_str_type"));
-            }
-        });
-        fireBuilder.registerTypeSelector(org.openapitools.client.model.GrandparentAnimal.class, new io.gsonfire.TypeSelector<org.openapitools.client.model.GrandparentAnimal>() {
-            @Override
-            public Class<? extends org.openapitools.client.model.GrandparentAnimal> getClassForElement(JsonElement readElement) {
-                Map<String, Class> classByDiscriminatorValue = new java.util.HashMap<String, Class>();
-                classByDiscriminatorValue.put("ParentPet", org.openapitools.client.model.ParentPet.class);
-                classByDiscriminatorValue.put("GrandparentAnimal", org.openapitools.client.model.GrandparentAnimal.class);
-                return getClassByDiscriminator(classByDiscriminatorValue,
-                        getDiscriminatorValue(readElement, "pet_type"));
             }
         });
         fireBuilder.registerTypeSelector(org.openapitools.client.model.Mammal.class, new io.gsonfire.TypeSelector<org.openapitools.client.model.Mammal>() {
@@ -155,15 +116,6 @@ public class JSON {
                 classByDiscriminatorValue.put("NullableShape", org.openapitools.client.model.NullableShape.class);
                 return getClassByDiscriminator(classByDiscriminatorValue,
                         getDiscriminatorValue(readElement, "shapeType"));
-            }
-        });
-        fireBuilder.registerTypeSelector(org.openapitools.client.model.ParentPet.class, new io.gsonfire.TypeSelector<org.openapitools.client.model.ParentPet>() {
-            @Override
-            public Class<? extends org.openapitools.client.model.ParentPet> getClassForElement(JsonElement readElement) {
-                Map<String, Class> classByDiscriminatorValue = new java.util.HashMap<String, Class>();
-                classByDiscriminatorValue.put("ParentPet", org.openapitools.client.model.ParentPet.class);
-                return getClassByDiscriminator(classByDiscriminatorValue,
-                        getDiscriminatorValue(readElement, "pet_type"));
             }
         });
         fireBuilder.registerTypeSelector(org.openapitools.client.model.Pig.class, new io.gsonfire.TypeSelector<org.openapitools.client.model.Pig>() {
@@ -223,6 +175,7 @@ public class JSON {
             }
         });
         GsonBuilder builder = fireBuilder.createGsonBuilder();
+        registerPojoDiscriminators(builder);
         builder.registerTypeAdapter(Date.class, dateTypeAdapter);
         builder.registerTypeAdapter(java.sql.Date.class, sqlDateTypeAdapter);
         builder.registerTypeAdapter(OffsetDateTime.class, offsetDateTimeTypeAdapter);
@@ -335,6 +288,115 @@ public class JSON {
         builder.registerTypeAdapterFactory(new org.openapitools.client.model.Whale.CustomTypeAdapterFactory());
         builder.registerTypeAdapterFactory(new org.openapitools.client.model.Zebra.CustomTypeAdapterFactory());
         gson = builder.create();
+    }
+
+    // GsonFire temporarily disables selectors when resolving a subtype. Gson may cache
+    // that plain adapter and skip the discriminator on every subsequent read of the type.
+    // Match exactly one declared class and bypass this factory only for its own delegate.
+    private abstract static class PojoDiscriminator implements com.google.gson.TypeAdapterFactory {
+        private final Class<?> model;
+        private final String field;
+
+        PojoDiscriminator(Class<?> model, String field) {
+            this.model = model;
+            this.field = field;
+        }
+
+        abstract Class<?> select(String value);
+
+        @Override
+        public <T> TypeAdapter<T> create(final Gson gson, final com.google.gson.reflect.TypeToken<T> type) {
+            if (type.getRawType() != model) {
+                return null;
+            }
+            final TypeAdapter<JsonElement> elements = gson.getAdapter(JsonElement.class);
+            return new TypeAdapter<T>() {
+                private volatile TypeAdapter<T> delegate;
+
+                // Resolve the declared class's fields only when binding that class. A read
+                // dispatched to a subtype must not require a reflective adapter for the base.
+                private TypeAdapter<T> delegate() {
+                    TypeAdapter<T> adapter = delegate;
+                    if (adapter == null) {
+                        adapter = gson.getDelegateAdapter(PojoDiscriminator.this, type);
+                        delegate = adapter;
+                    }
+                    return adapter;
+                }
+
+                @Override
+                @SuppressWarnings("unchecked")
+                public T read(JsonReader in) throws IOException {
+                    JsonElement json = elements.read(in);
+                    String value = getDiscriminatorValue(json, field);
+                    Class<?> target = select(value);
+                    if (target == null || !model.isAssignableFrom(target)) {
+                        throw new IllegalArgumentException("cannot determine model class of name: <" + value + ">");
+                    }
+                    return target == model ? delegate().fromJsonTree(json) : (T) gson.getAdapter(target).fromJsonTree(json);
+                }
+
+                @Override
+                public void write(JsonWriter out, T value) throws IOException {
+                    if (value.getClass() == model) {
+                        delegate().write(out, value);
+                    } else {
+                        gson.toJson(value, value.getClass(), out);
+                    }
+                }
+            }.nullSafe();
+        }
+    }
+
+    private static void registerPojoDiscriminators(GsonBuilder builder) {
+        builder.registerTypeAdapterFactory(new PojoDiscriminator(org.openapitools.client.model.Animal.class, "className") {
+            @Override
+            Class<?> select(String value) {
+                switch (value) {
+                    case "Cat": return org.openapitools.client.model.Cat.class;
+                    case "Dog": return org.openapitools.client.model.Dog.class;
+                    case "Animal": return org.openapitools.client.model.Animal.class;
+                    default: return null;
+                }
+            }
+        });
+        builder.registerTypeAdapterFactory(new PojoDiscriminator(org.openapitools.client.model.Cat.class, "className") {
+            @Override
+            Class<?> select(String value) {
+                switch (value) {
+                    case "Cat": return org.openapitools.client.model.Cat.class;
+                    default: return null;
+                }
+            }
+        });
+        builder.registerTypeAdapterFactory(new PojoDiscriminator(org.openapitools.client.model.Dog.class, "className") {
+            @Override
+            Class<?> select(String value) {
+                switch (value) {
+                    case "Dog": return org.openapitools.client.model.Dog.class;
+                    default: return null;
+                }
+            }
+        });
+        builder.registerTypeAdapterFactory(new PojoDiscriminator(org.openapitools.client.model.GrandparentAnimal.class, "pet_type") {
+            @Override
+            Class<?> select(String value) {
+                switch (value) {
+                    case "ParentPet": return org.openapitools.client.model.ParentPet.class;
+                    case "GrandparentAnimal": return org.openapitools.client.model.GrandparentAnimal.class;
+                    default: return null;
+                }
+            }
+        });
+        builder.registerTypeAdapterFactory(new PojoDiscriminator(org.openapitools.client.model.ParentPet.class, "pet_type") {
+            @Override
+            Class<?> select(String value) {
+                switch (value) {
+                    case "ParentPet": return org.openapitools.client.model.ParentPet.class;
+                    default: return null;
+                }
+            }
+        });
     }
 
     private static String getDiscriminatorValue(JsonElement readElement, String discriminatorField) {

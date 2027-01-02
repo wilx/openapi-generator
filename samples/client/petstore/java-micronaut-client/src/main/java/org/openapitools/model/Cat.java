@@ -37,6 +37,7 @@ public class Cat extends Animal {
 
     public Cat() {
         super();
+        initializeClassName("Cat");
     }
     public Cat declawed(Boolean declawed) {
         this.declawed = declawed;
@@ -59,6 +60,18 @@ public class Cat extends Animal {
     public void setDeclawed(Boolean declawed) {
         this.declawed = declawed;
     }
+
+  @Override
+  public Cat className(String className) {
+    super.className(className);
+    return this;
+  }
+
+  @Override
+  public Cat color(String color) {
+    super.color(color);
+    return this;
+  }
 
     @Override
     public boolean equals(Object o) {

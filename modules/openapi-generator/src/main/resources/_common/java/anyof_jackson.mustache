@@ -1,0 +1,57 @@
+
+    public static final class Serializer extends {{jacksonRoot}}.databind.ser.std.StdSerializer<{{classname}}> {
+        public Serializer() {
+            super({{classname}}.class);
+        }
+
+        @Override
+        public void serialize({{classname}} value, {{jacksonRoot}}.core.JsonGenerator writer,
+                {{jacksonRoot}}.databind.{{^useJackson3}}SerializerProvider{{/useJackson3}}{{#useJackson3}}SerializationContext{{/useJackson3}} context){{^useJackson3}} throws java.io.IOException{{/useJackson3}} {
+            {{#scalarOneOf}}
+            {{^nullableUnion}}
+            if (value.getActualInstance() == null) {
+                throw new IllegalArgumentException("{{classname}} has no selected alternative");
+            }
+            {{/nullableUnion}}
+            {{/scalarOneOf}}
+            {{^useJackson3}}writer.writeObject({{#wrapperUnion}}value.getActualInstance(){{/wrapperUnion}}{{^wrapperUnion}}value{{/wrapperUnion}});{{/useJackson3}}
+            {{#useJackson3}}context.writeValue(writer, {{#wrapperUnion}}value.getActualInstance(){{/wrapperUnion}}{{^wrapperUnion}}value{{/wrapperUnion}});{{/useJackson3}}
+        }
+    }
+
+    public static final class Deserializer extends {{jacksonRoot}}.databind.deser.std.StdDeserializer<{{classname}}> {
+        public Deserializer() {
+            super({{classname}}.class);
+        }
+
+        {{#scalarOneOf}}
+{{>java/oneof_scalar_jackson}}
+        {{/scalarOneOf}}
+        {{^scalarOneOf}}
+        @Override
+        public {{classname}} deserialize({{jacksonRoot}}.core.JsonParser parser,
+                {{jacksonRoot}}.databind.DeserializationContext context){{^useJackson3}} throws java.io.IOException{{/useJackson3}} {
+            {{jacksonRoot}}.databind.JsonNode node = context.readTree(parser);
+            {{#discriminatorKey}}
+            String tag = node.path("{{{discriminatorKey}}}").asText(null);
+            {{/discriminatorKey}}
+            {{#bindings}}
+            if ({{#mappedTag}}"{{{mappedTag}}}".equals(tag) && {{/mappedTag}}{{#object}}node.isObject(){{/object}}{{#array}}node.isArray(){{/array}}{{#string}}node.isTextual(){{/string}}{{#number}}node.isNumber(){{/number}}{{#bool}}node.isBoolean(){{/bool}}{{#any}}true{{/any}}{{#requiredKeys}} && node.has("{{{.}}}"){{/requiredKeys}}) {
+                try {
+                    {{{type}}} item = context.readTreeAsValue(node, context.getTypeFactory().constructType(
+                            new {{jacksonRoot}}.core.type.TypeReference<{{{type}}}>() {}));
+                    {{#wrapperUnion}}
+                    {{classname}} result = new {{classname}}();
+                    result.setActualInstance(item);
+                    return result;
+                    {{/wrapperUnion}}
+                    {{^wrapperUnion}}return item;{{/wrapperUnion}}
+                } catch ({{^useJackson3}}java.io.IOException | {{/useJackson3}}RuntimeException mismatch) {
+                    // Try the next candidate in schema order.
+                }
+            }
+            {{/bindings}}
+            throw {{jacksonRoot}}.databind.{{#useJackson3}}DatabindException{{/useJackson3}}{{^useJackson3}}JsonMappingException{{/useJackson3}}.from(parser, "No matching alternative for {{classname}}");
+        }
+        {{/scalarOneOf}}
+    }

@@ -1,0 +1,73 @@
+
+  public static final class {{vendorExtensions.x-jsonb-deserializer-name}} implements JsonbDeserializer<{{classname}}> {
+    private static final {{rootJavaEEPackage}}.json.spi.JsonProvider JSON = {{rootJavaEEPackage}}.json.spi.JsonProvider.provider();
+
+    @Override
+    public {{classname}} deserialize(JsonParser parser, DeserializationContext ctx, Type type) {
+      {{rootJavaEEPackage}}.json.JsonValue value = parser.getValue();
+      if (value.getValueType() == {{rootJavaEEPackage}}.json.JsonValue.ValueType.NULL) {
+        return null;
+      }
+      if (value.getValueType() != {{rootJavaEEPackage}}.json.JsonValue.ValueType.OBJECT) {
+        throw new {{rootJavaEEPackage}}.json.bind.JsonbException("Expected a JSON object for {{classname}}");
+      }
+      return fromJsonObject(value.asJsonObject(), ctx);
+    }
+
+    static {{classname}} fromJsonObject({{rootJavaEEPackage}}.json.JsonObject json, DeserializationContext ctx) {
+      {{#vendorExtensions.x-jsonb-self-if-missing}}
+      return fromJsonObject(json, ctx, false);
+    }
+
+    static {{classname}} fromJsonObject({{rootJavaEEPackage}}.json.JsonObject json, DeserializationContext ctx, boolean selfIfMissing) {
+      {{/vendorExtensions.x-jsonb-self-if-missing}}
+      {{rootJavaEEPackage}}.json.JsonValue key = json.get("{{{vendorExtensions.x-jsonb-discriminator-property}}}");
+      String discriminator = key == null || key.getValueType() == {{rootJavaEEPackage}}.json.JsonValue.ValueType.NULL ? null
+          : key instanceof {{rootJavaEEPackage}}.json.JsonString ? (({{rootJavaEEPackage}}.json.JsonString) key).getString() : key.toString();
+      {{#vendorExtensions.x-jsonb-subtypes}}
+      if ("{{{jsonbValue}}}".equals(discriminator){{#jsonbSelf}}{{#narrowedDiscriminator}} || key == null{{/narrowedDiscriminator}}{{#vendorExtensions.x-jsonb-self-if-missing}} || (selfIfMissing && discriminator == null){{/vendorExtensions.x-jsonb-self-if-missing}}{{/jsonbSelf}}) {
+        {{#jsonbDelegate}}
+        return {{jsonbType}}.{{vendorExtensions.x-jsonb-deserializer-name}}.fromJsonObject(json, ctx{{#jsonbSelfIfMissing}}, true{{/jsonbSelfIfMissing}});
+        {{/jsonbDelegate}}
+        {{#jsonbBind}}
+        return bind({{jsonbType}}.class, json, ctx);
+        {{/jsonbBind}}
+        {{#jsonbSelf}}
+        {{vendorExtensions.x-jsonb-data-name}} data = bind({{vendorExtensions.x-jsonb-data-name}}.class, json, ctx);
+        {{classname}} result = new {{classname}}();
+        {{#model.allVars}}
+        {{#vendorExtensions.x-jsonb-narrowed-discriminator}}
+        if (key != null) {
+          result.{{setter}}(data.{{name}});
+        }
+        {{/vendorExtensions.x-jsonb-narrowed-discriminator}}
+        {{^vendorExtensions.x-jsonb-narrowed-discriminator}}
+        result.{{name}} = data.{{name}};
+        {{/vendorExtensions.x-jsonb-narrowed-discriminator}}
+        {{/model.allVars}}
+        return result;
+        {{/jsonbSelf}}
+      }
+      {{/vendorExtensions.x-jsonb-subtypes}}
+      throw new {{rootJavaEEPackage}}.json.bind.JsonbException("Unknown or missing discriminator for {{classname}}: " + discriminator);
+    }
+
+    private static <T> T bind(Class<T> target, {{rootJavaEEPackage}}.json.JsonObject json, DeserializationContext ctx) {
+      try (JsonParser input = JSON.createParser(new java.io.StringReader(json.toString()))) {
+        return ctx.deserialize(target, input);
+      }
+    }
+    {{#vendorExtensions.x-jsonb-self}}
+
+    // Bind the declaring model using its schema types, without recursively invoking its deserializer.
+    public static final class {{vendorExtensions.x-jsonb-data-name}} {
+      {{#model.allVars}}
+      {{#vendorExtensions.x-jsonb-narrowed-discriminator}}
+      @JsonbTypeDeserializer({{{datatypeWithEnum}}}.Deserializer.class)
+      {{/vendorExtensions.x-jsonb-narrowed-discriminator}}
+      @JsonbProperty("{{baseName}}")
+      public {{{datatypeWithEnum}}} {{name}}{{^vendorExtensions.x-jsonb-narrowed-discriminator}}{{#defaultValue}} = {{{.}}}{{/defaultValue}}{{/vendorExtensions.x-jsonb-narrowed-discriminator}};
+      {{/model.allVars}}
+    }
+    {{/vendorExtensions.x-jsonb-self}}
+  }

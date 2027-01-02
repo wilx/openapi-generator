@@ -40,8 +40,14 @@ import org.openapitools.client.JSON;
 @javax.annotation.Generated(value = "org.openapitools.codegen.languages.JavaClientCodegen", comments = "Generator version: 7.30.0-SNAPSHOT")
 public class ParentPet extends GrandparentAnimal {
   public ParentPet() {
-    this.petType = this.getClass().getSimpleName();
+    initializePetType("ParentPet");
   }
+  @Override
+  public ParentPet petType(@javax.annotation.Nonnull String petType) {
+    super.petType(petType);
+    return this;
+  }
+
   /**
    * Set the additional (undeclared) property with the specified name and value.
    * If the property does not already exist, create it otherwise replace it.
@@ -122,6 +128,20 @@ public class ParentPet extends GrandparentAnimal {
         if (jsonElement.getAsJsonObject().get(requiredField) == null) {
           throw new IllegalArgumentException(String.format(java.util.Locale.ROOT, "The required field `%s` is not found in the JSON string: %s", requiredField, jsonElement.toString()));
         }
+      }
+      JsonElement discriminator = jsonElement.getAsJsonObject().get("pet_type");
+      if (discriminator == null) {
+        return;
+      }
+      if (!discriminator.isJsonPrimitive()) {
+        throw new IllegalArgumentException("missing or invalid discriminator field: <pet_type>");
+      }
+      String discriminatorValue = discriminator.getAsString();
+      switch (discriminatorValue) {
+        case "ParentPet":
+          break;
+        default:
+          throw new IllegalArgumentException("Invalid discriminator value for ParentPet: " + discriminatorValue);
       }
   }
 

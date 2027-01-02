@@ -70,6 +70,8 @@ public class JSON {
         GsonFireBuilder fireBuilder = new GsonFireBuilder()
         {{#models}}
         {{#model}}
+        {{^vendorExtensions.x-java-circular-oneof}}
+        {{^gsonDiscriminator}}
         {{#discriminator}}
                 .registerTypeSelector({{modelPackage}}.{{classname}}.class, new TypeSelector<{{modelPackage}}.{{classname}}>() {
                     @Override
@@ -84,16 +86,25 @@ public class JSON {
                     }
           })
         {{/discriminator}}
+        {{/gsonDiscriminator}}
+        {{/vendorExtensions.x-java-circular-oneof}}
         {{/model}}
         {{/models}}
         ;
         GsonBuilder builder = fireBuilder.createGsonBuilder();
+        {{#hasGsonDiscriminators}}
+        registerPojoDiscriminators(builder);
+        {{/hasGsonDiscriminators}}
         {{#disableHtmlEscaping}}
         builder.disableHtmlEscaping();
         {{/disableHtmlEscaping}}
         return builder;
     }
 
+    {{#hasGsonDiscriminators}}
+{{>gson_pojo_discriminator}}
+
+    {{/hasGsonDiscriminators}}
     private static String getDiscriminatorValue(JsonElement readElement, String discriminatorField) {
         JsonElement element = readElement.getAsJsonObject().get(discriminatorField);
         if (null == element) {
@@ -120,7 +131,9 @@ public class JSON {
     {{#gsonAdapterBatches}}
     private static void registerModelAdapters{{index}}(GsonBuilder gsonBuilder) {
         {{#models}}
+        {{^vendorExtensions.x-java-anyof-interface}}
         gsonBuilder.registerTypeAdapterFactory(new {{modelPackage}}.{{{classname}}}.CustomTypeAdapterFactory());
+        {{/vendorExtensions.x-java-anyof-interface}}
         {{/models}}
     }
 
@@ -147,7 +160,9 @@ public class JSON {
         {{#model}}
         {{^isEnum}}
         {{^hasChildren}}
+        {{^vendorExtensions.x-java-anyof-interface}}
         gsonBuilder.registerTypeAdapterFactory(new {{modelPackage}}.{{{classname}}}.CustomTypeAdapterFactory());
+        {{/vendorExtensions.x-java-anyof-interface}}
         {{/hasChildren}}
         {{/isEnum}}
         {{/model}}

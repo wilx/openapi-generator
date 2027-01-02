@@ -35,6 +35,10 @@ public class Dog extends Animal {
   @JsonbProperty("breed")
   protected String breed;
 
+  {
+    initializeClassName("DOG");
+  }
+
 
   /**
    * Get breed
@@ -53,6 +57,18 @@ public class Dog extends Animal {
 
   public Dog breed(String breed) {
     this.breed = breed;
+    return this;
+  }
+
+  @Override
+  public Dog className(String className) {
+    super.className(className);
+    return this;
+  }
+
+  @Override
+  public Dog color(String color) {
+    super.color(color);
     return this;
   }
 

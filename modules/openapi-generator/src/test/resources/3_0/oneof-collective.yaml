@@ -1,0 +1,72 @@
+openapi: 3.0.3
+info: {title: Collective coverage, version: '1'}
+paths: {}
+components:
+  schemas:
+    # Each union has one branch that needs two others to cover it.
+    # Only the enclosing allOf makes cases 35, 369, 533 and 549 impossible.
+    Case35:
+      allOf:
+        - oneOf:
+            - {type: object, required: [x], properties: {x: {type: string, enum: [C]}, y: {type: string, enum: [C]}}}
+            - {type: object, required: [x], properties: {x: {type: string, enum: [C]}, y: {type: string, enum: [C]}}}
+            - {type: object, required: [x], properties: {x: {type: string, enum: [C]}, y: {type: string, enum: [A, B]}}}
+            - {type: object, required: [x], properties: {x: {type: string, enum: [B, C]}, y: {type: string, enum: [A, B, C]}}}
+        - {type: object, properties: {x: {type: string, enum: [C]}, y: {type: string, enum: [B, C]}}}
+    Case134:
+      type: object
+      properties: {x: {type: string, enum: [A, B, C]}, y: {type: string, enum: [A]}}
+      oneOf:
+        - {type: object, properties: {x: {type: string, enum: [A]}, y: {type: string, enum: [A, B]}}}
+        - {type: object, properties: {x: {type: string, enum: [A]}, y: {type: string, enum: [A, B]}}}
+        - {type: object, properties: {x: {type: string, enum: [A, C]}, y: {type: string, enum: [A, B, C]}}}
+        - {type: object, properties: {x: {type: string, enum: [C]}, y: {type: string, enum: [A]}}}
+    Case183:
+      allOf:
+        - oneOf:
+            - {type: object, required: [x, y], properties: {x: {type: string, enum: [A]}, y: {type: string, enum: [B]}}}
+            - {type: object, required: [x, y], properties: {x: {type: string, enum: [A]}, y: {type: string, enum: [B]}}}
+            - {type: object, required: [x, y], properties: {x: {type: string, enum: [A]}, y: {type: string, enum: [C]}}}
+            - {type: object, required: [x, y], properties: {x: {type: string, enum: [A]}, y: {type: string, enum: [C]}}}
+            - {type: object, required: [x, y], properties: {x: {type: string, enum: [A]}, y: {type: string, enum: [B, C]}}}
+        - {type: object, required: [x, y], properties: {x: {type: string, enum: [A, C]}, y: {type: string, enum: [A, B, C]}}}
+    Case369:
+      allOf:
+        - oneOf:
+            - {type: object, required: [x, y], properties: {x: {type: string, enum: [A, C]}, y: {type: string, enum: [B, C]}}}
+            - {type: object, required: [x, y], properties: {x: {type: string, enum: [C]}, y: {type: string, enum: [B, C]}}}
+            - {type: object, required: [x, y], properties: {x: {type: string, enum: [A]}, y: {type: string, enum: [B]}}}
+        - {type: object, required: [x, y], properties: {x: {type: string, enum: [A, C]}, y: {type: string, enum: [B]}}}
+    Case516:
+      type: object
+      required: [x, y]
+      properties: {x: {type: string, enum: [A, B, C]}, y: {type: string, enum: [A, C]}}
+      oneOf:
+        - {type: object, required: [x, y], properties: {x: {type: string, enum: [A, B]}, y: {type: string, enum: [A]}}}
+        - {type: object, required: [x, y], properties: {x: {type: string, enum: [A, B]}, y: {type: string, enum: [A]}}}
+        - {type: object, required: [x, y], properties: {x: {type: string, enum: [A]}, y: {type: string, enum: [B, C]}}}
+        - {type: object, required: [x, y], properties: {x: {type: string, enum: [A]}, y: {type: string, enum: [A, C]}}}
+    Case533:
+      allOf:
+        - oneOf:
+            - {type: object, required: [x], properties: {x: {type: string, enum: [C]}, y: {type: string, enum: [B]}}}
+            - {type: object, required: [x], properties: {x: {type: string, enum: [C]}, y: {type: string, enum: [B]}}}
+            - {type: object, required: [x], properties: {x: {type: string, enum: [A, C]}, y: {type: string, enum: [A, C]}}}
+            - {type: object, required: [x], properties: {x: {type: string, enum: [A, C]}, y: {type: string, enum: [A, C]}}}
+            - {type: object, required: [x], properties: {x: {type: string, enum: [B, C]}, y: {type: string, enum: [A, B, C]}}}
+        - {type: object, properties: {x: {type: string, enum: [C]}, y: {type: string, enum: [A, B, C]}}}
+    Case549:
+      allOf:
+        - oneOf:
+            - {type: object, properties: {x: {type: string, enum: [A, C]}, y: {type: string, enum: [A]}}}
+            - {type: object, properties: {x: {type: string, enum: [A, C]}, y: {type: string, enum: [A]}}}
+            - {type: object, properties: {x: {type: string, enum: [B]}, y: {type: string, enum: [B]}}}
+            - {type: object, properties: {x: {type: string, enum: [B, C]}, y: {type: string, enum: [A, B]}}}
+        - {type: object, properties: {x: {type: string, enum: [A]}, y: {type: string, enum: [A, B, C]}}}
+    Case596:
+      type: object
+      properties: {x: {type: string, enum: [A, C]}, y: {type: string, enum: [A, C]}}
+      oneOf:
+        - {type: object, properties: {x: {type: string, enum: [C]}, y: {type: string, enum: [B]}}}
+        - {type: object, properties: {x: {type: string, enum: [A, B, C]}, y: {type: string, enum: [B]}}}
+        - {type: object, properties: {x: {type: string, enum: [A, B]}, y: {type: string, enum: [B]}}}

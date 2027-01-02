@@ -1,0 +1,21 @@
+openapi: 3.0.2
+info: { title: Inherited constructor parameters, version: "1" }
+paths: {}
+components:
+  schemas:
+    BaseRecord:
+      x-parent: true
+      type: object
+      properties:
+        name: { type: string }
+        id: { type: integer, readOnly: true }
+    IntermediateRecord:
+      x-parent: true
+      allOf:
+        - $ref: '#/components/schemas/BaseRecord'
+    LeafRecord:
+      allOf:
+        - $ref: '#/components/schemas/IntermediateRecord'
+        - type: object
+          properties:
+            enabled: { type: boolean }

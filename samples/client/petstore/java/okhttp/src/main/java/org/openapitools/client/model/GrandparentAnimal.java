@@ -67,6 +67,10 @@ public class GrandparentAnimal {
     this.petType = petType;
   }
 
+  final void initializePetType(String value) {
+    this.petType = value;
+  }
+
   /**
    * A container for additional, undeclared properties.
    * This is a holder for any undeclared properties as specified with
@@ -174,14 +178,19 @@ public class GrandparentAnimal {
         }
         return; // nothing else to validate in an empty JSON string
       }
-
-      String discriminatorValue = jsonElement.getAsJsonObject().get("pet_type").getAsString();
+      JsonElement discriminator = jsonElement.getAsJsonObject().get("pet_type");
+      if (discriminator == null || !discriminator.isJsonPrimitive()) {
+        throw new IllegalArgumentException("missing or invalid discriminator field: <pet_type>");
+      }
+      String discriminatorValue = discriminator.getAsString();
       switch (discriminatorValue) {
         case "ParentPet":
           ParentPet.validateJsonElement(jsonElement);
           break;
+        case "GrandparentAnimal":
+          break;
         default:
-          throw new IllegalArgumentException(String.format(java.util.Locale.ROOT, "The value of the `pet_type` field `%s` does not match any key defined in the discriminator's mapping.", discriminatorValue));
+          throw new IllegalArgumentException("Invalid discriminator value for GrandparentAnimal: " + discriminatorValue);
       }
   }
 

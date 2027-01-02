@@ -37,6 +37,7 @@ public class Dog extends Animal {
 
     public Dog() {
         super();
+        initializeClassName("Dog");
     }
     public Dog breed(String breed) {
         this.breed = breed;
@@ -59,6 +60,18 @@ public class Dog extends Animal {
     public void setBreed(String breed) {
         this.breed = breed;
     }
+
+  @Override
+  public Dog className(String className) {
+    super.className(className);
+    return this;
+  }
+
+  @Override
+  public Dog color(String color) {
+    super.color(color);
+    return this;
+  }
 
     @Override
     public boolean equals(Object o) {

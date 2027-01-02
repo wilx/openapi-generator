@@ -73,6 +73,35 @@ public class ValidateMojoTest extends BaseTestCase {
     assertFalse("Mojo state tracking shouldn't flag global warning", mojo.hasWarning);
   }
 
+  public void testOverlappingOneOfHonorsStrictSpec() throws Exception {
+    checkOneOfWarnings("{oneOf: [{type: number}, {type: integer}]}");
+  }
+
+  public void testRestrictedOneOfHonorsStrictSpec() throws Exception {
+    checkOneOfWarnings("{allOf: [{oneOf: [{enum: [A]}, {enum: [B]}]}, {enum: [C]}]}");
+  }
+
+  private void checkOneOfWarnings(String schema) throws Exception {
+    Path dir = newTempFolder();
+    Path spec = Files.writeString(dir.resolve("overlap.yaml"),
+        "openapi: 3.0.1\ninfo: {title: Test, version: '1'}\npaths:\n"
+            + "  /value:\n    get:\n      responses:\n        '200':\n"
+            + "          description: OK\n          content:\n            application/json:\n"
+            + "              schema: " + schema + "\n");
+    for (boolean strict : new boolean[]{false, true}) {
+      ValidateMojo mojo = loadMojo(dir, "default");
+      mojo.inputSpec = new String[]{spec.toString()};
+      setVariableValueToObject(mojo, "strictSpec", strict);
+      if (strict) {
+        assertThrows(MojoExecutionException.class, mojo::execute);
+      } else {
+        mojo.execute();
+      }
+      assertTrue(mojo.hasWarning);
+      assertFalse(mojo.hasError);
+    }
+  }
+
   /**
    * Test 2: Multi-File Error Isolation. Verifies that if multiple files have errors,
    * a failure in the first file does not crash the loop before checking the remaining files.

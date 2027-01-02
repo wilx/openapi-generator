@@ -56,6 +56,7 @@ public class Cat extends Animal {
   private Boolean declawed;
 
   public Cat() { 
+    initializeClassName("Cat");
   }
 
   public Cat declawed(@jakarta.annotation.Nullable Boolean declawed) {
@@ -81,6 +82,18 @@ public class Cat extends Animal {
   @JsonInclude(value = JsonInclude.Include.USE_DEFAULTS)
   public void setDeclawed(@jakarta.annotation.Nullable Boolean declawed) {
     this.declawed = declawed;
+  }
+
+  @Override
+  public Cat className(@jakarta.annotation.Nonnull String className) {
+    super.className(className);
+    return this;
+  }
+
+  @Override
+  public Cat color(@jakarta.annotation.Nullable String color) {
+    super.color(color);
+    return this;
   }
 
   /**

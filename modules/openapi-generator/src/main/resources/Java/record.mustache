@@ -37,12 +37,12 @@ import {{invokerPackage}}.ApiClient;
 {{#vendorExtensions.x-class-extra-annotation}}
 {{{.}}}
 {{/vendorExtensions.x-class-extra-annotation}}
-public record {{classname}}(
+{{#vendorExtensions.x-java-anyof-jackson}}{{>java/anyof_jackson_implementation}}{{/vendorExtensions.x-java-anyof-jackson}}public record {{classname}}(
 {{#vars}}
     {{#vendorExtensions.x-field-extra-annotation}}
     {{{.}}}
     {{/vendorExtensions.x-field-extra-annotation}}
-    @JsonInclude({{#isMap}}{{#items.isNullable}}content = JsonInclude.Include.ALWAYS, {{/items.isNullable}}{{/isMap}}value = JsonInclude.Include.{{#required}}ALWAYS{{/required}}{{^required}}USE_DEFAULTS{{/required}})
+    @JsonInclude({{#isMap}}{{#items.isNullable}}content = JsonInclude.Include.ALWAYS, {{/items.isNullable}}{{/isMap}}value = JsonInclude.Include.{{#required}}ALWAYS{{/required}}{{^required}}{{#vendorExtensions.x-java-omit-null}}NON_NULL{{/vendorExtensions.x-java-omit-null}}{{^vendorExtensions.x-java-omit-null}}USE_DEFAULTS{{/vendorExtensions.x-java-omit-null}}{{/required}})
     @JsonProperty("{{baseName}}")
     {{#deprecated}}
     @Deprecated

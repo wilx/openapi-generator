@@ -1,0 +1,103 @@
+{{#refinedEnums}}
+{{>modelInnerEnum}}
+{{/refinedEnums}}
+{{#refinedEnumClasses}}
+{{>enumClass}}
+{{/refinedEnumClasses}}
+{{#refinedMicronautEnums}}
+{{>common/model/modelInnerEnum}}
+{{/refinedMicronautEnums}}
+{{#refinedJsonbEnums}}
+{{>java/refined_jsonb_enum}}
+{{/refinedJsonbEnums}}
+{{>java/discriminator_initializers}}
+{{#sharedDiscriminator}}
+{{>java/narrowed_discriminator}}
+{{/sharedDiscriminator}}
+{{#propertyAssignments}}
+{{#property}}
+  {{#isReadOnly}}
+  protected final void {{assignmentMethod}}({{>java/inherited_argument}} {{name}}) {
+    {{#wrapped}}
+    this.{{name}} = JsonNullable.<{{{datatypeWithEnum}}}>of({{name}});
+    {{/wrapped}}
+    {{^wrapped}}
+    this.{{name}} = {{name}};
+    {{/wrapped}}
+  }
+
+  {{/isReadOnly}}
+  {{^isReadOnly}}
+  {{#deprecated}}
+  @Deprecated
+  {{/deprecated}}
+  public {{classname}}{{{typeArguments}}} {{name}}({{>java/inherited_argument}} {{name}}) {
+    super.{{assignmentMethod}}({{name}});
+    return this;
+  }
+
+  {{#deprecated}}
+  @Deprecated
+  {{/deprecated}}
+{{#jsonb}}
+{{#isEnum}}
+{{>java/refined_enum_setter}}
+{{/isEnum}}
+{{/jsonb}}
+{{#vendorExtensions.x-setter-extra-annotation}}  {{{vendorExtensions.x-setter-extra-annotation}}}
+{{/vendorExtensions.x-setter-extra-annotation}}{{#annotateInheritedMethods}}{{#jackson}}{{^vendorExtensions.x-is-jackson-optional-nullable}}{{> jackson_annotations}}{{/vendorExtensions.x-is-jackson-optional-nullable}}{{/jackson}}{{/annotateInheritedMethods}}  public void {{setter}}({{>java/inherited_argument}} {{name}}) {
+    super.{{assignmentMethod}}({{name}});
+  }
+
+  {{/isReadOnly}}
+{{/property}}
+{{/propertyAssignments}}
+{{#refinedInitializers}}
+  {
+    {{#property}}
+    super.{{method}}({{{defaultValue}}});
+    {{/property}}
+  }
+
+{{/refinedInitializers}}
+{{#refinedHelpers}}
+  public {{classname}}{{{typeArguments}}} {{#isArray}}add{{nameInPascalCase}}Item({{/isArray}}{{#isMap}}put{{nameInPascalCase}}Item(String key, {{/isMap}}{{{items.datatypeWithEnum}}} {{name}}Item) {
+    if ({{getter}}() == null) {
+      {{setter}}(new {{{vendorExtensions.x-java-container-instantiation-type}}}<>());
+    }
+    {{getter}}().{{#isArray}}add({{/isArray}}{{#isMap}}put(key, {{/isMap}}{{name}}Item);
+    return this;
+  }
+
+{{/refinedHelpers}}
+{{#fluentOverrides}}
+  {{^isReadOnly}}
+  {{#deprecated}}
+  @Deprecated
+  {{/deprecated}}
+  @Override
+  public {{classname}}{{{typeArguments}}} {{name}}({{>java/inherited_argument}} {{name}}) {
+    super.{{name}}({{name}});
+    return this;
+  }
+
+  {{^vendorExtensions.x-java-new-container}}
+  {{#isArray}}
+  @Override
+  public {{classname}}{{{typeArguments}}} add{{nameInPascalCase}}Item({{{items.datatypeWithEnum}}} {{name}}Item) {
+    super.add{{nameInPascalCase}}Item({{name}}Item);
+    return this;
+  }
+
+  {{/isArray}}
+  {{#isMap}}
+  @Override
+  public {{classname}}{{{typeArguments}}} put{{nameInPascalCase}}Item(String key, {{{items.datatypeWithEnum}}} {{name}}Item) {
+    super.put{{nameInPascalCase}}Item(key, {{name}}Item);
+    return this;
+  }
+
+  {{/isMap}}
+  {{/vendorExtensions.x-java-new-container}}
+  {{/isReadOnly}}
+{{/fluentOverrides}}

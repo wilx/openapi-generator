@@ -1,4 +1,4 @@
-package {{package}};
+{{#javaAnyOf}}{{>java/anyof}}{{/javaAnyOf}}{{^javaAnyOf}}package {{package}};
 
 {{#imports}}import {{import}};
 {{/imports}}
@@ -17,8 +17,16 @@ import {{javaxPackage}}.validation.Valid;
 
 {{/isEnum}}
 {{^isEnum}}
+{{! Keep both pojo calls. The positive section pushes the x-java-pojo map onto the context stack
+    to override vars and parent. The inverted section renders the original model when the map is absent. }}
+{{#vendorExtensions.x-java-pojo}}
 {{>pojo}}
+{{/vendorExtensions.x-java-pojo}}
+{{^vendorExtensions.x-java-pojo}}
+{{>pojo}}
+{{/vendorExtensions.x-java-pojo}}
 
 {{/isEnum}}
 {{/model}}
 {{/models}}
+{{/javaAnyOf}}

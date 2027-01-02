@@ -1,1 +1,1 @@
-{{#returnType}}{{#isArray}}List<{{/isArray}}{{#isMap}}Map<String, {{/isMap}}{{returnBaseType}}{{#isArray}}>{{/isArray}}{{#isMap}}>{{/isMap}}{{/returnType}}{{^returnType}}Void{{/returnType}}
+{{#returnType}}{{#isArray}}List<{{/isArray}}{{#isMap}}Map<String, {{/isMap}}{{returnBaseType}}{{{vendorExtensions.x-java-return-type-arguments}}}{{#isArray}}>{{/isArray}}{{#isMap}}>{{/isMap}}{{/returnType}}{{^returnType}}Void{{/returnType}}

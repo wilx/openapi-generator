@@ -940,14 +940,57 @@ public class DefaultCodegenTest {
     }
 
     @Test
+    public void testInheritedInlineEnumLeavesNoDeclaredProperties() {
+        DefaultGenerator generator = new DefaultGenerator(true);
+        generator.opts(new CodegenConfigurator()
+                .setGeneratorName("java")
+                .setLibrary("restclient")
+                .addAdditionalProperty("serializationLibrary", "jackson")
+                .setInputSpec("src/test/resources/3_0/java/inherited-inline-enum.yaml")
+                .toClientOptInput());
+        generator.configureGeneratorProperties();
+        List<ModelMap> models = new ArrayList<>();
+        generator.generateModels(new ArrayList<>(), models, new ArrayList<>(), new ArrayList<>());
+
+        CodegenModel west = getModel(models, "West");
+        assertEquals("Base", west.parent);
+        assertThat(west.vars).isEmpty();
+        assertThat(getNames(west.allVars)).containsOnlyOnce("region");
+        assertThat(getNames(west.parentVars)).containsOnlyOnce("region");
+        assertThat(getNames(west.optionalVars)).containsOnlyOnce("region");
+        assertThat(getNames(west.requiredVars)).contains("kind");
+        assertFalse(west.hasVars);
+        assertTrue(west.emptyVars);
+    }
+
+    @Test
+    public void testReconcileMultipleInlineEnumsRemovesLastDeclaredProperty() {
+        CodegenProperty status = inlineEnumProperty("status", "StatusEnum", "ACTIVE", "INACTIVE");
+        CodegenProperty type = inlineEnumProperty("type", "TypeEnum", "cat", "dog");
+        CodegenModel animal = modelWithVars("Animal", status, type);
+        CodegenModel cat = modelWithVars("Cat", status.clone(), type.clone());
+        assertTrue(cat.hasVars);
+
+        new DefaultCodegen().reconcileInlineEnums(cat, animal);
+
+        assertThat(cat.vars).isEmpty();
+        assertFalse(cat.hasVars);
+        assertTrue(cat.emptyVars);
+        assertThat(getNames(animal.vars)).containsExactly("status", "type");
+    }
+
+    @Test
     public void testInheritedInlineEnumIsDroppedFromChildModel() {
         final DefaultCodegen codegen = new DefaultCodegen();
         CodegenProperty animalStatus = inlineEnumProperty("status", "StatusEnum", "ACTIVE", "INACTIVE");
         CodegenModel animal = modelWithVars("Animal", animalStatus);
 
         CodegenProperty catStatusBeforeReconcile = animalStatus.clone();
+        catStatusBeforeReconcile.isOverridden = false;
         CodegenProperty catMood = property("mood");
         CodegenModel cat = modelWithVars("Cat", catStatusBeforeReconcile, catMood);
+        cat.allVars.add(catStatusBeforeReconcile.clone());
+        cat.readWriteVars.add(catStatusBeforeReconcile.clone());
 
         assertTrue(animalStatus.isEnum);
         assertEquals(animalStatus.get_enum(), Arrays.asList("ACTIVE", "INACTIVE"));
@@ -960,8 +1003,13 @@ public class DefaultCodegenTest {
 
         cat = codegen.reconcileInlineEnums(cat, animal);
 
+        assertTrue(cat.hasVars);
+        assertFalse(cat.emptyVars);
         // After reconciliation, the mirrored child property is dropped from vars.
         assertThat(getNames(cat.vars)).containsExactly("mood");
+        assertThat(cat.allVars.get(0).isOverridden).isTrue();
+        assertThat(cat.readWriteVars.get(0).isOverridden).isTrue();
+        assertThat(animalStatus.isOverridden).isNull();
         assertThat(cat.vars.stream().filter(property -> "status".equals(property.name)).count()).isEqualTo(0);
     }
 
@@ -985,6 +1033,8 @@ public class DefaultCodegenTest {
 
         dog = codegen.reconcileInlineEnums(dog, animal);
 
+        assertTrue(dog.hasVars);
+        assertFalse(dog.emptyVars);
         // Narrowed enum is not identical to parent enum, so child property must be retained.
         CodegenProperty dogTypeAfterReconcile = varNamed(dog, "type");
         assertTrue(dogTypeAfterReconcile.isEnum);
@@ -2795,6 +2845,46 @@ public class DefaultCodegenTest {
         CodegenModel codegenModel = codegen.fromModel("Dog", openAPI.getComponents().getSchemas().get("Dog"));
 
         assertEquals(1, codegenModel.vars.size());
+    }
+
+    @Test
+    public void testOverrideFlagsBelongToEachModel_issue24778() {
+        OpenAPI api = TestUtils.parseSpec("src/test/resources/3_0/java/issue_24778.yaml");
+        Map<String, Schema> schemas = api.getComponents().getSchemas();
+        Schema<?> pet = schemas.get("Pet");
+        Schema<?> petType = pet.getProperties().get("petType");
+        pet.addProperty("id", new StringSchema().readOnly(true));
+        schemas.put("Unrelated", new ObjectSchema().addProperty("petType", petType).addRequiredItem("petType"));
+        schemas.put("Repeated", new ComposedSchema()
+                .addAllOfItem(new Schema<>().$ref("#/components/schemas/Pet"))
+                .addAllOfItem(new ObjectSchema().addProperty("petType", petType).addRequiredItem("petType")));
+
+        for (List<String> order : List.of(
+                List.of("Pet", "Cat", "Repeated", "Dog", "MyPets", "Unrelated"),
+                List.of("Dog", "Unrelated", "Pet", "Repeated", "MyPets", "Cat"),
+                List.of("MyPets", "Repeated", "Cat", "Dog", "Unrelated", "Pet"))) {
+            DefaultCodegen codegen = new DefaultCodegen();
+            codegen.supportsInheritance = true;
+            codegen.setOpenAPI(api);
+            CodegenProperty cached = codegen.fromProperty("petType", petType, true);
+            Map<String, CodegenModel> models = new HashMap<>();
+            order.forEach(name -> models.put(name, codegen.fromModel(name, schemas.get(name))));
+
+            assertThat(cached.isOverridden).as("cached property after %s", order).isNull();
+            for (String name : List.of("Pet", "Unrelated")) {
+                assertThat(models.get(name).allVars).allMatch(p -> p.isOverridden == null);
+            }
+            for (String name : List.of("Cat", "Dog", "Repeated")) {
+                CodegenModel model = models.get(name);
+                boolean inherited = !"Repeated".equals(name);
+                for (List<CodegenProperty> vars : List.of(model.allVars, model.requiredVars, model.readWriteVars)) {
+                    assertThat(vars).as("%s after %s", name, order).filteredOn(p -> "petType".equals(p.baseName))
+                            .extracting(p -> p.isOverridden).containsExactly(inherited);
+                }
+                assertThat(model.readOnlyVars).extracting(p -> p.isOverridden).containsExactly(true);
+                assertThat(model.vars).allMatch(p -> Boolean.FALSE.equals(p.isOverridden));
+            }
+        }
     }
 
     @Test
@@ -5873,6 +5963,8 @@ public class DefaultCodegenTest {
         CodegenModel model = new CodegenModel();
         model.name = modelName;
         model.vars.addAll(Arrays.asList(vars));
+        model.hasVars = !model.vars.isEmpty();
+        model.emptyVars = model.vars.isEmpty();
         model.hasEnums = model.vars.stream().filter(Objects::nonNull).anyMatch(v -> v.isEnum);
         return model;
     }

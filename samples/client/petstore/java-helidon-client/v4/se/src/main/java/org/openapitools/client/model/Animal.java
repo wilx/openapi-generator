@@ -70,6 +70,10 @@ public class Animal  {
     return this;
   }
 
+  final void initializeClassName(String value) {
+    this.className = value;
+  }
+
 
   /**
     * Create a string representation of this pojo.

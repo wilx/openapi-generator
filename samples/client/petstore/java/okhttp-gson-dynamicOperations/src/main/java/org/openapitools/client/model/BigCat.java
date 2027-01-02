@@ -114,7 +114,7 @@ public class BigCat extends Cat {
   private KindEnum kind;
 
   public BigCat() {
-    this.className = this.getClass().getSimpleName();
+    initializeClassName("BigCat");
   }
 
   public BigCat kind(@javax.annotation.Nullable KindEnum kind) {
@@ -133,6 +133,24 @@ public class BigCat extends Cat {
 
   public void setKind(@javax.annotation.Nullable KindEnum kind) {
     this.kind = kind;
+  }
+
+  @Override
+  public BigCat className(@javax.annotation.Nonnull String className) {
+    super.className(className);
+    return this;
+  }
+
+  @Override
+  public BigCat color(@javax.annotation.Nullable String color) {
+    super.color(color);
+    return this;
+  }
+
+  @Override
+  public BigCat declawed(@javax.annotation.Nullable Boolean declawed) {
+    super.declawed(declawed);
+    return this;
   }
 
 
@@ -211,6 +229,20 @@ public class BigCat extends Cat {
         if (jsonElement.getAsJsonObject().get(requiredField) == null) {
           throw new IllegalArgumentException(String.format(java.util.Locale.ROOT, "The required field `%s` is not found in the JSON string: %s", requiredField, jsonElement.toString()));
         }
+      }
+      JsonElement discriminator = jsonElement.getAsJsonObject().get("className");
+      if (discriminator == null) {
+        return;
+      }
+      if (!discriminator.isJsonPrimitive()) {
+        throw new IllegalArgumentException("missing or invalid discriminator field: <className>");
+      }
+      String discriminatorValue = discriminator.getAsString();
+      switch (discriminatorValue) {
+        case "BigCat":
+          break;
+        default:
+          throw new IllegalArgumentException("Invalid discriminator value for BigCat: " + discriminatorValue);
       }
   }
 

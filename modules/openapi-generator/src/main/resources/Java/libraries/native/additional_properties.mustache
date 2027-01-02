@@ -14,7 +14,7 @@
    * @return self reference
    */
   @JsonAnySetter
-  public {{classname}} putAdditionalProperty(String key, {{{.}}} value) {
+  public {{classname}}{{{typeArguments}}} putAdditionalProperty(String key, {{{.}}} value) {
     if (this.additionalProperties == null) {
         this.additionalProperties = new HashMap<String, {{{.}}}>();
     }

@@ -1,4 +1,6 @@
 {{#required}}
+{{^vendorExtensions.x-java-required-nullable}}
   @NotNull
+{{/vendorExtensions.x-java-required-nullable}}
 {{/required}}
 {{>beanValidationCore}}

@@ -1,0 +1,9 @@
+{{#jacksonUnion}}
+{{>java/anyof_jackson_dispatch}}
+{{/jacksonUnion}}
+{{#gsonUnion}}
+@com.google.gson.annotations.JsonAdapter({{classname}}.Adapter.class)
+{{/gsonUnion}}
+{{#jsonbUnion}}
+@{{rootJavaEEPackage}}.json.bind.annotation.JsonbTypeDeserializer({{classname}}.Deserializer.class)
+{{/jsonbUnion}}

@@ -1,0 +1,39 @@
+openapi: 3.0.3
+info: {title: Restricted uses, version: '1'}
+paths: {}
+components:
+  schemas:
+    Mode:
+      oneOf:
+        - {type: string, enum: [A, B]}
+        - {type: string, enum: [B, C]}
+    Alias:
+      allOf:
+        - $ref: '#/components/schemas/Mode'
+    Settings:
+      type: object
+      properties:
+        mode: {$ref: '#/components/schemas/Alias'}
+    OrderBase:
+      type: object
+      properties:
+        billing: {$ref: '#/components/schemas/Settings'}
+        shipping: {$ref: '#/components/schemas/Settings'}
+        defaults: {$ref: '#/components/schemas/Settings'}
+    StrictSettings:
+      type: object
+      properties:
+        mode: {type: string, enum: [B]}
+    Billing:
+      type: object
+      properties:
+        billing: {$ref: '#/components/schemas/StrictSettings'}
+    Order:
+      allOf:
+        - $ref: '#/components/schemas/Billing'
+        - type: object
+          properties:
+            billing: {$ref: '#/components/schemas/StrictSettings'}
+            shipping: {$ref: '#/components/schemas/StrictSettings'}
+            defaults: {type: object, properties: {mode: {type: string, enum: [A]}}}
+        - $ref: '#/components/schemas/OrderBase'

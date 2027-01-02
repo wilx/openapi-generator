@@ -72,6 +72,7 @@ public class BigCat extends Cat {
 
     public BigCat() {
         super();
+        initializeClassName("BigCat");
     }
     public BigCat kind(KindEnum kind) {
         this.kind = kind;
@@ -94,6 +95,24 @@ public class BigCat extends Cat {
     public void setKind(KindEnum kind) {
         this.kind = kind;
     }
+
+  @Override
+  public BigCat className(String className) {
+    super.className(className);
+    return this;
+  }
+
+  @Override
+  public BigCat color(String color) {
+    super.color(color);
+    return this;
+  }
+
+  @Override
+  public BigCat declawed(Boolean declawed) {
+    super.declawed(declawed);
+    return this;
+  }
 
     @Override
     public boolean equals(Object o) {

@@ -1,0 +1,11 @@
+{{#vendorExtensions.x-java-requires-type-name}}
+{{! AbstractJavaCodegen imports JsonTypeName only when the model name was sanitized. }}
+@{{^isClassnameSanitized}}com.fasterxml.jackson.annotation.{{/isClassnameSanitized}}JsonTypeName("{{{vendorExtensions.x-java-discriminator-type-name}}}")
+{{/vendorExtensions.x-java-requires-type-name}}
+{{^vendorExtensions.x-java-requires-type-name}}
+{{#isClassnameSanitized}}
+{{^hasDiscriminatorWithNonEmptyMapping}}
+@JsonTypeName("{{name}}")
+{{/hasDiscriminatorWithNonEmptyMapping}}
+{{/isClassnameSanitized}}
+{{/vendorExtensions.x-java-requires-type-name}}

@@ -54,6 +54,7 @@ public class MySchemaNameCharacters extends Parent {
   private String prop2;
 
   public MySchemaNameCharacters() { 
+    initializeObjectType("MySchemaName._-Characters");
   }
 
   public MySchemaNameCharacters prop2(@javax.annotation.Nullable String prop2) {
@@ -78,6 +79,12 @@ public class MySchemaNameCharacters extends Parent {
   @JsonInclude(value = JsonInclude.Include.USE_DEFAULTS)
   public void setProp2(@javax.annotation.Nullable String prop2) {
     this.prop2 = prop2;
+  }
+
+  @Override
+  public MySchemaNameCharacters objectType(@javax.annotation.Nullable String objectType) {
+    super.objectType(objectType);
+    return this;
   }
 
   /**

@@ -91,6 +91,7 @@ public class BigCat extends Cat {
 
   public BigCat() {
 
+    initializeClassName("BigCat");
   }
 
   public BigCat kind(@javax.annotation.Nullable KindEnum kind) {
@@ -117,6 +118,24 @@ public class BigCat extends Cat {
   @JsonInclude(value = JsonInclude.Include.USE_DEFAULTS)
   public void setKind(@javax.annotation.Nullable KindEnum kind) {
     this.kind = kind;
+  }
+
+  @Override
+  public BigCat className(@javax.annotation.Nonnull String className) {
+    super.className(className);
+    return this;
+  }
+
+  @Override
+  public BigCat color(@javax.annotation.Nullable String color) {
+    super.color(color);
+    return this;
+  }
+
+  @Override
+  public BigCat declawed(@javax.annotation.Nullable Boolean declawed) {
+    super.declawed(declawed);
+    return this;
   }
 
 

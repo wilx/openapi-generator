@@ -1,0 +1,91 @@
+openapi: 3.1.0
+info:
+  title: Narrowed discriminator enum reproduction
+  version: 1.0.0
+paths: {}
+components:
+  schemas:
+    ItemDefinition:
+      type: object
+      required: [type]
+      discriminator:
+        propertyName: type
+        mapping:
+          HTML_COMMENT: '#/components/schemas/HtmlComment'
+          TEXTFIELD: '#/components/schemas/Textfield'
+      properties:
+        type:
+          type: string
+          enum: [HTML_COMMENT, TEXTFIELD]
+    HtmlComment:
+      allOf:
+        - $ref: '#/components/schemas/ItemDefinition'
+        - type: object
+          properties:
+            type:
+              type: string
+              enum: [HTML_COMMENT]
+    Textfield:
+      allOf:
+        - $ref: '#/components/schemas/ItemDefinition'
+        - type: object
+          properties:
+            type:
+              type: string
+              enum: [TEXTFIELD]
+    Content:
+      type: object
+      required: [kind]
+      discriminator:
+        propertyName: kind
+        mapping:
+          text-line: '#/components/schemas/Text'
+          text-block: '#/components/schemas/Text'
+          code: '#/components/schemas/Code'
+      properties:
+        kind:
+          type: string
+          enum: [text-line, text-block, code, formula, raw]
+          x-enum-varnames: [LINE, BLOCK, SCRIPT, FORMULA, RAW]
+          default: raw
+    Text:
+      allOf:
+        - $ref: '#/components/schemas/Content'
+        - type: object
+          properties:
+            kind:
+              type: string
+              enum: [text-line, text-block]
+    Line:
+      allOf:
+        - $ref: '#/components/schemas/Text'
+        - type: object
+          properties:
+            kind:
+              type: string
+              enum: [text-line]
+    Code:
+      allOf:
+        - $ref: '#/components/schemas/Content'
+        - type: object
+          properties:
+            kind:
+              type: string
+              enum: [code, formula]
+    Verbatim:
+      allOf:
+        - $ref: '#/components/schemas/Content'
+        - type: object
+          properties:
+            kind:
+              type: string
+              enum: [code, formula, raw]
+              default: raw
+    Snippet:
+      allOf:
+        - $ref: '#/components/schemas/Verbatim'
+        - type: object
+          properties:
+            kind:
+              type: string
+              enum: [code, formula]

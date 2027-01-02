@@ -9,6 +9,7 @@ on:
       - samples/client/petstore/java/native-jackson3/**
       - samples/client/petstore/java/native-jackson3-jspecify/**
       - samples/client/petstore/java/native-useGzipFeature/**
+      - samples/client/others/java/native-allof-narrowing/**
       - samples/client/others/java/native-oneOf-array/**
       - samples/client/others/java/native-content/**
   pull_request:
@@ -19,6 +20,7 @@ on:
       - samples/client/petstore/java/native-jackson3/**
       - samples/client/petstore/java/native-jackson3-jspecify/**
       - samples/client/petstore/java/native-useGzipFeature/**
+      - samples/client/others/java/native-allof-narrowing/**
       - samples/client/others/java/native-oneOf-array/**
       - samples/client/others/java/native-content/**
 jobs:
@@ -36,6 +38,7 @@ jobs:
           - samples/client/petstore/java/native-jackson3
           - samples/client/petstore/java/native-jackson3-jspecify
           - samples/client/petstore/java/native-useGzipFeature
+          - samples/client/others/java/native-allof-narrowing
           - samples/client/others/java/native-oneOf-array
           - samples/client/others/java/native-content
     steps:

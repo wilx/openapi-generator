@@ -1,0 +1,29 @@
+openapi: 3.0.3
+info: { title: Inherited fluent methods, version: "1" }
+paths: {}
+components:
+  schemas:
+    Foo:
+      type: object
+      x-parent: true
+      properties:
+        a: { type: string }
+        state: { type: string, enum: [OPEN, CLOSED] }
+        note: { type: string, nullable: true, deprecated: true }
+        id: { type: string, readOnly: true }
+    Bar:
+      x-parent: true
+      allOf:
+        - $ref: '#/components/schemas/Foo'
+        - type: object
+          properties:
+            b: { type: string }
+            tags: { type: array, items: { type: string } }
+            labels: { type: array, uniqueItems: true, items: { type: string } }
+            attributes: { type: object, additionalProperties: { type: string } }
+    Baz:
+      allOf:
+        - $ref: '#/components/schemas/Bar'
+        - type: object
+          properties:
+            c: { type: string }

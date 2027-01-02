@@ -57,6 +57,7 @@ public class Dog extends Animal {
   private String breed;
 
   public Dog() { 
+    initializeClassName("Dog");
   }
 
   public Dog breed(@jakarta.annotation.Nullable String breed) {
@@ -82,6 +83,18 @@ public class Dog extends Animal {
   @JsonInclude(value = JsonInclude.Include.USE_DEFAULTS)
   public void setBreed(@jakarta.annotation.Nullable String breed) {
     this.breed = breed;
+  }
+
+  @Override
+  public Dog className(@jakarta.annotation.Nonnull String className) {
+    super.className(className);
+    return this;
+  }
+
+  @Override
+  public Dog color(@jakarta.annotation.Nullable String color) {
+    super.color(color);
+    return this;
   }
 
   /**

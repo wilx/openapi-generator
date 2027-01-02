@@ -33,7 +33,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 import static org.openapitools.codegen.languages.JavaJAXRSSpecServerCodegen.isAbstract;
@@ -131,6 +130,11 @@ final class JsonbPolymorphismProcessor {
                     return target != null && isAssignableTo(target, model);
                 })
                 .collect(Collectors.toList());
+        // Some JSON-B providers inherit the parent's deserializer even for a concrete leaf.
+        // Give that leaf its own table so binding it can never return a sibling.
+        if (discriminator.getPropertyBaseName().equals(model.vendorExtensions.get("x-java-narrowed-discriminator"))) {
+            return new DispatchTable(discriminator.getPropertyBaseName(), mappings, null);
+        }
         if (mappings.stream().allMatch(mappedModel -> mappedModel.getModelName().equals(model.classname))) {
             return null;
         }
@@ -193,6 +197,15 @@ final class JsonbPolymorphismProcessor {
         vendorExtensions.put("x-jsonb-discriminator-property", codegen.escapeText(table.property));
         vendorExtensions.put("x-jsonb-self", mapsItself);
         vendorExtensions.put("x-jsonb-subtypes", subtypes);
+        // JsonbData is static and needs the concrete schema types, not the enclosing
+        // class's type parameters. The child enum default may name a non-existent constant.
+        if (table.property.equals(vendorExtensions.get("x-java-narrowed-discriminator"))) {
+            for (CodegenProperty var : model.allVars) {
+                if (table.property.equals(var.baseName)) {
+                    var.vendorExtensions.put("x-jsonb-narrowed-discriminator", true);
+                }
+            }
+        }
     }
 
     /**
@@ -212,7 +225,8 @@ final class JsonbPolymorphismProcessor {
             Set<String> properties = own.stream().map(entry -> (String) entry.get("jsonbDefaultProperty")).collect(Collectors.toSet());
             for (CodegenModel ancestor = model.parentModel; ancestor != null; ancestor = ancestor.parentModel) {
                 for (Map<String, Object> inherited : ownDefaults.getOrDefault(ancestor.classname, Collections.emptyList())) {
-                    if (properties.add((String) inherited.get("jsonbDefaultProperty"))) {
+                    String property = (String) inherited.get("jsonbDefaultProperty");
+                    if (properties.add(property) && !JavaDiscriminatorValues.initializes(model, property)) {
                         Map<String, Object> reset = new HashMap<>(inherited);
                         reset.put("jsonbDefaultValue", "null");
                         defaults.add(reset);
@@ -248,19 +262,18 @@ final class JsonbPolymorphismProcessor {
 
         List<Map<String, Object>> defaults = new ArrayList<>();
         mappingsByProperty.forEach((property, mappings) -> {
-            Set<String> values = mappingNames(mappings, model.classname, true);
-            for (CodegenModel ancestor = model.parentModel; values.isEmpty() && ancestor != null; ancestor = ancestor.parentModel) {
-                DispatchTable ancestorTable = dispatchTables.get(ancestor.classname);
-                if (ancestorTable != null && !property.equals(ancestorTable.property)) {
-                    values = mappingNames(mappings, ancestor.classname, true);
-                    if (values.isEmpty()) {
-                        values = mappingNames(mappings, ancestor.classname, false);
-                    }
-                }
+            if (property.equals(model.vendorExtensions.get("x-java-narrowed-discriminator"))) {
+                // JavaEnumDiscriminator resolves the default against the declaring enum.
+                return;
             }
-            if (values.isEmpty()) {
-                values = mappingNames(mappings, model.classname, false);
+            // Client constructors distinguish omitted read-only properties from explicit arguments.
+            if (JavaDiscriminatorValues.initializes(model, property)) {
+                return;
             }
+            Set<String> values = JavaDiscriminatorValues.preferredValues(model, property, mappings, ancestor -> {
+                DispatchTable table = dispatchTables.get(ancestor.classname);
+                return table == null ? null : table.property;
+            });
             if (values.isEmpty()) {
                 return;
             }
@@ -285,13 +298,6 @@ final class JsonbPolymorphismProcessor {
             defaults.add(discriminatorDefault);
         });
         return defaults;
-    }
-
-    private static Set<String> mappingNames(List<CodegenDiscriminator.MappedModel> mappings, String classname, boolean explicit) {
-        return mappings.stream()
-                .filter(mappedModel -> mappedModel.getModelName().equals(classname) && mappedModel.isExplicitMapping() == explicit)
-                .map(CodegenDiscriminator.MappedModel::getMappingName)
-                .collect(Collectors.toCollection(TreeSet::new));
     }
 
     /**

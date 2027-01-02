@@ -68,6 +68,8 @@ public class JavaHelidonClientCodegen extends JavaHelidonCommonCodegen {
      * @see org.openapitools.codegen.templating.GeneratorTemplateContentLocator#getFullTemplatePath
      */
     public JavaHelidonClientCodegen() {
+        modelInheritance = new JavaModelInheritance();
+        cliOptions.add(JavaCompositionAnalyzer.cliOption());
         // beta for now
         generatorMetadata = GeneratorMetadata.newBuilder(generatorMetadata)
                 .stability(Stability.BETA)
@@ -251,6 +253,8 @@ public class JavaHelidonClientCodegen extends JavaHelidonCommonCodegen {
 
     @Override
     public OperationsMap postProcessOperationsWithModels(OperationsMap objs, List<ModelMap> allModels) {
+        // Neither Helidon library delegates operation processing to AbstractJavaCodegen.
+        modelInheritance.configureOperations(objs.getOperations().getOperation());
         if (isLibrary(HELIDON_MP)) {
             super.postProcessOperationsWithModels(objs, allModels);
             return AbstractJavaJAXRSServerCodegen.jaxrsPostProcessOperations(objs);

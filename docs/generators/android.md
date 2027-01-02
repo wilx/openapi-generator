@@ -22,6 +22,7 @@ These options may be applied as additional-properties (cli) or configOptions (pl
 |androidBuildToolsVersion|buildToolsVersion version for use in the generated build.gradle| |null|
 |androidGradleVersion|gradleVersion version for use in the generated build.gradle| |null|
 |androidSdkVersion|compileSdkVersion version for use in the generated build.gradle| |null|
+|anyOfRepresentation|Select how the Java client represents anyOf schemas. Explicit interface and inheritance requests fall back to a wrapper for ineligible unions.|<dl><dt>**auto**</dt><dd>Keep the library default, including inheritance for discriminated anyOf parents.</dd><dt>**wrapper**</dt><dd>Store one matching alternative in an AbstractOpenApiSchema wrapper.</dd><dt>**interface**</dt><dd>Use an interface for generated objects distinguished by a discriminator or required fields.</dd><dt>**inheritance**</dt><dd>Use a POJO when every alternative directly extends the discriminated parent via allOf.</dd></dl>|auto|
 |apiPackage|package for generated api classes| |null|
 |artifactId|artifactId for use in the generated build.gradle and pom.xml| |null|
 |artifactVersion|artifact version for use in the generated build.gradle and pom.xml| |null|
@@ -39,6 +40,7 @@ These options may be applied as additional-properties (cli) or configOptions (pl
 |sortParamsByRequiredFlag|Sort method arguments to place required parameters before optional parameters.| |true|
 |sourceFolder|source folder for generated code| |null|
 |useAndroidMavenGradlePlugin|A flag to toggle android-maven gradle plugin.| |true|
+|useOneOfInterfaces|Generate an interface with a shared base for discriminated oneOf parents whose alternatives directly inherit from them through allOf.| |false|
 
 ## IMPORT MAPPING
 

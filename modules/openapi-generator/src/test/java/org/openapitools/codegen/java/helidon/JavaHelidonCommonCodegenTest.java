@@ -17,6 +17,8 @@
 
 package org.openapitools.codegen.java.helidon;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.dataformat.xml.XmlMapper;
 import org.apache.commons.io.file.PathUtils;
 import org.openapitools.codegen.CodegenConstants;
 import org.openapitools.codegen.DefaultGenerator;
@@ -27,6 +29,7 @@ import org.openapitools.codegen.languages.JavaHelidonCommonCodegen;
 import org.openapitools.codegen.languages.JavaHelidonServerCodegen;
 import org.testng.Assert;
 import org.testng.annotations.BeforeMethod;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 import java.io.File;
@@ -38,6 +41,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
 
 public class JavaHelidonCommonCodegenTest {
 
@@ -101,6 +106,40 @@ public class JavaHelidonCommonCodegenTest {
         TestUtils.assertFileContains(
                 Paths.get(outputDir + "/src/main/java/org/openapitools/client/model/PetResponseEnumDisc.java"),
                 "PetTypeEnum getPetType()");
+    }
+
+    @DataProvider
+    public Object[][] seJsonbDependencies() {
+        return new Object[][]{
+                {"3.2.7", "io.helidon.media", "helidon-media-jsonb"},
+                {"4.1.4", "io.helidon.http.media", "helidon-http-media-jsonb"}
+        };
+    }
+
+    @Test(dataProvider = "seJsonbDependencies")
+    public void testSeClientJsonbDependency(String version, String groupId, String artifactId) throws IOException {
+        Path output = Files.createTempDirectory("helidonSeJsonb");
+        try {
+            CodegenConfigurator configurator = new CodegenConfigurator()
+                    .setGeneratorName("java-helidon-client")
+                    .setLibrary("se")
+                    .setInputSpec("src/test/resources/3_0/ping.yaml")
+                    .setOutputDir(output.toString())
+                    .addAdditionalProperty(JavaHelidonCommonCodegen.HELIDON_VERSION, version)
+                    .addAdditionalProperty(CodegenConstants.SERIALIZATION_LIBRARY, "jsonb")
+                    .addGlobalProperty(CodegenConstants.SUPPORTING_FILES, "pom.xml");
+            new DefaultGenerator().opts(configurator.toClientOptInput()).generate();
+
+            JsonNode pom = new XmlMapper().readTree(output.resolve("pom.xml").toFile());
+            assertThat(pom.path("parent").path("version").asText()).isEqualTo(version);
+            assertThat(pom.path("dependencies").path("dependency"))
+                    .filteredOn(dependency -> groupId.equals(dependency.path("groupId").asText()))
+                    .extracting(dependency -> dependency.path("artifactId").asText())
+                    .filteredOn(name -> name.endsWith("-jsonb"))
+                    .containsExactly(artifactId);
+        } finally {
+            PathUtils.deleteDirectory(output);
+        }
     }
 
     @Test

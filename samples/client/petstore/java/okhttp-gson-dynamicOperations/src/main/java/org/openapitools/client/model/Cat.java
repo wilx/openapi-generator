@@ -58,7 +58,7 @@ public class Cat extends Animal {
   private Boolean declawed;
 
   public Cat() {
-    this.className = this.getClass().getSimpleName();
+    initializeClassName("Cat");
   }
 
   public Cat declawed(@javax.annotation.Nullable Boolean declawed) {
@@ -77,6 +77,18 @@ public class Cat extends Animal {
 
   public void setDeclawed(@javax.annotation.Nullable Boolean declawed) {
     this.declawed = declawed;
+  }
+
+  @Override
+  public Cat className(@javax.annotation.Nonnull String className) {
+    super.className(className);
+    return this;
+  }
+
+  @Override
+  public Cat color(@javax.annotation.Nullable String color) {
+    super.color(color);
+    return this;
   }
 
 
@@ -141,14 +153,19 @@ public class Cat extends Animal {
           throw new IllegalArgumentException(String.format(java.util.Locale.ROOT, "The required field(s) %s in Cat is not found in the empty JSON string", Cat.openapiRequiredFields.toString()));
         }
       }
-
-      String discriminatorValue = jsonElement.getAsJsonObject().get("className").getAsString();
+      JsonElement discriminator = jsonElement.getAsJsonObject().get("className");
+      if (discriminator == null || !discriminator.isJsonPrimitive()) {
+        throw new IllegalArgumentException("missing or invalid discriminator field: <className>");
+      }
+      String discriminatorValue = discriminator.getAsString();
       switch (discriminatorValue) {
         case "BigCat":
           BigCat.validateJsonElement(jsonElement);
           break;
+        case "Cat":
+          break;
         default:
-          throw new IllegalArgumentException(String.format(java.util.Locale.ROOT, "The value of the `className` field `%s` does not match any key defined in the discriminator's mapping.", discriminatorValue));
+          throw new IllegalArgumentException("Invalid discriminator value for Cat: " + discriminatorValue);
       }
   }
 

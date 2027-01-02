@@ -232,6 +232,9 @@ public abstract class AbstractJavaCodegen extends DefaultCodegen implements Code
     protected boolean generateConstructorWithAllArgs = false;
     @Getter @Setter
     protected boolean jackson = false;
+
+    // Only generators whose POJO templates consume the inheritance metadata opt in.
+    JavaModelInheritance modelInheritance;
     @Getter @Setter
     protected boolean generateBuilders;
     @Setter protected boolean useRecords = false;
@@ -465,6 +468,9 @@ public abstract class AbstractJavaCodegen extends DefaultCodegen implements Code
     public void processOpts() {
         useCodegenAsMustacheParentContext();
         super.processOpts();
+        if (modelInheritance != null && getTag() == CodegenType.CLIENT) {
+            modelInheritance.captureOriginalSchemas(openAPI, this);
+        }
 
         if (null != defaultDocumentationProvider()) {
             documentationProvider = DocumentationProvider.ofCliOption(
@@ -779,6 +785,14 @@ public abstract class AbstractJavaCodegen extends DefaultCodegen implements Code
         return Arrays.asList(value.trim().split("\\s*(;|\\r?\\n)\\s*"));
     }
 
+    @Override
+    public Map<String, ModelsMap> updateAllModels(Map<String, ModelsMap> models) {
+        if (modelInheritance != null && getTag() == CodegenType.CLIENT) {
+            modelInheritance.prepareUnions(openAPI, this, models);
+        }
+        return super.updateAllModels(models);
+    }
+
     /**
      * Analyse and post process all Models.
      *
@@ -791,6 +805,8 @@ public abstract class AbstractJavaCodegen extends DefaultCodegen implements Code
         objs = super.updateAllModels(objs);
 
         Map<String, CodegenModel> allModels = getAllModels(objs);
+        // Interface selection is complete. Resolve defaults before inheritance and records copy properties.
+        applyDeferredModelDefaults(allModels);
 
         if (!additionalModelTypeAnnotations.isEmpty()) {
             for (String modelName : objs.keySet()) {
@@ -870,6 +886,11 @@ public abstract class AbstractJavaCodegen extends DefaultCodegen implements Code
                         if (!propertyHash.containsKey(property.name)) {
                             propertyHash.put(property.name, property);
                             final CodegenProperty parentVar = property.clone();
+                            if (modelInheritance != null && getTag() == CodegenType.CLIENT
+                                    && codegenModel.allMandatory.contains(parentVar.name)) {
+                                // Builders and all-args constructors use this child-local copy.
+                                parentVar.required = true;
+                            }
                             parentVar.isInherited = true;
                             LOGGER.debug("adding parent variable {} to {}", property.name, codegenModel.name);
                             codegenModel.parentVars.add(parentVar);
@@ -915,6 +936,11 @@ public abstract class AbstractJavaCodegen extends DefaultCodegen implements Code
                     constructorArgs.addAll(cm.parentVars);
                 }
             }
+        }
+
+        // The MicroProfile server also extends JavaClientCodegen.
+        if (modelInheritance != null && getTag() == CodegenType.CLIENT) {
+            modelInheritance.configure(allModels, this, additionalProperties.containsKey("gson"));
         }
 
         return objs;
@@ -2258,6 +2284,9 @@ public abstract class AbstractJavaCodegen extends DefaultCodegen implements Code
         if (hasOptionalNullableExplicitNullDefault(cp, originalSchema, resolvedSchema)) {
             return null;
         }
+        if (deferDefaultValue(cp, resolvedSchema)) {
+            return null;
+        }
         String complexDefault = renderComplexDefaultValue(cp, originalSchema, resolvedSchema);
         if (complexDefault != null) {
             return complexDefault;
@@ -2414,7 +2443,20 @@ public abstract class AbstractJavaCodegen extends DefaultCodegen implements Code
         return super.toDefaultValue(schema);
     }
 
+    /** Some defaults depend on the representation selected during model post-processing. */
+    boolean deferDefaultValue(CodegenProperty property, Schema<?> resolvedSchema) {
+        return false;
+    }
+
+    void applyDeferredModelDefaults(Map<String, CodegenModel> models) {
+        // Only generators that defer defaults need a second pass.
+    }
+
     private String renderComplexDefaultValue(CodegenProperty property, Schema schema, Schema resolvedSchema) {
+        return defaultValueRenderer().render(property, schema, resolvedSchema);
+    }
+
+    JavaDefaultValueRenderer defaultValueRenderer() {
         JavaDefaultValueRenderer.Context context = new JavaDefaultValueRenderer.Context(
                 openAPI,
                 dateLibrary,
@@ -2425,7 +2467,7 @@ public abstract class AbstractJavaCodegen extends DefaultCodegen implements Code
                 this::fromProperty,
                 this::getDefaultCollectionType,
                 this::getComposedSchemaProperties);
-        return new JavaDefaultValueRenderer(context).render(property, schema, resolvedSchema);
+        return new JavaDefaultValueRenderer(context);
     }
 
     private boolean hasOptionalNullableExplicitNullDefault(CodegenProperty property, Schema originalSchema,
@@ -2909,9 +2951,32 @@ public abstract class AbstractJavaCodegen extends DefaultCodegen implements Code
     }
 
     @Override
+    protected void addVars(CodegenModel model, Map<String, Schema> properties, List<String> required,
+                           Map<String, Schema> allProperties, List<String> allRequired) {
+        if (modelInheritance != null && getTag() == CodegenType.CLIENT && allProperties != null) {
+            modelInheritance.resolveProperties(openAPI, this, model, properties, required, allProperties, allRequired);
+        }
+        super.addVars(model, properties, required, allProperties, allRequired);
+    }
+
+    private Schema schemaForModel(Schema schema) {
+        return modelInheritance != null && getTag() == CodegenType.CLIENT
+                ? modelInheritance.schemaForModel(openAPI, schema) : schema;
+    }
+
+    @Override
+    protected void addProperties(Map<String, Schema> properties, List<String> required, Schema schema, Set<Schema> visitedSchemas) {
+        super.addProperties(properties, required, schemaForModel(schema), visitedSchemas);
+    }
+
+    @Override
     public CodegenModel fromModel(String name, Schema model) {
         Map<String, Schema> allDefinitions = ModelUtils.getSchemas(this.openAPI);
-        CodegenModel codegenModel = super.fromModel(name, model);
+        boolean javaClient = modelInheritance != null && getTag() == CodegenType.CLIENT;
+        CodegenModel codegenModel = super.fromModel(name, javaClient ? modelInheritance.declaration(openAPI, model) : model);
+        if (javaClient) {
+            modelInheritance.mark(codegenModel, model);
+        }
         if (codegenModel.description != null) {
             if (!AnnotationLibrary.SWAGGER2.equals(getAnnotationLibrary())) {
                 // TODO: should only be for SWAGGER1, but some NONE/MICROPROFILE templates still use it
@@ -2928,7 +2993,7 @@ public abstract class AbstractJavaCodegen extends DefaultCodegen implements Code
         }
         if (allDefinitions != null && codegenModel.parentSchema != null && codegenModel.hasEnums) {
             final Schema parentModel = allDefinitions.get(codegenModel.parentSchema);
-            final CodegenModel parentCodegenModel = super.fromModel(codegenModel.parent, parentModel);
+            final CodegenModel parentCodegenModel = super.fromModel(codegenModel.parent, schemaForModel(parentModel));
             codegenModel = reconcileInlineEnums(codegenModel, parentCodegenModel);
         }
         if ("BigDecimal".equals(codegenModel.dataType)) {
@@ -3253,6 +3318,10 @@ public abstract class AbstractJavaCodegen extends DefaultCodegen implements Code
             handleImplicitHeaders(op);
             handleConstantParams(op);
             normalizeOperationParameterVendorExtensions(op, VendorExtension.X_FIELD_EXTRA_ANNOTATION.getName());
+        }
+
+        if (modelInheritance != null && getTag() == CodegenType.CLIENT) {
+            modelInheritance.configureOperations(operationList);
         }
 
         return objs;

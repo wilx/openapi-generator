@@ -256,6 +256,94 @@ Errors:
 [error] Spec has 1 errors.
 ```
 
+### Overlapping `oneOf` alternatives
+
+Both `validate` and validation before `generate` check for overlaps before schema
+normalization. This check runs without `--recommend`. Each warning identifies the
+declaration by JSON Pointer and uses zero-based alternative indices.
+
+For example, consider two alternatives with enum values `[A, B]` and `[B, C]`.
+The value `B` matches both, so it fails this `oneOf`. The values `A` and `C`
+still pass. If this union is nested in an object property, that failure can
+leave exactly one matching alternative in an enclosing `oneOf`.
+
+* **Proven overlap** means a value passed at least two alternatives and the
+  constraints alongside this `oneOf`. A shared discriminator value alone is
+  insufficient. An **excluded** tag means no object with that tag can match
+  exactly one alternative.
+* **Potential overlap** identifies specific shared evidence for which some
+  constraints remain unresolved. Check the full alternatives with real payloads.
+* **No value satisfies this oneOf** means the checker could rule out every value,
+  for example when the surrounding type conflicts with all alternatives. This
+  also happens when every alternative has an equivalent partner. In a union of
+  three alternatives, two equivalent branches alone leave the third free to
+  match exclusively.
+
+The checker can also prove that a stricter alternative always implies another
+one. For example, suppose two object alternatives differ only in an optional
+`units` field. One allows `RAW` and the other allows `HOURS`. If the enclosing
+schema allows only `seconds`, supplying a unit cannot satisfy the union.
+Omitting it makes both alternatives match whenever their other constraints pass.
+The checker compares finite field values and distinguishes omission from JSON
+`null`. It counts each alternative separately, including repeated references.
+
+Several alternatives can **collectively cover** another. Suppose all four
+alternatives require `x` and `y` and allow only the values in this table.
+
+| Alternative | Allowed `x` | Allowed `y` |
+|---|---|---|
+| 0 | A, B | P, Q |
+| 1 | A | P, Q |
+| 2 | B | P |
+| 3 | B | Q |
+
+Every object that matches alternative 0 also matches one of the other three,
+and each of those implies 0. No object matches exactly once. The warning
+explains which alternative covers each subset of values, called a partition.
+
+```text
+0 covered by [1, 2, 3] (/x = "A" implies 1, /x = "B" and /y = "P" implies 2, /x = "B" and /y = "Q" implies 3)
+```
+
+For `x=A`, alternative 1 covers both values of `y`. Only `x=B` needs a second
+split. Removing alternative 3 lets `{"x":"B","y":"Q"}` match exactly once.
+The checker uses complete finite sets of possible values for these splits.
+In a warning, `absent` means the property was omitted and `null` means an
+explicit JSON null.
+
+The warning shows up to five partitions across the union and summarizes
+any omitted details. The proof has separate limits on work and recursion.
+If it reaches a limit before proving coverage, the checker can still report
+an overlap that it verified independently.
+
+Restrictions can apply at just one use of a shared component. Suppose `Mode`
+has the alternatives `[A, B]` and `[B, C]` above. One `allOf` member of `Order`
+declares `billing.mode` as a reference to `Mode`. A second member restricts that
+property to `B`. The warning identifies `#/components/schemas/Order`, the property
+path `/billing/mode` and `#/components/schemas/Mode/oneOf`. No supplied value can
+pass there. An optional property can still be omitted, and another use of `Mode`
+can still accept `A` or `C`. Multiple paths to the same restriction produce one
+warning for that caller, property and union.
+
+The check uses bounded searches, local schema references and a subset of
+validation keywords, formats and patterns. It can miss overlaps and impossible
+unions. It does not generally prove implication between different numeric
+intervals, property sets or required lists. Findings are
+local to the reported schema and do not establish whether an operation can
+reach it. A discriminator mapping does not change the match count.
+
+Warnings are advisory by default. Maven validation with `strictSpec` and Gradle
+validation with `treatWarningsAsErrors` can fail on them. To disable only this
+check, set the JVM system property `openapi.generator.rule.oneof-overlap=false`.
+
+```bash
+java -Dopenapi.generator.rule.oneof-overlap=false -jar openapi-generator-cli.jar validate -i api.yaml
+```
+
+In the Java API, use `RuleConfiguration.setEnableOneOfOverlap(false)` with
+`OpenApiEvaluator`. The broader `generate --skip-validate-spec` option also skips
+this check.
+
 ## completion
 
 Although not documented in the `help` output, the CLI offers a `completion` command, which can be used for auto-completion.

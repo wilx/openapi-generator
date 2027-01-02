@@ -35,6 +35,8 @@ import org.openapitools.codegen.api.TemplateDefinition;
 import org.openapitools.codegen.api.TemplatingEngineAdapter;
 import org.openapitools.codegen.auth.AuthParser;
 import org.openapitools.codegen.utils.ModelUtils;
+import org.openapitools.codegen.validations.oas.OpenApiEvaluator;
+import org.openapitools.codegen.validations.oas.RuleConfiguration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -734,14 +736,22 @@ public class CodegenConfigurator {
         // TODO: Move custom validations to a separate type as part of a "Workflow"
         Set<String> validationMessages = new HashSet<>(null != result.getMessages() ? result.getMessages() : new ArrayList<>());
         OpenAPI specification = result.getOpenAPI();
+        OpenApiEvaluator.validateDiscriminatorProperties(specification).getErrors()
+                .forEach(error -> validationMessages.add(error.getMessage()));
         // TODO: The line below could be removed when at least one of the issue below has been resolved.
         // https://github.com/swagger-api/swagger-parser/issues/1369
         // https://github.com/swagger-api/swagger-parser/pull/1374
         //ModelUtils.getOpenApiVersion(specification, inputSpec, authorizationValues);
 
-        // NOTE: We will only expose errors+warnings if there are already errors in the spec.
-        if (validationMessages.size() > 0) {
-            Set<String> warnings = new HashSet<>();
+        Set<String> warnings = new LinkedHashSet<>();
+        if (workflowSettings.isValidateSpec()) {
+            new OpenApiEvaluator(new RuleConfiguration()).validateOneOfOverlaps(specification).getWarnings()
+                    .forEach(warning -> warnings.add(warning.getMessage()));
+        }
+
+        if (validationMessages.isEmpty()) {
+            warnings.forEach(LOGGER::warn);
+        } else {
             if (specification != null) {
 
                 // Wrap the getUnusedSchemas() in try catch block so it catches the NPE

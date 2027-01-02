@@ -1,0 +1,15 @@
+generatorName: java
+library: okhttp-gson
+inputSpec: modules/openapi-generator/src/test/resources/3_0/java/allof-narrowing/albums.yaml
+templateDir: modules/openapi-generator/src/test/resources/3_0/java/allof-narrowing
+outputDir: samples/client/others/java/okhttp-gson-allof-narrowing
+globalProperties:
+  apiTests: "false"
+  modelTests: "false"
+additionalProperties:
+  artifactId: okhttp-gson-allof-narrowing
+  hideGenerationTimestamp: "true"
+files:
+  AlbumExample.mustache:
+    folder: src/main/java/org/openapitools/client/example
+    destinationFilename: AlbumExample.java
